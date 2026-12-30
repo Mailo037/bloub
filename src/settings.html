@@ -103,14 +103,34 @@
             <h2 class="well-head"><span class="well-title">Chat Provider</span></h2>
             <div class="well-body">
               <div class="preference-row"><div class="setting-copy"><span>Chat provider</span><p>Choose which service answers your text chats.</p></div><div id="chat-provider-slot"></div></div>
+              <div id="opencode-status-row" class="preference-row hidden">
+                <div class="setting-copy"><span>opencode on this PC</span><p id="opencode-status" role="status">Looking for opencode …</p></div>
+                <button type="button" id="opencode-refresh" class="k-action-btn">Check again</button>
+              </div>
+              <div id="opencode-setup" class="preference-row hidden">
+                <div class="setting-copy"><span>Install opencode</span><p>A free app that runs AI models with your own logins. Run <code>npm install -g @opencode/cli</code> or get the installer, then click <b>Check again</b>.</p></div>
+                <button type="button" id="opencode-website" class="k-action-btn">Open opencode.ai</button>
+              </div>
+              <div id="opencode-model-row" class="preference-row hidden">
+                <div class="setting-copy"><span>Model</span><p id="opencode-model-hint"></p></div>
+                <div id="opencode-model-slot"></div>
+              </div>
+              <div id="opencode-effort-row" class="preference-row hidden">
+                <div class="setting-copy"><span>Reasoning effort</span><p>Higher thinks longer before it answers.</p></div>
+                <div id="opencode-effort-slot"></div>
+              </div>
+              <p id="opencode-login-row" class="hint hidden">To use a subscription such as ChatGPT Plus or GitHub Copilot, run <code>opencode auth login</code> in a terminal, then click <b>Check again</b>.</p>
+              <label id="opencode-path-row" class="fld hidden">Path to opencode (optional)
+                <input type="text" id="opencode-path" spellcheck="false" placeholder="Found automatically" />
+              </label>
               <div id="custom-chat-fields" class="setting-group hidden">
                 <label class="fld">Wire protocol<div id="chat-protocol"></div></label>
                 <label class="fld">Base URL<input type="text" id="chat-baseurl" spellcheck="false" placeholder="https://api.openai.com/v1" /></label>
               </div>
-              <label class="fld">Active model
+              <label id="chat-model-row" class="fld">Active model
                 <input type="text" id="chat-model" spellcheck="false" placeholder="gpt-4o-mini" />
               </label>
-              <div class="setting-group">
+              <div id="chat-saved-models-group" class="setting-group">
                 <div class="preference-row"><div class="setting-copy"><label for="chat-model-add">Saved models</label><p>Add model IDs available at this provider. They appear together in the chat model menu.</p></div><div class="preference-controls"><input id="chat-model-add" type="text" spellcheck="false" placeholder="Model ID" /><button id="chat-model-add-btn" type="button" class="k-action-btn">Add model</button></div></div>
                 <div id="chat-saved-models"></div>
                 <p id="chat-models-status" class="hint" role="status"></p>

@@ -6,13 +6,13 @@ const os = require('node:os')
 const provider = require('./provider.cjs')
 const history = require('./history.cjs')
 const toolsMod = require('./tools.cjs')
+const opencode = require('./opencode/index.cjs')
 
 const MAX_TOOL_HOPS = 6
 
-/** Erzeugt bei jedem Turn einen frischen System-Prompt mit Echtzeit-Kontext (Uhrzeit, Zeitzone, User, OS). */
-function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 'read', shellEnabled = false, memoryEnabled = false, recallEnabled = false, actions = {}, budgets = {}) {
+/** Aktuelle lokale Zeit als Prompt-Zeile. */
+function clockLine() {
   const now = new Date()
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   const locale = Intl.DateTimeFormat().resolvedOptions().locale || 'de-DE'
 
   // Lokale Datums- und Uhrzeitformatierung
@@ -28,6 +28,18 @@ function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 're
     second: '2-digit',
     hour12: false
   })
+  return `Current Local Date & Time: ${localDateStr}, ${localTimeStr}`
+}
+
+/**
+ * System-Prompt mit Echtzeit-Kontext (Uhrzeit, Zeitzone, User, OS). `clock`
+ * ersetzt die Uhrzeit: opencode behaelt den Prompt ueber viele Turns und bekommt
+ * die Zeit deshalb pro Nachricht.
+ */
+function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 'read', shellEnabled = false, memoryEnabled = false, recallEnabled = false, actions = {}, budgets = {}, clock = clockLine()) {
+  const now = new Date()
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  const locale = Intl.DateTimeFormat().resolvedOptions().locale || 'de-DE'
 
   // UTC-Offset (z. B. UTC+02:00)
   const offsetMin = -now.getTimezoneOffset()
@@ -63,7 +75,7 @@ function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 're
     VERBOSITY_LINES[verbosity] || VERBOSITY_LINES.balanced,
     '',
     '### Current Environment & User Context:',
-    `- Current Local Date & Time: ${localDateStr}, ${localTimeStr}`,
+    `- ${clock}`,
     `- Time Zone: ${timeZone} (${utcOffset})`,
     `- User: ${username}`,
     `- System Locale / Region: ${locale}`,
@@ -197,6 +209,11 @@ function chatDefaults() {
     protocol: 'openai-completions',
     model: 'gpt-4o-mini',
     apiKeyEnc: '',
+    // 'api' = Endpunkt oben mit Key, 'opencode' = lokal installiertes opencode
+    backend: 'api',
+    opencodePath: '', // leer = automatisch suchen
+    opencodeModel: '', // leer = Muse Ember (gratis), sonst opencodes Standard
+    opencodeEffort: '',
     maxHistoryTurns: 40,
     voiceAlways: false,
     chatHotkey: 'Super+Alt+X',
@@ -309,12 +326,23 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
       for (const s of shots) parts.push({ type: 'image', mime: s.mime, data: s.data })
       messages.push({ role: 'user', content: parts })
     }
-    const grants = getCfg().chat.grants || []
-    const verbosity = getCfg().chat.verbosity || 'balanced'
-    const fileAccess = getCfg().chat.fileAccess || 'read'
-    const shellEnabled = !!getCfg().chat.shellEnabled
-    const memoryEnabled = getCfg().chat.memoryEnabled !== false
+    return {
+      ...promptAndTools(useTools),
+      messages,
+      // Nur fuer opencode: Session pro Chat und Uhrzeit pro Nachricht
+      conversationId: targetChatId || 'autopilot',
+      clock: clockLine()
+    }
+  }
+
+  /** System-Prompt und Tools fuer die aktuellen Einstellungen. */
+  function promptAndTools(useTools, clock) {
     const cfgChat = getCfg().chat
+    const grants = cfgChat.grants || []
+    const verbosity = cfgChat.verbosity || 'balanced'
+    const fileAccess = cfgChat.fileAccess || 'read'
+    const shellEnabled = !!cfgChat.shellEnabled
+    const memoryEnabled = cfgChat.memoryEnabled !== false
     const actions = actionsFromCfg(cfgChat)
     const budgets = budgetsFromCfg(cfgChat)
     let recallEnabled = false
@@ -324,8 +352,7 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
       /* Recall nicht installiert */
     }
     return {
-      system: buildSystemPrompt(grants, verbosity, fileAccess, shellEnabled, memoryEnabled, recallEnabled, actions, budgets),
-      messages,
+      system: buildSystemPrompt(grants, verbosity, fileAccess, shellEnabled, memoryEnabled, recallEnabled, actions, budgets, clock),
       tools: useTools ? toolsMod.TOOLS_FOR_MODEL(grants, fileAccess, { shellEnabled, memoryEnabled, recallEnabled, actions }) : []
     }
   }
@@ -560,6 +587,8 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
         return
       }
     } finally {
+      // Gibt einen opencode-Turn frei, der noch auf ein Tool-Ergebnis wartet
+      ac.abort()
       if (activeRuns.get(targetChatId) === ac) {
         activeRuns.delete(targetChatId)
       }
@@ -627,7 +656,7 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
         let hadError = false
         await provider.streamChat(
           cfgChat,
-          { system: base.system, messages, tools: base.tools },
+          { ...base, messages },
           ac.signal,
           (ev) => {
             if (ev.type === 'token') {
@@ -669,6 +698,7 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
         }
       }
     } finally {
+      ac.abort()
       if (autopilotAbort === ac) autopilotAbort = null
     }
   }
@@ -678,6 +708,14 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
     const targetId = chatId || history.getActiveChatId(userData) || 'default'
     return !!pendingTailByChat.get(targetId)
   }
+
+  opencode.configure({
+    userData,
+    getSpec: () => promptAndTools(
+      !!getCfg().chat.toolsEnabled,
+      'Current Local Date & Time: see the <context> block at the start of the latest message. The app adds that block; the user does not see it.'
+    )
+  })
 
   return { runTurn, runAutopilot, abort, isBusy, hasPendingTail, supportsVision }
 }

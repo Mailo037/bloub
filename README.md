@@ -5,6 +5,7 @@ An interactive, AI-powered desktop pet companion built with Electron, Vite, Type
 ## Features
 
 - **Procedural SVG Avatar Engine**: Smooth morphing body shapes, expressive eyes, dynamic animations (idle, talk, wink, bounce, orbit, burst, and custom keyframes).
+- **Local opencode, No API Key**: Uses the [opencode](https://opencode.ai) installed on your PC, with its free models (for example Muse Ember) or subscriptions you signed in to there. Choose **opencode on this PC** in Settings → Connections.
 - **Multi-Protocol AI Integration**: Connects to OpenAI Completions, OpenAI Responses, or Anthropic Messages protocols (compatible with OpenAI, Ollama, LM Studio, Claude, OpenRouter, and more).
 - **Desktop Companion Capabilities**:
   - Multi-monitor support with smooth cross-screen dragging
@@ -27,6 +28,7 @@ pnpm run dev
 # Run test suites (plain Node)
 node tools/test-chat-tools.cjs
 node tools/test-persistent-chats.cjs
+node tools/test-opencode.cjs
 
 # Build renderer, then run the Electron integration tests
 pnpm run build

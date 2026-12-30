@@ -429,7 +429,11 @@ function initStandaloneChat(): void {
       const baseUrl = cfg.chat?.baseUrl || ''
       const local = /\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:|\/|$)/i.test(baseUrl)
       const keyStatus = await bridge.getApiKeyStatus?.()
-      const missing = !cfg.chat?.model || (!local && keyStatus?.hasKey === false)
+      const opencode = cfg.chat?.backend === 'opencode' ? await bridge.getOpencodeStatus?.() : undefined
+      const missing = opencode ? !opencode.installed : !cfg.chat?.model || (!local && keyStatus?.hasKey === false)
+      document.getElementById('setup-text')!.textContent = opencode
+        ? opencode.error || 'opencode was not found on this PC. Install it or choose another provider.'
+        : 'Use opencode on this PC without an API key, or add a key from OpenAI, Gemini or another provider.'
       setupCallout.classList.toggle('hidden', !missing)
     } catch {
       setupCallout.classList.add('hidden')

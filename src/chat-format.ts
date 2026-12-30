@@ -17,6 +17,37 @@ export interface FriendlyError {
 }
 
 const ERROR_RULES: Array<{ re: RegExp; title: string; hint: string; settings?: boolean }> = [
+  // Lokales opencode (electron/chat/opencode): hier gibt es keinen API-Key
+  {
+    re: /opencode was not found|no opencode found|opencode could not be started/i,
+    title: "opencode isn't ready on this PC",
+    hint: 'Install opencode, check its path, or choose another provider in Settings → Connections.',
+    settings: true
+  },
+  {
+    re: /^opencode.*\b(region|country)\b/i,
+    title: 'Not available in your region',
+    hint: 'Pick another model in the model menu or in Settings → Connections.',
+    settings: true
+  },
+  {
+    re: /^opencode:.*(free usage|free messages|free limit|\b429\b|rate.?limit)/i,
+    title: 'Limit reached for this model',
+    hint: 'Wait until the limit resets, or pick another model in Settings → Connections.',
+    settings: true
+  },
+  {
+    re: /opencode is not signed in|^opencode:.*(\b401\b|\b403\b|unauthori[sz]ed|authentication|api key)/i,
+    title: 'This model needs a login in opencode',
+    hint: 'Run "opencode auth login" in a terminal, or pick a free model in Settings → Connections.',
+    settings: true
+  },
+  {
+    re: /opencode does not offer/i,
+    title: 'Model not available',
+    hint: 'Pick another model in Settings → Connections.',
+    settings: true
+  },
   {
     re: /no api key|api key (is )?(missing|not set|required)|missing (an )?api key|key not configured/i,
     title: 'No API key set',

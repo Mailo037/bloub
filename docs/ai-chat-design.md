@@ -63,6 +63,16 @@ Accepted drop types:
 
 ## 4. Provider layer (main process)
 
+Two backends (`chat.backend`): `api` talks to an endpoint with a key and is described below. `opencode` uses the opencode CLI installed on the PC, without a key:
+
+- `electron/chat/opencode/` starts `opencode acp` and speaks the Agent Client Protocol over stdin/stdout. It runs only while needed and stops after 10 idle minutes.
+- opencode picks the model and runs the tool loop. Its own tools are denied by the generated config in `<userData>/opencode/opencode.json`; only Bloub's tools are offered, over a local MCP server (`tool-bridge.cjs`, 127.0.0.1, random port and token).
+- Each tool call is executed by `agent.cjs` like a call from an API model, so permissions, budgets and history are the same.
+- Bloub's chats do not stay in the user's opencode history: 1.x runs with an in-memory database, in 2.x the sessions are deleted. The HTTP API that 1.x opens on port 4096 gets a random password.
+- Works with opencode 1.x and 2.x. `tools/test-opencode.cjs` covers it with a fake opencode.
+
+### API endpoints
+
 The user picks **any base URL** and the **wire protocol** that endpoint speaks (like the DSH model settings):
 
 | Protocol              | Covers                                                        |

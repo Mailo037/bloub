@@ -101,7 +101,31 @@ export interface ChatConfig {
   autoPilotChance: number
   /** Denkaufwand-Stufe des Modells: off | minimal | low | medium | high | xhigh. */
   reasoningLevel?: string
+  /** 'api' = Endpunkt mit Key, 'opencode' = lokal installiertes opencode. */
+  backend?: 'api' | 'opencode'
+  /** Pfad zu opencode; leer = automatisch suchen. */
+  opencodePath?: string
+  /** Modell-ID in opencode; leer = automatisch (Muse Ember gratis, sonst opencodes Standard). */
+  opencodeModel?: string
+  opencodeEffort?: string
   modelProfiles?: Array<{ baseUrl: string; protocol: string; model: string; models: string[] }>
+}
+
+export type OpencodeStatus = {
+  installed: boolean
+  path: string
+  version: string
+  models: Array<{ id: string; name: string; providerName: string; free: boolean }>
+  /** Aufwand-Stufen des gewaehlten Modells. */
+  levels: string[]
+  /** Modell, das ohne eigene Auswahl benutzt wird. */
+  automatic: string
+  error: string
+}
+
+/** Beschriftung der Aufwand-Stufen in Chatmenue und Settings. */
+export const EFFORT_LABELS: Record<string, string> = {
+  default: 'Automatic', off: 'Instant', none: 'Instant', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Maximum'
 }
 
 export type PetConfigShape = {
@@ -418,7 +442,9 @@ export interface PetBridge {
   stopLiveVoice?(id: string): void
   /** Live-Sprach-Events; Rueckgabe ist eine Unsubscribe-Funktion. */
   onLiveVoice?(cb: (event: { requestId: string; type: 'ready' | 'audio' | 'error' | 'closed' | 'interrupted'; data?: string; sampleRate?: number; error?: string }) => void): () => void
-  listChatModels?(): Promise<Array<{ key: string; id: string; name: string; providerName: string; baseUrl: string; protocol: string; levels: string[] }>>
+  /** `start` startet opencode, falls es nicht laeuft; `refresh` liest Logins und Modelle neu. */
+  getOpencodeStatus?(options?: { start?: boolean; refresh?: boolean }): Promise<OpencodeStatus>
+  listChatModels?(options?: { start?: boolean }): Promise<Array<{ key: string; id: string; name: string; providerName: string; baseUrl: string; protocol: string; levels: string[]; automatic?: boolean }>>
   editChatModels?(action: 'add' | 'remove', id: string): Promise<{ ok: boolean; error?: string }>
   selectChatModel?(key: string, level: string): Promise<{ ok: boolean; error?: string }>
   /** Push-to-Talk: Start der Aufnahme (Alt+C gedrueckt). */

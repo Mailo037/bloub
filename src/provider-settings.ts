@@ -1,8 +1,9 @@
 import { createSelect } from './ui/kit'
+import { setupOpencodeSettings } from './opencode-settings'
 import type { PetBridge, PetConfigShape } from './shared'
 
 type Provider = 'openai' | 'gemini'
-type ChatProvider = Provider | 'custom'
+type ChatProvider = Provider | 'custom' | 'opencode'
 const presets = {
   openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', protocol: 'openai-completions' },
   gemini: { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', protocol: 'openai-completions' }
@@ -10,7 +11,8 @@ const presets = {
 const element = (id: string) => document.getElementById(id)!
 const input = (id: string) => element(id) as HTMLInputElement
 const show = (id: string, visible: boolean) => element(id).classList.toggle('hidden', !visible)
-function chatProvider(config: { chat?: { baseUrl?: string } }): ChatProvider {
+function chatProvider(config: { chat?: { baseUrl?: string; backend?: string } }): ChatProvider {
+  if (config.chat?.backend === 'opencode') return 'opencode'
   try {
     const u = new URL(config.chat?.baseUrl || '')
     if (u.protocol !== 'https:' || u.port || u.username || u.password || u.search || u.hash) return 'custom'
@@ -97,9 +99,16 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
     }
   }
 
+  const opencode = setupOpencodeSettings(bridge, getConfig)
   let customFields: { baseUrl: string; model: string; protocol: string } | null = null
-  const chatSelect = createSelect({ options: [...providers, { value: 'custom', label: 'Custom endpoint' }], onChange: async value => {
+  const chatSelect = createSelect({ options: [{ value: 'opencode', label: 'opencode on this PC', description: 'Free models or your subscriptions, no API key' }, ...providers.map(p => ({ ...p, description: 'With your API key' })), { value: 'custom', label: 'Custom endpoint', description: 'Any compatible server' }], onChange: async value => {
     const previous = getConfig()
+    if (value === 'opencode') {
+      // The API provider stays configured, so switching back needs no new setup.
+      try { await bridge.updateConfig({ chat: { ...previous.chat, backend: 'opencode' } } as Parameters<PetBridge['updateConfig']>[0]); sync() }
+      catch { element('chat-test-result').textContent = 'Could not save provider. Please retry.'; sync() }
+      return
+    }
     if (chatProvider(previous) === 'custom') customFields = { baseUrl: input('chat-baseurl').value, model: input('chat-model').value, protocol: previous.chat?.protocol || 'openai-completions' }
     const saved = previous.chat?.modelProfiles?.find(p => chatProvider({ chat: p }) === value)
     const fields = saved || (value === 'custom' ? (customFields || { baseUrl: '', model: '', protocol: 'openai-completions' }) : presets[value as Provider])
@@ -107,7 +116,7 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
     input('chat-baseurl').value = fields.baseUrl
     input('chat-model').value = fields.model
     if (value !== 'custom') selectCredentials(value as Provider)
-    try { await bridge.updateConfig({ chat: { ...previous.chat, ...fields } }); sync() }
+    try { await bridge.updateConfig({ chat: { ...previous.chat, ...fields, backend: 'api' } }); sync() }
     catch { element('chat-test-result').textContent = 'Could not save provider. Please retry.'; sync() }
   } })
   element('chat-provider-slot').replaceChildren(chatSelect.el)
@@ -176,11 +185,14 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
     if (!cfg) return
     const chat = chatProvider(cfg)
     voiceProvider = cfg.audio?.liveProvider === 'openai' ? 'openai' : 'gemini'
-    if (!initialized) { selectCredentials(chat === 'custom' ? voiceProvider : chat); initialized = true }
+    if (!initialized) { selectCredentials(chat === 'custom' || chat === 'opencode' ? voiceProvider : chat); initialized = true }
     chatSelect.setValue(chat)
     show('custom-chat-fields', chat === 'custom')
     show('custom-chat-key-row', chat === 'custom')
-    element('chat-credential-hint').textContent = chat === 'custom' ? 'This endpoint uses its own key, not your OpenAI or Gemini key.' : `Uses your ${chat === 'openai' ? 'OpenAI' : 'Gemini'} key from Provider keys below.`
+    show('chat-model-row', chat !== 'opencode')
+    show('chat-saved-models-group', chat !== 'opencode')
+    opencode.sync(chat === 'opencode')
+    element('chat-credential-hint').textContent = chat === 'opencode' ? 'No API key needed. opencode uses its own logins.' : chat === 'custom' ? 'This endpoint uses its own key, not your OpenAI or Gemini key.' : `Uses your ${chat === 'openai' ? 'OpenAI' : 'Gemini'} key from Provider keys below.`
     voiceSelect.setValue(voiceProvider)
     const gemini = voiceProvider === 'gemini'
     show('gemini-voice-settings', gemini)

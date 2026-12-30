@@ -165,6 +165,8 @@ function mainFixture(t) {
       if (name === 'electron') return electron
       if (name === './credentials.cjs') return require('../electron/credentials.cjs')
       if (name === './chat/saved-models.cjs') return require('../electron/chat/saved-models.cjs')
+      if (name === './chat/provider.cjs') return require('../electron/chat/provider.cjs')
+      if (name === './chat/opencode/index.cjs') return require('../electron/chat/opencode/index.cjs')
       if (name === './chat/model-catalog.cjs') return { describeChoices: async rows => rows }
       if (name === './chat/gemini-audio.cjs') return audio
       if (name === './chat/transcription.cjs') return { transcribe: args => { calls.push({ name: 'cloudOrLocal', args }); return Promise.resolve({ ok: true, text: 'offline transcript' }) } }
@@ -263,6 +265,21 @@ test('saved models from all configured providers survive switching, reload and s
   f.context.reloaded = JSON.parse(fs.readFileSync(path.join(f.dir, 'bloub-pet.config.json'), 'utf8'))
   vm.runInContext('config = reloaded', f.context)
   assert.equal((await f.invoke('chat:models')).length, rows.length)
+})
+
+test('switching to the local opencode and back keeps the API connection and its key', async t => {
+  const f = mainFixture(t)
+  f.invoke('provider:set-api-key', 'openai', 'fake-openai')
+  const { baseUrl, protocol, model } = f.config().chat
+  const [api] = await f.invoke('chat:models')
+  f.invoke('config:set', { chat: { backend: 'opencode', opencodeModel: '' } })
+  assert.equal(f.config().chat.backend, 'opencode')
+  assert.deepEqual([f.config().chat.baseUrl, f.config().chat.protocol, f.config().chat.model], [baseUrl, protocol, model])
+  assert.equal(f.invoke('provider:key-status', 'openai').hasKey, true)
+  f.invoke('config:set', { chat: { backend: 'api' } })
+  assert.equal((await f.invoke('chat:select-model', api.key, '')).ok, true)
+  assert.equal(f.config().chat.backend, 'api')
+  assert.equal(vm.runInContext('getApiKey()', f.context), 'fake-openai')
 })
 
 test('main rejects Gemini TTS for OpenAI voice selection before calling provider', async t => {
