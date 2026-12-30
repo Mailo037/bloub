@@ -1,18 +1,6 @@
 /** The settings window: pages, and every setting that is one switch, choice or number. */
-import { EXPRESSIONS } from '../vendor/bot/expressions'
-import { SHAPES, COLORS } from '../vendor/bot/skins'
-import {
-  getBridge,
-  frozenPreview,
-  EXPRESSION_LABELS,
-  SHAPE_LABELS,
-  COLOR_LABELS,
-  markOn,
-  type AudioConfig,
-  type ChatConfig,
-  type Grant,
-  type PetConfigShape
-} from './shared'
+import { getBridge, type AudioConfig, type ChatConfig, type Grant, type PetConfigShape } from './shared'
+import { addLooks } from './looks'
 import { attachMenu } from './ui/context-menu'
 import { uiIcon } from './ui/icons'
 import './ui/keyboard'
@@ -75,61 +63,9 @@ function addNumber(id: string, fallback: number, onChange: (value: number) => vo
 const sizeRange = element<HTMLInputElement>('size-range')
 const sizeValue = element('size-val')
 
-interface Look { id: string; button: HTMLButtonElement; draw?: () => void }
-
-/** Buttons for one part of the look. They are built once, so the focus stays where it is. */
-function addLooks(container: HTMLElement, kind: 'expression' | 'shape' | 'color', looks: Look[]) {
-  for (const { id, button } of looks) {
-    button.type = 'button'
-    button.dataset.id = id
-    button.addEventListener('click', () => save({ [kind]: id }))
-  }
-  container.replaceChildren(...looks.map((look) => look.button))
-  return (selected: string) => {
-    for (const { id, button, draw } of looks) {
-      draw?.()
-      button.classList.toggle('selected', id === selected)
-      button.setAttribute('aria-pressed', String(id === selected))
-    }
-  }
-}
-
-/** A small still Bloub with its name. It wears the rest of the current look. */
-function miniature(label: string, part: Parameters<typeof frozenPreview>[1]): Omit<Look, 'id'> {
-  const button = document.createElement('button')
-  button.className = 'pill'
-  const name = document.createElement('span')
-  name.textContent = label
-  let drawn = ''
-  return {
-    button,
-    draw: () => {
-      const look = { expressionId: config.expression, shapeId: config.shape, colorId: config.color, ...part }
-      const key = JSON.stringify(look)
-      if (key === drawn) return
-      drawn = key
-      button.replaceChildren(frozenPreview(42, look), name)
-    }
-  }
-}
-
-function swatch(hex: string, label: string): Omit<Look, 'id'> {
-  const button = document.createElement('button')
-  button.className = 'swatch'
-  button.style.background = hex
-  button.style.color = markOn(hex)
-  button.title = label
-  button.setAttribute('aria-label', label)
-  button.append(uiIcon('check', 16))
-  return { button }
-}
-
-const showExpression = addLooks(element('expr-pills'), 'expression',
-  EXPRESSIONS.map(({ id }) => ({ id, ...miniature(EXPRESSION_LABELS[id] ?? id, { expressionId: id }) })))
-const showShape = addLooks(element('shape-pills'), 'shape',
-  SHAPES.map(({ id }) => ({ id, ...miniature(SHAPE_LABELS[id] ?? id, { shapeId: id }) })))
-const showColor = addLooks(element('color-row'), 'color',
-  COLORS.map(({ id, hex }) => ({ id, ...swatch(hex, COLOR_LABELS[id] ?? id) })))
+const showExpression = addLooks(element('expr-pills'), 'expression', save)
+const showShape = addLooks(element('shape-pills'), 'shape', save)
+const showColor = addLooks(element('color-row'), 'color', save)
 
 function showSize(size: number) {
   sizeValue.textContent = `${size} px`
@@ -141,9 +77,9 @@ sizeRange.addEventListener('input', () => {
 })
 
 function syncLook() {
-  showExpression(config.expression)
-  showShape(config.shape)
-  showColor(config.color)
+  showExpression(config)
+  showShape(config)
+  showColor(config)
   if (!sizeRange.matches(':active')) sizeRange.value = String(config.ballSize)
   showSize(config.ballSize)
 }
@@ -342,6 +278,7 @@ const drawSwitch = addSwitch('draw-access-slot', 'Draw on the screen',
   'Bloub glides across the screen and draws, for example a heart.', (drawAccess) => saveChat({ drawAccess }))
 
 element('quit-btn').addEventListener('click', () => bridge.quit())
+element('intro-btn').addEventListener('click', () => bridge.openOnboarding?.())
 
 /* ----------------------------------------------------------------- permissions */
 

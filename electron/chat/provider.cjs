@@ -231,11 +231,13 @@ async function pingProvider(cfg) {
     const res = await fetch(req.url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...req.headers },
-      body: JSON.stringify(req.body)
+      body: JSON.stringify(req.body),
+      signal: AbortSignal.timeout(15_000)
     })
     if (!res.ok) return { ok: false, error: await readError(res) }
     return { ok: true }
   } catch (err) {
+    if (err?.name === 'TimeoutError') return { ok: false, error: 'Connection failed: no answer after 15 seconds' }
     return { ok: false, error: err?.message || String(err) }
   }
 }

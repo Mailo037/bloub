@@ -23,13 +23,14 @@ const agentMod = require('./chat/agent.cjs')
 const history = require('./chat/history.cjs')
 const toolsMod = require('./chat/tools.cjs')
 const provider = require('./chat/provider.cjs')
+const { createOnboarding } = require('./onboarding.cjs')
 const recallMod = require('./recall/orchestrator.cjs')
 const shellHook = require('./recall/shell-hook.cjs')
 const recallStore = require('./recall/store.cjs')
 const recallSpool = require('./recall/spool.cjs')
 const browserLinkMod = require('./recall/browser-link.cjs')
 const geminiAudio = require('./chat/gemini-audio.cjs')
-const { createCredentialStore, publicConfig, mergeRendererConfig, writeConfigAtomic, GEMINI_BASE_URL } = require('./credentials.cjs')
+const { createCredentialStore, trustedProvider, publicConfig, mergeRendererConfig, writeConfigAtomic, GEMINI_BASE_URL } = require('./credentials.cjs')
 
 Menu.setApplicationMenu(null)
 
@@ -408,10 +409,12 @@ function loadConfig() {
     /** Beim PC-Start automatisch starten (Login-Item). Default AUS. */
     autostart: false
   }
+  // Who has used Bloub before does not need the introduction.
   try {
-    config = { ...fallback, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }
+    config = { ...fallback, onboarded: true, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }
   } catch {
-    config = fallback
+    // Only the tests load this file from another one, always without a config.
+    config = { ...fallback, onboarded: !!module.parent?.filename }
   }
   // chat-Abschnitt tief verschmelzen, damit neue Schluessel nach Updates da sind
   config.chat = { ...agentMod.chatDefaults(), ...(config.chat ?? {}) }
@@ -480,9 +483,10 @@ const credentials = createCredentialStore({
 })
 
 function broadcastConfig() {
-  for (const w of [win, settingsWin, chatWin]) {
+  for (const w of [win, settingsWin, chatWin, onboarding.window()]) {
     if (w && !w.isDestroyed()) w.webContents.send('config:changed', publicConfig(config))
   }
+  onboarding.update()
 }
 
 /**
@@ -529,10 +533,11 @@ function applyAutoStart() {
  * Erlaubt das freie Ziehen des Pet-Fensters über ALLE angeschlossenen Monitore.
  * Verhindert gleichzeitig, dass das Pet im Nirgendwo (außerhalb aller Monitore)
  * verloren geht (z.B. wenn ein Monitor ausgesteckt wird).
+ * The + 0 turns -0 into 0. Electron stops with an error dialog at -0.
  */
 function clampToDisplays(x, y, width = 620, height = 620) {
   const displays = screen.getAllDisplays()
-  if (!displays || displays.length === 0) return [Math.round(x), Math.round(y)]
+  if (!displays || displays.length === 0) return [Math.round(x) + 0, Math.round(y) + 0]
 
   const cx = x + width / 2
   const cy = y + height / 2
@@ -547,7 +552,7 @@ function clampToDisplays(x, y, width = 620, height = 620) {
       cy >= wa.y - MARGIN &&
       cy <= wa.y + wa.height + MARGIN
     ) {
-      return [Math.round(x), Math.round(y)]
+      return [Math.round(x) + 0, Math.round(y) + 0]
     }
   }
 
@@ -558,7 +563,7 @@ function clampToDisplays(x, y, width = 620, height = 620) {
   const clampedCx = Math.min(Math.max(cx, wa.x + MARGIN), wa.x + wa.width - MARGIN)
   const clampedCy = Math.min(Math.max(cy, wa.y + MARGIN), wa.y + wa.height - MARGIN)
 
-  return [Math.round(clampedCx - width / 2), Math.round(clampedCy - height / 2)]
+  return [Math.round(clampedCx - width / 2) + 0, Math.round(clampedCy - height / 2) + 0]
 }
 
 function rendererPreload() {
@@ -568,10 +573,15 @@ function rendererPreload() {
 let winX = 0
 let winY = 0
 
+/** Where Bloub belongs: the last place someone put him, or the right side of the screen. */
+function petHome() {
+  const x = Number.isFinite(config.x) ? config.x : workAreaRight()
+  const y = Number.isFinite(config.y) ? config.y : workAreaMiddleY()
+  return clampToDisplays(x, y, 620, 620)
+}
+
 function createWindow() {
-  const initialX = Number.isFinite(config.x) ? config.x : workAreaRight()
-  const initialY = Number.isFinite(config.y) ? config.y : workAreaMiddleY()
-  const [x, y] = clampToDisplays(initialX, initialY, 620, 620)
+  const [x, y] = config.onboarded ? petHome() : onboarding.firstPosition()
   winX = x
   winY = y
 
@@ -734,6 +744,63 @@ function showSettings() {
 function closeSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close()
 }
+
+/* ------------------------------------------------------ introduction */
+
+const onboarding = createOnboarding({
+  openCard: (bounds) => {
+    const card = new BrowserWindow(
+      overlayWindowOptions({
+        ...bounds,
+        transparent: false,
+        ...PLAIN_WINDOW,
+        roundedCorners: true,
+        thickFrame: true,
+        resizable: false,
+        skipTaskbar: true,
+        alwaysOnTop: true,
+        show: false,
+        icon: windowIcon(),
+        webPreferences: { preload: rendererPreload(), contextIsolation: true, nodeIntegration: false }
+      })
+    )
+    card.webContents.on('page-title-updated', (e) => e.preventDefault())
+    card.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+      if (level >= 2) console.error(`[onboarding] ${message} (${sourceId}:${line})`)
+    })
+    card.setAlwaysOnTop(true, 'floating')
+    applyOverlayChrome(card)
+    loadRenderer(card, 'onboarding.html')
+    card.once('ready-to-show', () => card.show())
+    return card
+  },
+  pet: {
+    position: () => [winX, winY],
+    move: (x, y) => {
+      winX = x
+      winY = y
+      if (win && !win.isDestroyed()) win.setPosition(x, y)
+    },
+    send: (channel, payload) => {
+      if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
+    },
+    raise: () => {
+      if (win && !win.isDestroyed()) win.moveTop()
+    },
+    // A window that is still loading shows itself when it is ready.
+    show: () => {
+      if (win && !win.isDestroyed() && !win.isVisible() && !win.webContents.isLoading()) win.showInactive()
+    }
+  },
+  home: petHome,
+  ballSize: () => config.ballSize,
+  beforeOpen: closeSettings,
+  done: () => {
+    if (config.onboarded || isQuitting) return
+    config.onboarded = true
+    saveConfig()
+  }
+})
 
 /* ------------------------------------------------------- chat window */
 
@@ -957,6 +1024,7 @@ async function drawPathOnScreen({ points, color }) {
   const { workArea } = currentDisplay
   try {
     if (!points || points.length < 2) return { ok: false, error: 'need at least 2 points' }
+    onboarding.release()
     const w = await drawReady()
     w.setBounds({ x: workArea.x, y: workArea.y, width: workArea.width, height: workArea.height })
     // Neuer Turn? Dann leere Flaeche; sonst reichen die bisherigen Pfade weiter.
@@ -1777,6 +1845,7 @@ async function runUserTurn(sender, parts, chatId, chipText, attachmentIds) {
 }
 
 ipcMain.handle('chat:send', async (_e, payload) => {
+  onboarding.tell('chat')
   const parts = await buildUserParts(payload?.text, payload?.attachmentIds)
   const chatId = payload?.chatId || history.getActiveChatId(app.getPath('userData')) || 'default'
   return runUserTurn(_e.sender, parts, chatId, payload?.text?.trim() ?? '', payload?.attachmentIds ?? [])
@@ -1868,7 +1937,13 @@ ipcMain.on('ui:maximize-chat-window', () => {
   }
 })
 
-ipcMain.handle('chat:test-provider', async () => {
+ipcMain.handle('chat:test-provider', async (_e, draft) => {
+  if (draft) {
+    // A key that is not saved yet only ever goes to the service it is for.
+    const preset = savedModels.PRESETS.find((p) => trustedProvider(p.baseUrl) === draft.provider)
+    if (!preset) return { ok: false, error: 'Unsupported provider.' }
+    return provider.pingProvider({ ...preset, apiKey: String(draft.key || '').trim() || credentials.getProviderKey(draft.provider) })
+  }
   const cfgChat = {
     baseUrl: config.chat.baseUrl,
     protocol: config.chat.protocol,
@@ -2238,7 +2313,8 @@ function workAreaRight() {
 
 function workAreaMiddleY() {
   const { workArea } = screen.getPrimaryDisplay()
-  return workArea.y + Math.round(workArea.height * 0.3)
+  // On a small screen the bar below him has to fit as well.
+  return workArea.y + Math.round(Math.min(workArea.height * 0.3, workArea.height - 440))
 }
 
 /* ---------------------------------------------------------------- ipc */
@@ -2265,6 +2341,7 @@ function flushPendingPetDragMove() {
   winX = x
   winY = y
   win.setPosition(x, y)
+  if (onboarding.dragged(dx, dy)) return
   config.x = x
   config.y = y
 }
@@ -2296,6 +2373,7 @@ ipcMain.on('pet:dragEnd', () => {
   flushPendingPetDragMove()
   petDragging = false
   lastCursorKey = ''
+  if (onboarding.dropped()) return
   if (win && !win.isDestroyed()) {
     const [actualX, actualY] = win.getPosition()
     winX = actualX
@@ -2964,6 +3042,7 @@ function requestQuit() {
   if (chatWin && !chatWin.isDestroyed()) {
     chatWin.hide()
   }
+  onboarding.window()?.hide()
   if (win && !win.isDestroyed()) {
     win.webContents.send('pet:quit-requested')
     setTimeout(() => {
@@ -3005,6 +3084,9 @@ function buildTrayMenu() {
           const { workArea } = screen.getPrimaryDisplay()
           const nx = Math.round(workArea.x + workArea.width / 2 - 310)
           const ny = Math.round(workArea.y + workArea.height / 2 - 330)
+          onboarding.release()
+          winX = nx
+          winY = ny
           win.setPosition(nx, ny)
           config.x = nx
           config.y = ny
@@ -3072,6 +3154,7 @@ app.whenReady().then(() => {
   loadConfig()
   history.init(app.getPath('userData'))
   createWindow()
+  if (!config.onboarded) onboarding.open()
   startPetWatchdog()
   startPetRendererHealthCheck()
   setupPttKeyDetection()

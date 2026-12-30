@@ -167,6 +167,8 @@ function mainFixture(t) {
       if (name === './chat/saved-models.cjs') return require('../electron/chat/saved-models.cjs')
       if (name === './chat/model-catalog.cjs') return { describeChoices: async rows => rows }
       if (name === './chat/gemini-audio.cjs') return audio
+      if (name === './chat/provider.cjs') return { pingProvider: async args => { calls.push({ name: 'ping', args }); return { ok: true } } }
+      if (name === './onboarding.cjs') return { createOnboarding: () => ({ window: () => null, tell() {}, update() {}, release() {} }) }
       if (name === './chat/transcription.cjs') return { transcribe: args => { calls.push({ name: 'cloudOrLocal', args }); return Promise.resolve({ ok: true, text: 'offline transcript' }) } }
       if (name === './chat/live-voice.cjs') return { connectVoice: args => { calls.push({ name: 'live', args }); return { close() {}, audio() {} } } }
       if (name.startsWith('node:')) return require(name)
@@ -263,6 +265,27 @@ test('saved models from all configured providers survive switching, reload and s
   f.context.reloaded = JSON.parse(fs.readFileSync(path.join(f.dir, 'bloub-pet.config.json'), 'utf8'))
   vm.runInContext('config = reloaded', f.context)
   assert.equal((await f.invoke('chat:models')).length, rows.length)
+})
+
+test('a key can be tried before it is saved and only goes to its own service', async t => {
+  const f = mainFixture(t)
+  f.config().chat.baseUrl = 'https://custom.invalid/v1'
+  f.invoke('provider:set-api-key', 'gemini', 'saved-gemini')
+  for (const [draft, host, key] of [
+    [{ provider: 'openai', key: ' new-openai ' }, 'api.openai.com', 'new-openai'],
+    [{ provider: 'gemini', key: 'new-gemini', baseUrl: 'https://evil.invalid/v1' }, 'generativelanguage.googleapis.com', 'new-gemini'],
+    [{ provider: 'gemini', key: '' }, 'generativelanguage.googleapis.com', 'saved-gemini']
+  ]) {
+    assert.equal((await f.invoke('chat:test-provider', draft)).ok, true)
+    const { args } = f.calls.at(-1)
+    assert.deepEqual([new URL(args.baseUrl).hostname, args.apiKey], [host, key])
+  }
+  for (const provider of ['custom', null, undefined]) assert.equal((await f.invoke('chat:test-provider', { provider, key: 'x' })).ok, false)
+  assert.equal(f.calls.length, 3)
+  assert.equal(f.invoke('provider:key-status', 'openai').hasKey, false)
+  assert.equal(f.invoke('provider:key-status', 'gemini').hasKey, true)
+  await f.invoke('chat:test-provider')
+  assert.equal(f.calls.at(-1).args.baseUrl, 'https://custom.invalid/v1')
 })
 
 test('main rejects Gemini TTS for OpenAI voice selection before calling provider', async t => {

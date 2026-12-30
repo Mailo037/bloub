@@ -139,6 +139,8 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
   /** An answer stays at least this long, so it can be read with the mouse elsewhere. */
   let readUntil = 0
   let away = false
+  /** The introduction tells people to write here, so the bar has to be there. */
+  let introducing = false
   let awayTimer: ReturnType<typeof setTimeout> | undefined
 
   const isSmall = () => root.classList.contains('pet-compact')
@@ -159,7 +161,7 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
   function rest() {
     const now = performance.now()
     const writing = document.activeElement === input && document.hasFocus() && (!!input.value.trim() || now - lastTyping < 8000)
-    if (streaming || row !== 'input' || writing || now < readUntil) awayTimer = setTimeout(rest, 1000)
+    if (streaming || introducing || row !== 'input' || writing || now < readUntil) awayTimer = setTimeout(rest, 1000)
     else compact(true)
   }
   function proximity(x: number, y: number) {
@@ -171,6 +173,12 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
     } else if (distance > 130 && !away) moveAway()
   }
   bridge.onGlobalCursor?.((p) => proximity(p.x, p.y))
+  bridge.onOnboardingPlace?.((place) => {
+    introducing = place === 'desk'
+    if (introducing) compact(false)
+    // On the card an old answer would cover the page.
+    if (place === 'card' && !streaming && !reply.classList.contains('hidden')) closeReply()
+  })
   window.addEventListener('pointermove', (e) => proximity(e.clientX, e.clientY))
   // Without the global cursor the window itself is all we know: whoever leaves it is away.
   let globalCursor = true

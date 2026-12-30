@@ -170,6 +170,10 @@
 .k-btn.danger { background: var(--danger); color: var(--on-accent); }
 .k-btn.danger:hover:not(:disabled) { background: var(--danger-hover); }
 
+/* A link in a sentence. */
+.k-link-btn { padding: 0; border: 0; background: none; color: var(--accent-soft); font: inherit; text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; cursor: pointer; }
+.k-link-btn:hover { text-decoration-color: currentColor; }
+
 /* Circle that holds one icon. */
 .icon-btn, .win-btn, .close-btn, .sidebar-icon-btn, .item-action-btn, .attach-remove {
   display: inline-flex;
@@ -189,18 +193,28 @@
 :is(.icon-btn, .win-btn, .close-btn, .sidebar-icon-btn, .item-action-btn, .attach-remove):hover,
 .icon-btn[aria-expanded='true'], .item-action-btn[aria-expanded='true'] { background: var(--hover); color: var(--text); }
 
+/* ------------------------------------------------------------------- feedback */
+
+/* What came out of a test or a save, see feedback() in kit.ts. */
+.test-feedback { color: var(--text-3); font-size: 12px; }
+.test-feedback.ok { color: var(--ok); }
+.test-feedback.err { color: var(--danger-soft); }
+
 /* ------------------------------------------------------- Windows contrast themes */
 
 /* A contrast theme replaces every fill, and fills are all Bloub uses to separate things.
    This is the one place with lines. They only show up in such a theme, over all other rules. */
 @media (forced-colors: active) {
-  button:not(.swatch, .k-link-btn), input:not([type='range']), textarea, .k-track, .k-dialog, .menu, .k-select-menu, .history-drawer, .well-body, .composer-pill { border: 1px solid ButtonBorder !important; }
-  .k-track, .k-knob, .swatch, .pill svg, #bot svg, .recall-status-dot, .update-indicator, input[type='range'], input[type='range']::-webkit-slider-thumb { forced-color-adjust: none; }
+  button:not(.swatch, .k-link-btn, .service-head), input:not([type='range']), textarea, .k-track, .k-dialog, .menu, .k-select-menu, .history-drawer, .well-body, .composer-pill, .row, .service, .tick { border: 1px solid ButtonBorder !important; }
+  .k-track, .k-knob, .tick, .dots i, .swatch, .pill svg, #bot svg, .recall-status-dot, .update-indicator, input[type='range'], input[type='range']::-webkit-slider-thumb { forced-color-adjust: none; }
   .k-track, input[type='range'] { background: ButtonFace !important; }
   .k-knob, input[type='range']::-webkit-slider-thumb { background: ButtonText !important; }
   input[type='range'] { outline: 1px solid ButtonBorder; }
   .k-switch.on .k-track { background: Highlight !important; }
   .k-switch.on .k-knob { background: HighlightText !important; }
+  .tick { background: ButtonFace !important; color: HighlightText !important; }
+  .dots i { background: GrayText !important; }
+  .done > .tick, .done > .service-head > .tick, .dots i.now { background: Highlight !important; }
   .swatch.selected { outline: 2px solid Highlight; outline-offset: 2px; }
   :is(.nav-item.on, .pill.selected, .k-option.selected, .k-seg-btn.on, .history-item.active) { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; }
   :focus-visible { outline: 2px solid Highlight !important; outline-offset: 2px; }

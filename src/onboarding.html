@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Welcome to Bloub</title>
+  <link rel="stylesheet" href="./onboarding.css" />
+</head>
+<body>
+  <!-- The real Bloub stands on the upper edge of this card. electron/onboarding.cjs puts him there. -->
+  <div id="card">
+    <header class="card-head"><button type="button" id="skip" class="k-btn quiet">Skip</button></header>
+
+    <main id="steps">
+      <section class="step hidden" data-step="hello">
+        <h1 tabindex="-1">Hi, I'm Bloub!</h1>
+        <p class="lead">I live on your desktop from now on.</p>
+        <ul class="rows">
+          <li class="row"><span class="row-icon" data-icon="open"></span><span class="row-copy"><strong>Ask me anything</strong><small>Write to me, or just talk.</small></span></li>
+          <li class="row"><span class="row-icon" data-icon="folder"></span><span class="row-copy"><strong>I can help on your PC</strong><small>I look at files and your screen, if you let me.</small></span></li>
+          <li class="row"><span class="row-icon" data-icon="sparkle"></span><span class="row-copy"><strong>I keep you company</strong><small>I watch your mouse, dance and take naps.</small></span></li>
+        </ul>
+      </section>
+
+      <section class="step hidden" data-step="look">
+        <h1 tabindex="-1">How should I look?</h1>
+        <p class="lead">You can change it any time.</p>
+        <div id="colors" class="swatches" role="group" aria-label="Color"></div>
+        <div id="shapes" class="pills" role="group" aria-label="Shape"></div>
+        <button type="button" id="surprise" class="k-btn">Surprise me</button>
+      </section>
+
+      <section class="step hidden" data-step="ai">
+        <h1 tabindex="-1">Which AI should I use?</h1>
+        <p class="lead">I need one to answer you.</p>
+        <div id="services" class="rows"></div>
+      </section>
+
+      <section class="step hidden" data-step="allow">
+        <h1 tabindex="-1">What may I do?</h1>
+        <p class="lead">You can change this in the settings.</p>
+        <div class="well-body">
+          <div id="tools-switch"></div>
+          <div class="folder-row">
+            <span class="k-switch-copy"><span>Folders</span><small id="folder-names" class="k-switch-desc" role="status"></small></span>
+            <button type="button" id="add-folder" class="k-btn">Add folder</button>
+          </div>
+          <div id="memory-switch"></div>
+          <div id="autostart-switch"></div>
+        </div>
+      </section>
+
+      <section class="step hidden" data-step="try">
+        <h1 tabindex="-1">Try it out</h1>
+        <p id="try-lead" class="lead" role="status"></p>
+        <div id="tasks" class="rows"></div>
+        <dl id="shortcuts" class="shortcuts"></dl>
+      </section>
+    </main>
+
+    <footer class="card-foot">
+      <button type="button" id="back" class="icon-btn" title="Back" aria-label="Back"></button>
+      <div id="dots" class="dots" role="img"></div>
+      <button type="button" id="next" class="k-btn primary"></button>
+    </footer>
+  </div>
+  <script type="module" src="./onboarding.ts"></script>
+</body>
+</html>

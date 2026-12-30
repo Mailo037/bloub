@@ -24,6 +24,7 @@ if (process.type === 'renderer') {
     onConfigChanged: (cb) => { changed = cb },
     updateConfig: call('updateConfig', merge),
     closeSettings: call('closeSettings'),
+    openOnboarding: call('openOnboarding'),
     // "Ctrl+Alt+T" belongs to another app
     setHotkey: call('setHotkey', (keys) => {
       merge({ chat: { ...config.chat, chatHotkey: keys } })

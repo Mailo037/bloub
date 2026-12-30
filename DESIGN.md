@@ -109,6 +109,19 @@ opens the steps.
 - Changes save by themselves. Only keys and new models have a button.
 - Shortcuts are recorded by pressing them (`createHotkey`), never typed.
 
+**The introduction.** A small card (`src/onboarding.ts`) that comes up on the first start,
+and again from Settings → About. The real Bloub stands on its upper edge and acts out every
+step. `electron/onboarding.cjs` moves the two windows.
+
+- Five steps, one question each: hello, look, AI, permissions, try it out. Bloub speaks: "I", not "Bloub".
+- Nothing is required. "Later" and "Skip" always work, Esc and the arrow go one step back.
+- Every choice works at once, so Bloub changes while people look at him.
+- A key is tried first and only saved if it works.
+- At the last step he jumps to his place on the desktop. The tasks there are done with him,
+  not on the card, and tick themselves.
+- Whoever closes the app before the end sees it again. An update never shows it.
+- The main button stays in the same place on every step.
+
 ## Motion
 
 - Toggle visibility with the `hidden` class, `motion.css` does the rest. Things that
@@ -144,6 +157,8 @@ moves: the largest step per frame, sudden changes of speed, and whether the eyes
 | Trigger | Animation |
 |---|---|
 | App starts | wave |
+| A step of the introduction | wave, spin, lookaround, nod |
+| An AI is tried, works, does not work | thinking, celebrate, ohno |
 | Click (double click bursts and opens the chat) | wink, exclaim, notify, wide, bounce, spin or laugh |
 | Stroke with the mouse | love |
 | Let go after dragging | jelly wobble |
@@ -165,5 +180,5 @@ moves: the largest step per frame, sudden changes of speed, and whether the eyes
 | Lines in Windows contrast themes | Such a theme replaces every fill, so without lines nothing could be told apart. One block in `src/ui/kit.css`, no other theme shows them. |
 | The settings sidebar, the activity list, the chat list and the bar under Bloub animate their size | The only layout animations, all on small trees. Heights use `--t-move` with `--ease`, because a spring would cut off the last row for a moment. |
 | Tray menu is native | The operating system draws it. |
-| `accentColor` on the chat and settings window | Windows 11 draws a line around every window. In the background colour it cannot be seen. |
+| `accentColor` on the chat, settings and introduction window | Windows 11 draws a line around every window. In the background colour it cannot be seen. |
 | `title` tooltips are native | The windows are small, a custom tooltip would be cut off at the edge. |

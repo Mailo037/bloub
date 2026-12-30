@@ -6,7 +6,7 @@ import { RAYON, DEMI_VIEWBOX } from '../vendor/bot/repere'
 import { clamp } from '../vendor/bot/math'
 import { smooth } from '../vendor/bot/motion'
 import { YAW_MAX, PITCH_MAX, PITCH } from '../vendor/ui/gaze'
-import { getBridge, makeBotSvg, type PetConfig, type CustomAnimSpec, type CustomAnimKeyframe, type GlobalCursorInfo } from './shared'
+import { getBridge, makeBotSvg, type PetConfig, type CustomAnimSpec, type CustomAnimKeyframe, type GlobalCursorInfo, type OnboardingPlace } from './shared'
 import { BotEngine } from '../vendor/bot/engine'
 import { mountChat } from './chat'
 import { GazeFollower } from './gaze-follow'
@@ -53,7 +53,10 @@ let pointerAt = 0
 let globalCursor: (GlobalCursorInfo & { at: number }) | null = null
 const GLOBAL_CURSOR_FRESH_MS = 800
 const gaze = new GazeFollower()
+/** Someone is setting him up: he stays awake and watches the mouse. */
 let settingsOpen = false
+let settingsVisible = false
+let onboarding: OnboardingPlace = 'off'
 let ignoring = false
 let dragGraceUntil = 0
 
@@ -96,10 +99,25 @@ function ink(): string {
 function applyConfig() {
   document.documentElement.style.setProperty('--ball-size', `${config.ballSize}px`)
   engine.setShape(SHAPE_BY_ID.get(config.shape)?.radii ?? null, clock)
+  standOnCard()
   if (!dragging) {
     activeExprId = config.expression
     engine.setExpression(EXPRESSION_BY_ID.get(config.expression) ?? null, clock)
   }
+}
+
+/** The largest he gets on the card of the introduction, as in electron/onboarding.cjs. */
+const CARD_BALL = 200
+
+/** On the card every shape touches the edge with its lowest point, a triangle as well as a circle. */
+function standOnCard() {
+  const onCard = onboarding === 'card'
+  const size = Math.min(config.ballSize, CARD_BALL)
+  const radii = SHAPE_BY_ID.get(config.shape)?.radii
+  const foot = radii ? Math.max(...radii.map((r, i) => r * Math.sin((i / radii.length) * Math.PI * 2))) : 1
+  const drop = (1 - foot) * size * (RAYON / (DEMI_VIEWBOX * 2))
+  ballWrap.style.scale = onCard ? String(size / config.ballSize) : ''
+  ballWrap.style.translate = onCard ? `0 ${drop.toFixed(1)}px` : ''
 }
 
 /* --------------------------------------------------- zustands-maschine */
@@ -703,7 +721,7 @@ window.addEventListener('pointermove', (e) => {
   // Nur "bei ihm" zaehlt als Aktivitaet — sonst koennte er nie einschlafen.
   if (mouseNearPet()) {
     lastActivityAt = clock
-    if (engine.state === 'sleep') playOnce('wake')
+    if (engine?.state === 'sleep') playOnce('wake')
   }
   if (engine) trackPetting(e.clientX, e.clientY)
   const target = e.target as Element | null
@@ -752,6 +770,7 @@ function finishDrag(pointerId?: number) {
     // Wildness (Speed deutlich ueber der Scared-Schwelle) UND eine
     // nennenswerte Distanz — kleine Zupfer oder kurze Verschiebungen
     // loesen nichts.
+    if (dragMovedTotal > 40) bridge.onboardingTried?.('move')
     if (wildness > 0.85 && dragMovedTotal > 150) {
       playOnce('dizzy')
     } else if (dragMovedTotal > 40) {
@@ -878,6 +897,7 @@ hostSvg.addEventListener('contextmenu', (e) => {
   lastActivityAt = clock
   if (engine.state === 'sleep') playOnce('wake')
   showPetMenu(e.clientX, e.clientY)
+  bridge.onboardingTried?.('menu')
 })
 
 menuChatBtn?.addEventListener('click', (e) => {
@@ -935,16 +955,29 @@ bridge.onUpdateAvailable?.((available) => {
   editBtn.classList.toggle('update-available', !!available)
 })
 
-bridge.onSettingsVisible((visible) => {
-  settingsOpen = visible
-  document.body.classList.toggle('settings-open', visible)
-  if (visible) {
+function watchOver() {
+  settingsOpen = settingsVisible || onboarding !== 'off'
+  if (settingsOpen) {
     lastActivityAt = clock
-    if (engine.state === 'sleep') playOnce('wake')
+    if (engine?.state === 'sleep') playOnce('wake')
   } else {
     updateIgnore(false)
   }
+}
+
+bridge.onSettingsVisible((visible) => {
+  settingsVisible = visible
+  document.body.classList.toggle('settings-open', visible)
+  watchOver()
 })
+
+function setOnboarding(place: OnboardingPlace) {
+  onboarding = place
+  document.body.classList.toggle('on-card', place === 'card')
+  if (config) standOnCard()
+  watchOver()
+}
+bridge.onOnboardingPlace?.(setOnboarding)
 
 bridge.onConfigChanged((fresh) => {
   config = fresh
@@ -954,6 +987,8 @@ bridge.onConfigChanged((fresh) => {
 
 // Ein-Shots aus dem Main-Prozess (absorb beim Drop, wink nach der Antwort, Bot-Tools)
 bridge.onPlayState?.((id, duration) => {
+  // The introduction can be faster than his own start, and there he waves anyway.
+  if (!engine) return
   if (id === 'absorb' && clock - swallowedAt < 2) return
   playOnce(id === 'answered' ? pick(DONE_REACTIONS) : id, duration)
 })
@@ -1174,6 +1209,7 @@ bridge.onQuitRequested?.(() => closePet())
 /* ---------------------------------------------------------------- init */
 
 async function init() {
+  setOnboarding(await bridge.getOnboardingPlace?.() ?? 'off')
   config = await bridge.getConfig()
 
   engine = new BotEngine(RAYON, 'idle', null, null)

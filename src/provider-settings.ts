@@ -2,16 +2,16 @@ import { createSelect, feedback } from './ui/kit'
 import { uiIcon } from './ui/icons'
 import type { PetBridge, PetConfigShape } from './shared'
 
-type Provider = 'openai' | 'gemini'
+export type Provider = 'openai' | 'gemini'
 type ChatProvider = Provider | 'custom'
-const presets = {
+export const presets = {
   openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', protocol: 'openai-completions' },
   gemini: { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', protocol: 'openai-completions' }
 }
 const element = (id: string) => document.getElementById(id)!
 const input = (id: string) => element(id) as HTMLInputElement
 const show = (id: string, visible: boolean) => element(id).classList.toggle('hidden', !visible)
-function chatProvider(config: { chat?: { baseUrl?: string } }): ChatProvider {
+export function chatProvider(config: { chat?: { baseUrl?: string } }): ChatProvider {
   try {
     const u = new URL(config.chat?.baseUrl || '')
     if (u.protocol !== 'https:' || u.port || u.username || u.password || u.search || u.hash) return 'custom'
