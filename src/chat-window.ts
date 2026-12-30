@@ -22,7 +22,8 @@ const SUGGESTIONS: Array<{ label: string; prompt: string; send: boolean }> = [
 
 /** Abstand, in dem ein verstecktes Fenster eine laufende Antwort nachzieht. */
 const HIDDEN_RENDER_MS = 250
-/** Kurze Tipp-Pause abwarten, bevor die Chat-Suche alle Nachrichten durchgeht. */
+/** Ist die Chat-Liste lang, wartet die Suche eine kurze Tipp-Pause ab, statt sie bei jeder Taste neu aufzubauen. */
+const LONG_HISTORY = 100
 const SEARCH_DELAY_MS = 120
 
 interface RunState {
@@ -172,7 +173,8 @@ function initStandaloneChat(): void {
   }
   historySearchInput.addEventListener('input', () => {
     clearTimeout(searchTimer)
-    searchTimer = setTimeout(() => void searchNow(), SEARCH_DELAY_MS)
+    if (historyList.childElementCount < LONG_HISTORY) void searchNow()
+    else searchTimer = setTimeout(() => void searchNow(), SEARCH_DELAY_MS)
   })
   historySearchInput.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
