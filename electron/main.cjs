@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, safeStorage, shell, desktopCapturer } = require('electron')
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, safeStorage, shell, desktopCapturer, powerMonitor } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -196,6 +196,20 @@ function restorePetOnTop() {
 }
 
 /**
+ * Gesperrter Bildschirm: das Fenster gilt weiter als sichtbar, zu sehen ist es
+ * nicht. Wird bei jedem Watchdog-Tick neu abgefragt, damit kein verpasstes
+ * Ereignis den Bloub einfrieren kann.
+ */
+function isScreenLocked() {
+  if (process.platform === 'linux') return false
+  try {
+    return powerMonitor.getSystemIdleState(60) === 'locked'
+  } catch {
+    return false
+  }
+}
+
+/**
  * Dem Pet-Renderer melden, ob sein Fenster zu sehen ist. Ausgeblendet zeichnet
  * er nichts mehr und auch der Cursor wird nicht mehr abgefragt.
  */
@@ -213,7 +227,7 @@ function petWatchdogCheck() {
   let visible = false
   try {
     visible = win.isVisible()
-    setPetShown(visible && !win.isMinimized())
+    setPetShown(visible && !win.isMinimized() && !isScreenLocked())
   } catch {
     return
   }
@@ -855,7 +869,12 @@ const DRAW_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
 
 let drawWin = null
 
+/** So lange bleibt die leere Zeichenflaeche nach dem letzten Bild noch geladen (~90 MB). */
+const DRAW_KEEP_MS = 60_000
+let drawFreeTimer = null
+
 function getDrawWin() {
+  clearTimeout(drawFreeTimer)
   if (drawWin && !drawWin.isDestroyed()) return drawWin
   const currentDisplay = screen.getDisplayNearestPoint({ x: Math.round(winX + 310), y: Math.round(winY + 310) }) || screen.getPrimaryDisplay()
   const { workArea } = currentDisplay
@@ -949,7 +968,12 @@ function queueDrawHide() {
     }
     // Warten bis die Transition durch ist, dann verstecken
     setTimeout(() => {
-      if (drawWin && !drawWin.isDestroyed()) drawWin.hide()
+      if (!drawWin || drawWin.isDestroyed()) return
+      drawWin.hide()
+      clearTimeout(drawFreeTimer)
+      drawFreeTimer = setTimeout(() => {
+        if (!drawActive && drawWin && !drawWin.isDestroyed()) drawWin.destroy()
+      }, DRAW_KEEP_MS)
     }, 650)
     // Lock freigeben, damit der Bloub wieder in normalen Zustand zurueckkehrt
     if (win && !win.isDestroyed()) {
@@ -3083,6 +3107,8 @@ app.whenReady().then(() => {
   history.init(app.getPath('userData'))
   createWindow()
   startPetWatchdog()
+  // Nach dem Entsperren nicht erst auf den naechsten Watchdog-Tick warten
+  if (process.platform !== 'linux') powerMonitor.on('unlock-screen', petWatchdogCheck)
   startPetRendererHealthCheck()
   setupPttKeyDetection()
   attachPttBlurGuard()

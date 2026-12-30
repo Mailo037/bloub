@@ -9,6 +9,9 @@ import { COLOR_BY_ID, DEFAULT_COLOR } from '../vendor/bot/skins'
 import { createMarkdownStream } from './markdown-lite'
 import { friendlyError } from './chat-format'
 
+/** Abstand der Schimmer-Schritte: rund 30 pro Sekunde sehen genauso fluessig aus. */
+const GLIMMER_STEP_MS = 33
+
 export interface MountChatCallbacks {
   onThinkingStart?: () => void
   onStreamingStart?: () => void
@@ -261,8 +264,33 @@ function renderChips() {
 
   /* ---------------------------------------------------------- antworten */
 
+  /**
+   * Der Schimmer animiert background-position hinter dem Text, und das malt bei
+   * jedem Schritt neu. Frei laufend tut er das mit jedem Monitor-Bild und kostete
+   * mehr als der ganze Bloub. Deshalb steht die CSS-Animation und wird von hier
+   * aus weitergeschoben.
+   */
+  let glimmerTimer: ReturnType<typeof setInterval> | undefined
+  const glimmerSweeps = () =>
+    replyBody.getAnimations().filter((a) => a instanceof CSSAnimation && a.animationName === 'glimmerSweep')
+
+  function stepGlimmer() {
+    for (const sweep of glimmerSweeps()) {
+      sweep.pause()
+      sweep.currentTime = performance.now()
+    }
+  }
+
   function setGlimmer(on: boolean) {
     replyBody.classList.toggle('glimmer', on)
+    clearInterval(glimmerTimer)
+    if (!on) {
+      // Angehaltene CSS-Animationen raeumt Chromium nicht immer selbst weg.
+      for (const sweep of glimmerSweeps()) sweep.cancel()
+      return
+    }
+    stepGlimmer()
+    glimmerTimer = setInterval(stepGlimmer, GLIMMER_STEP_MS)
   }
 
   function setStatusLine(text: string) {
