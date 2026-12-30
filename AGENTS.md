@@ -2,6 +2,29 @@
 
 Notes for AI coding agents working in this repo.
 
+- [BUILD.md](BUILD.md): setup, commands, tests, releases.
+- [DESIGN.md](DESIGN.md): design language, tokens, motion and every exception. Read it before you touch a screen.
+- [docs/ICONS.md](docs/ICONS.md): how icons are drawn.
+- `README.md` describes the product only. Technical details go into `BUILD.md`.
+
+## Ground rules
+
+- **Stack**: Electron with plain TypeScript and CSS, built by Vite. No UI framework, no new UI dependency.
+- **Language**: UI text, code, comments, commits and docs in English. Older German or French comments may stay until you change that code.
+- **Tokens only**: colours, radii, durations and fonts come from `src/ui/theme.css`. Never write a raw value in a component.
+- **Shared components first**: use `src/ui/kit.ts`, `src/ui/context-menu.ts` and `src/ui/icons.ts`. Do not build a second select, menu or dialog.
+- **Nothing pops**: show and hide with the `hidden` class, remove with `leave(el)`. See "Motion" in `DESIGN.md`.
+- **Right-click menus**: a new row, card or message gets one through `attachMenu()`.
+- **Settings pages**: one section per topic in `src/settings.html`, saved through `updateConfig`.
+- **Before you finish**: type check, `pnpm run build`, the tests that cover your change, and a look at the real screens.
+
+### Adding an animation
+
+1. Add the id, a `StateDef` and its most readable frame to `vendor/bot/states-extra.ts`. The rules for poses are at the top of the file.
+2. If the AI may play it, add it to `ANIMATIONS` in `electron/chat/tools.cjs`.
+3. If Bloub should play it on its own, add a trigger in `src/pet.ts` and a row to the table in `DESIGN.md`.
+4. Run `node tools/test-animations.cjs`. The landing page lists the move by itself.
+
 ## Landing page
 
 The repo also contains the product landing page in `website/` (Vite + TypeScript,
@@ -10,12 +33,14 @@ screens on purpose:
 
 | Landing section | Mirrors |
 |---|---|
-| Hero / Customize (live Bloub) | `vendor/bot/*` (engine, `skins.ts`, `states.ts`), `src/shared.ts` (`makeBotSvg`, labels), `src/pet.ts` (gaze rule) |
+| Hero / Customize (live Bloub, shapes, colors, moves) | `vendor/bot/*` (engine, `skins.ts`, `states-extra.ts`), `src/shared.ts` (`makeBotSvg`, labels), `src/pet.ts` (gaze rule) |
 | Desktop demo (pet, edit button, dock, context menu) | `src/index.html`, `src/style.css` |
 | Chat window showcase | `src/chat.html`, `src/chat.css` |
 | Models | `electron/chat/provider.cjs`, `electron/chat/protocols/*` |
 | Agent tools | `electron/chat/tools.cjs` |
-| Switches, buttons, colors | `src/ui/kit.css`, `src/ui/theme.css` |
+| Menu | `src/ui/chrome.css` |
+| Switches, buttons | `src/ui/kit.css` |
+| Colors, radii, durations, fonts | imported from `src/ui/theme.css`, nothing to copy |
 
 Files: `website/index.html` (markup), `website/style.css` (all styles),
 `website/main.ts` (avatars, demos, live release), `website/release.ts` (GitHub
@@ -40,7 +65,8 @@ latest release into the HTML, so the page is right without JS too. The workflow
 GitHub Pages serves the `gh-pages` branch at https://mailo037.github.io/bloub/.
 That branch is build output only: the workflow overwrites it on every push to
 `main` that touches the site and on every release. Don't commit to it by hand.
-Shape and color counts come from `vendor/bot/skins.ts` at runtime.
+Shape and color counts come from `vendor/bot/skins.ts` at runtime, the list of moves from
+`vendor/bot/states-extra.ts`.
 
 ### When you make a big UI change
 
