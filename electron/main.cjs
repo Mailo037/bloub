@@ -982,6 +982,11 @@ function queueDrawHide() {
   }, 1500)
 }
 
+/** Ein Turn ist zu Ende: eine noch offene Zeichenflaeche wegraeumen. */
+function clearDrawingSoon() {
+  if (drawWin) queueDrawHide()
+}
+
 /**
  * pet_draw_path: bewegt das Pet-Fenster (Bloub) Punkt fuer Punkt ueber den
  * Bildschirm und zeichnet dabei eine Linie in einem transparenten Overlay.
@@ -1505,9 +1510,9 @@ function autoPilotTick() {
     showChat()
     // Wie ein eigener Turn behandeln: Dock auf, Thinking-Anim, Stream-Setup
     sendChatEvent({ type: 'accepted', chipText: '', attachments: [] })
-    void chat.runAutopilot(sendChatEvent, { silent: false })
+    void chat.runAutopilot(sendChatEvent, { silent: false }).finally(clearDrawingSoon)
   } else {
-    void chat.runAutopilot(sendChatEvent, { silent: true })
+    void chat.runAutopilot(sendChatEvent, { silent: true }).finally(clearDrawingSoon)
   }
 }
 
@@ -1800,6 +1805,9 @@ async function runUserTurn(sender, parts, chatId, chipText, attachmentIds) {
   } catch (err) {
     emitTurn({ type: 'error', message: err?.message || String(err), chatId })
   }
+  // Turns aus dem Chat-Fenster melden ihr 'done' nur dort, und nach einem Stop
+  // kann noch eine Zeichnung zu Ende laufen: die Zeichenflaeche hier wegraeumen.
+  clearDrawingSoon()
   // Abschluss-Wink ans Pet melden (der Loop hat fertig geantwortet)
   if (win && !win.isDestroyed()) win.webContents.send('pet:play-state', 'wink')
   chatVisible = false

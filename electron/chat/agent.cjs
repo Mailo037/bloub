@@ -534,6 +534,8 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
             await runOne(tc, toolCalls.indexOf(tc))
           }
 
+          // Chat inzwischen geloescht? Schreiben wuerde ihn neu anlegen.
+          if (!history.getChat(userData, targetChatId)) return
           // Tool-Ergebnisse in Original-Reihenfolge persistieren — in einem Rutsch,
           // jedes Speichern schreibt den ganzen Chat (samt Bildern) neu.
           history.appendRecords(userData, toolCalls.map((tc, i) => {
@@ -554,6 +556,7 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
         }
 
         // Finaler Text-Turn (oder Abbruch): persistieren + abschliessen
+        if (!history.getChat(userData, targetChatId)) return
         history.appendRecord(userData, {
           role: 'assistant',
           content: assistantText,

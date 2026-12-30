@@ -256,11 +256,24 @@ function looksTextual(file) {
 const SEARCH_SLICE_MS = 8
 
 /**
+ * Einmal alles andere drankommen lassen. Ein Stop weckt die Suche sofort: ihr
+ * Ergebnis muss im Chat stehen, bevor die naechste Nachricht dazukommt.
+ */
+function yieldSearch(signal) {
+  return new Promise((resolve) => {
+    const done = () => {
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    signal?.addEventListener('abort', done)
+    setImmediate(done)
+  })
+}
+
+/**
  * Die Suche laeuft im Main-Prozess. Am Stueck fror eine grosse Ordnerstruktur
  * dort Bloub, Chat und den Stop-Knopf fuer Sekunden ein, deshalb gibt sie
- * zwischen den Dateien regelmaessig ab (`out.sliceEnd`). Nach einem Stop hoert
- * sie sofort auf, ohne noch einmal abzugeben: ihr Ergebnis muss im Chat stehen,
- * bevor die naechste Nachricht dazukommt.
+ * zwischen den Dateien regelmaessig ab (`out.sliceEnd`).
  */
 async function searchTree(dir, rel, regex, includeRe, out) {
   if (out.signal?.aborted || out.matches >= SEARCH_MAX_MATCHES) return
@@ -273,7 +286,7 @@ async function searchTree(dir, rel, regex, includeRe, out) {
   for (const e of entries) {
     if (out.signal?.aborted || out.matches >= SEARCH_MAX_MATCHES) return
     if (performance.now() >= out.sliceEnd) {
-      await new Promise((resolve) => setImmediate(resolve))
+      await yieldSearch(out.signal)
       if (out.signal?.aborted) return
       out.sliceEnd = performance.now() + SEARCH_SLICE_MS
     }
