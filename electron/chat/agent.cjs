@@ -347,8 +347,10 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
   }
 
   /** Tool-Kontext fuer executeTool — von User-Turns und Autopilot-Ticks geteilt. */
-  function buildToolCtx(cfgChat, targetChatId, sendWithChatId) {
+  function buildToolCtx(cfgChat, targetChatId, sendWithChatId, signal) {
     return {
+      // Stop: laufende Tools duerfen vorzeitig aufhoeren
+      signal,
       grants: cfgChat.grants,
       fileAccess: cfgChat.fileAccess || 'read',
       shellEnabled: !!cfgChat.shellEnabled,
@@ -387,11 +389,13 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
 
   async function runTurn(userParts, send, chatId) {
     const targetChatId = chatId || history.getOrCreateActiveChat(userData, { preferVisible: true }).id
-    if (activeRuns.has(targetChatId)) {
-      activeRuns.get(targetChatId).abort()
-    }
+    const previous = activeRuns.get(targetChatId)
+    previous?.abort()
     const ac = new AbortController()
     activeRuns.set(targetChatId, ac)
+    // Eine abgebrochene Suche schreibt ihr Tool-Ergebnis noch in den Chat. Das muss
+    // vor der neuen Nachricht stehen, sonst lehnen die Provider den Verlauf ab.
+    if (previous) await new Promise((resolve) => setImmediate(resolve))
 
     const sendWithChatId = (ev) => {
       send({ ...ev, chatId: targetChatId })
@@ -508,7 +512,7 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
           const serial = runnable.filter((tc) => SERIAL_TOOLS.has(tc.name))
           const parallel = runnable.filter((tc) => !SERIAL_TOOLS.has(tc.name))
 
-          const toolCtx = buildToolCtx(cfgChat, targetChatId, sendWithChatId)
+          const toolCtx = buildToolCtx(cfgChat, targetChatId, sendWithChatId, ac.signal)
 
           // Ergebnisse rueckfuehren an die Original-Reihenfolge der Calls
           const results = new Array(toolCalls.length)
@@ -649,7 +653,7 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
         if (!silent) send({ type: 'tools' })
         // Budgets auch im Autopilot anwenden
         const { runnable, skipped } = budgetBatch(toolCalls, budgetState)
-        const toolCtx = buildToolCtx(cfgChat, 'default', send)
+        const toolCtx = buildToolCtx(cfgChat, 'default', send, ac.signal)
         const results = await Promise.all(
           runnable.map((tc) => toolsMod.executeTool(tc.name, tc.argsJson, toolCtx))
         )

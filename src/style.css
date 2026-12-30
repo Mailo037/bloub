@@ -21,6 +21,11 @@ body {
   color: #e8e6e0;
 }
 
+/* Pet ausgeblendet: Endlos-Animationen anhalten. Einmalige laufen weiter, auf ihr Ende wartet JS. */
+body.pet-hidden :is(#mic-btn, #mic-level span, #reply-audio svg, .voice-orb) {
+  animation-play-state: paused !important;
+}
+
 #stage {
   position: relative;
   width: 100vw;
@@ -453,8 +458,9 @@ body.settings-open #edit {
 
 /*
  * Der Glimmer: Gradient-Sweep von links nach rechts ueber background-clip:
- * text — GPU-komponiert, keine JS-Arbeit pro Frame. Kinder erben die
- * Transparenz, sonst brechen strong/em/code den Effekt.
+ * text. Das malt bei jedem Schritt neu, deshalb haelt setGlimmer() in chat.ts
+ * die Animation an und schiebt sie rund 30-mal pro Sekunde weiter. Kinder erben
+ * die Transparenz, sonst brechen strong/em/code den Effekt.
  */
 .glimmer {
   background: linear-gradient(90deg, #4a4a4c 25%, #f0efec 50%, #4a4a4c 75%);

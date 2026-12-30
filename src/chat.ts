@@ -275,7 +275,9 @@ function renderChips() {
     replyBody.getAnimations().filter((a) => a instanceof CSSAnimation && a.animationName === 'glimmerSweep')
 
   function stepGlimmer() {
+    const hidden = document.body.classList.contains('pet-hidden')
     for (const sweep of glimmerSweeps()) {
+      if (hidden && sweep.playState === 'paused') continue
       sweep.pause()
       sweep.currentTime = performance.now()
     }

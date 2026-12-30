@@ -647,6 +647,8 @@ function createWindow() {
   attachPetRecoveryHandlers(petWindow)
   petWindow.show()
   petWindow.moveTop()
+  // Der 'show'-Handler haengt hier noch nicht dran (neues Fenster nach einem Verlust).
+  setPetShown(true)
   console.log('[main] window shown, bounds:', JSON.stringify(petWindow.getBounds()), 'isVisible:', petWindow.isVisible())
 
   // Bloub darf nie verloren gehen: wird er unsichtbar/minimiert, in die Taskbar

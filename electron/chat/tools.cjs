@@ -258,10 +258,12 @@ const SEARCH_SLICE_MS = 8
 /**
  * Die Suche laeuft im Main-Prozess. Am Stueck fror eine grosse Ordnerstruktur
  * dort Bloub, Chat und den Stop-Knopf fuer Sekunden ein, deshalb gibt sie
- * zwischen den Dateien regelmaessig ab (`out.sliceEnd`).
+ * zwischen den Dateien regelmaessig ab (`out.sliceEnd`). Nach einem Stop hoert
+ * sie sofort auf, ohne noch einmal abzugeben: ihr Ergebnis muss im Chat stehen,
+ * bevor die naechste Nachricht dazukommt.
  */
 async function searchTree(dir, rel, regex, includeRe, out) {
-  if (out.matches >= SEARCH_MAX_MATCHES) return
+  if (out.signal?.aborted || out.matches >= SEARCH_MAX_MATCHES) return
   let entries
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true })
@@ -269,9 +271,10 @@ async function searchTree(dir, rel, regex, includeRe, out) {
     return
   }
   for (const e of entries) {
-    if (out.matches >= SEARCH_MAX_MATCHES) return
+    if (out.signal?.aborted || out.matches >= SEARCH_MAX_MATCHES) return
     if (performance.now() >= out.sliceEnd) {
       await new Promise((resolve) => setImmediate(resolve))
+      if (out.signal?.aborted) return
       out.sliceEnd = performance.now() + SEARCH_SLICE_MS
     }
     if (DEFAULT_IGNORES.has(e.name)) continue
@@ -334,11 +337,12 @@ const FS_SEARCH = defineTool({
     if (args.include) {
       includeRe = new RegExp('^' + args.include.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i')
     }
-    const out = { hits: [], matches: 0, grants: ctx.grants, sliceEnd: performance.now() + SEARCH_SLICE_MS }
+    const out = { hits: [], matches: 0, grants: ctx.grants, signal: ctx.signal, sliceEnd: performance.now() + SEARCH_SLICE_MS }
     await searchTree(res.resolved, '', regex, includeRe, out)
     let content = out.hits.join('\n')
     if (out.matches >= SEARCH_MAX_MATCHES) content += '\n[stopped at 250 matches]'
-    return { ok: true, content: content || '(no matches)' }
+    else if (out.signal?.aborted) content += '\n[search was stopped, not everything was searched]'
+    return { ok: true, content: content.trim() || '(no matches)' }
   }
 })
 

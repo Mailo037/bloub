@@ -100,8 +100,11 @@ function readRange(file, start, end) {
   }
 }
 
-/** Zeitstempel der Zeile, die in `buf` bei `start` beginnt; undefined wenn unlesbar. */
+/** Zeitstempel der Zeile in `buf` von `start` bis `end`; undefined wenn unlesbar. */
 function lineTs(buf, start, end) {
+  // store.cjs schreibt `ts` immer zuerst: das spart das Parsen der ganzen Zeile.
+  const quick = /^\{"ts":(\d+)[,}]/.exec(buf.latin1Slice(start, Math.min(end, start + 32)))
+  if (quick) return Number(quick[1])
   try {
     return JSON.parse(buf.toString('utf8', start, end)).ts
   } catch {
@@ -109,56 +112,35 @@ function lineTs(buf, start, end) {
   }
 }
 
-/**
- * Laenge des abgelaufenen Anfangs von events.jsonl. Events werden in zeitlicher
- * Reihenfolge angehaengt, deshalb genuegt es, vorne zu schauen.
- */
-function expiredPrefix(eventsFile, size, cutoff) {
-  const head = readRange(eventsFile, 0, Math.min(size, 64 * 1024))
-  const firstEnd = head.indexOf(10)
-  if (firstEnd !== -1 && lineTs(head, 0, firstEnd) >= cutoff) return 0
-  const buf = fs.readFileSync(eventsFile)
-  let start = 0
-  for (let end = buf.indexOf(10); end !== -1; end = buf.indexOf(10, start)) {
-    if (lineTs(buf, start, end) >= cutoff) break
-    start = end + 1
-  }
-  return start
-}
-
-/** userData-Ordner, deren events.jsonl seit dem App-Start einmal komplett geprueft wurde. */
-const fullyTrimmed = new Set()
+/** userData -> aeltester Zeitstempel im indexierten Teil von events.jsonl (seit dem App-Start). */
+const oldestTs = new Map()
 
 /**
- * Abgelaufene Events aus events.jsonl entfernen. Beim ersten Mal wird jede
- * indexierte Zeile (bis Byte `indexed`) geprueft, denn Spool-Zeilen koennen
- * verspaetet eintreffen; danach reicht der Anfang der Datei. Liefert die
- * entfernten Bytes.
+ * Abgelaufene Events aus dem indexierten Teil (bis Byte `indexed`) von
+ * events.jsonl entfernen. Geprueft wird jede Zeile, denn Spool-Zeilen tragen die
+ * Zeit des Befehls und koennen hinter neueren stehen. Ist auch das aelteste Event
+ * noch gueltig, wird die Datei gar nicht erst gelesen. Liefert die entfernten Bytes.
  */
 function trimEvents(userData, eventsFile, cutoff, indexed) {
-  const size = fs.statSync(eventsFile).size
-  if (fullyTrimmed.has(userData)) {
-    const cut = expiredPrefix(eventsFile, size, cutoff)
-    if (cut > 0) fs.writeFileSync(eventsFile, readRange(eventsFile, cut, size))
-    return cut
-  }
+  if (oldestTs.get(userData) >= cutoff) return 0
   const buf = fs.readFileSync(eventsFile)
   const keep = []
-  let anyOld = false
-  for (const line of buf.toString('utf8', 0, indexed).split('\n')) {
-    if (!line.trim()) continue
-    try {
-      if (JSON.parse(line).ts >= cutoff) keep.push(line)
-      else anyOld = true
-    } catch {
-      /* unlesbare Zeile faellt beim Naechsten Purg raus */
-    }
+  let oldest = Infinity
+  let removed = 0
+  let start = 0
+  while (start < indexed) {
+    const end = buf.indexOf(10, start) + 1
+    if (end === 0) return 0
+    const ts = lineTs(buf, start, end)
+    if (ts >= cutoff) {
+      keep.push(buf.subarray(start, end))
+      oldest = Math.min(oldest, ts)
+    } else removed += end - start
+    start = end
   }
-  fullyTrimmed.add(userData)
-  if (!anyOld) return 0
-  const kept = Buffer.from(keep.length ? keep.join('\n') + '\n' : '', 'utf8')
-  fs.writeFileSync(eventsFile, Buffer.concat([kept, buf.subarray(indexed)]))
-  return indexed - kept.length
+  if (removed > 0) fs.writeFileSync(eventsFile, Buffer.concat([...keep, buf.subarray(indexed)]))
+  oldestTs.set(userData, oldest)
+  return removed
 }
 
 /**
@@ -176,15 +158,21 @@ function indexEvents({ userData, retentionDays = 14 }) {
   }
   const errors = []
   let offset = readState(userData)?.offset ?? -1
-  if (offset < 0 || offset > size) {
-    // Kein brauchbarer Stand: events.jsonl enthaelt alles innerhalb der
-    // Aufbewahrungsfrist, also den Index daraus neu aufbauen.
-    fs.rmSync(shardsRoot(userData), { recursive: true, force: true })
-    offset = 0
+  let fresh
+  try {
+    if (offset < 0 || offset > size) {
+      // Kein brauchbarer Stand: events.jsonl enthaelt alles innerhalb der
+      // Aufbewahrungsfrist, also den Index daraus neu aufbauen.
+      fs.rmSync(shardsRoot(userData), { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })
+      offset = 0
+    }
+    fresh = readRange(eventsFile, offset, size)
+  } catch (err) {
+    // Datei gerade gesperrt (Backup, Virenscanner): Stand bleibt, naechster Lauf holt es nach.
+    return { indexed: 0, purgedShards: 0, purgedBytes: 0, errors: [String(err?.message ?? err)] }
   }
 
   // Nur komplette Zeilen verarbeiten (torn tail bleibt liegen).
-  const fresh = readRange(eventsFile, offset, size)
   const pending = fresh.subarray(0, fresh.lastIndexOf(10) + 1)
   offset += pending.length
 
@@ -195,6 +183,7 @@ function indexEvents({ userData, retentionDays = 14 }) {
     try {
       const ev = store.normalizeEvent(JSON.parse(line))
       if (!ev) continue
+      if (ev.ts < oldestTs.get(userData)) oldestTs.set(userData, ev.ts)
       const b = hourBucket(ev.ts)
       if (!byBucket.has(b)) byBucket.set(b, [])
       byBucket.get(b).push(JSON.stringify(ev))

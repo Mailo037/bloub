@@ -7,8 +7,9 @@
  * wenn der Bloub nur ruhig atmet. Der Taktgeber passt das Tempo an:
  *
  *   full    jedes Monitor-Bild (Ziehen: der Bloub klebt am Cursor)
- *   smooth  hoechstens rund 60-80 Bilder/s, immer ein ganzer Teiler der
- *           Bildfrequenz (60 Hz -> 60, 144 Hz -> 72), damit es nicht ruckelt
+ *   smooth  mindestens 60 Bilder/s, darueber immer ein ganzer Teiler der
+ *           Bildfrequenz (100 Hz -> 100, 120 Hz -> 60, 144 Hz -> 72), damit es
+ *           nicht ruckelt
  *   calm    rund 30 Bilder/s ueber einen Timer; dazwischen schlaeft der
  *           Renderer wirklich, statt jedes Monitor-Bild abzuwarten
  *
@@ -24,8 +25,11 @@ export interface FramePacer {
   readonly paused: boolean
 }
 
-/** Kuerzester Bildabstand bei `smooth`. Knapp unter 1/85 s: 165 Hz (6,06 ms) landet so stabil auf jedem 2. Bild. */
-const SMOOTH_MIN_MS = 11.5
+/**
+ * Kuerzester Bildabstand bei `smooth`. Liegt zwischen 1/120 s und 1/110 s: ein Bild
+ * wird nur ausgelassen, wenn danach noch mindestens 60 pro Sekunde uebrig bleiben.
+ */
+const SMOOTH_MIN_MS = 8.8
 /** Etwas unter 1/30 s: der Timer feuert eher zu spaet, das rAF danach rastet auf dem naechsten Monitor-Bild ein. */
 const CALM_DELAY_MS = 31
 

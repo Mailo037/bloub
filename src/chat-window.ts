@@ -166,20 +166,25 @@ function initStandaloneChat(): void {
   drawerScrim.addEventListener('click', closeDrawer)
   $('btn-show-all-chats').addEventListener('click', () => openDrawer())
   let searchTimer: ReturnType<typeof setTimeout> | undefined
+  function searchNow() {
+    clearTimeout(searchTimer)
+    return refreshHistory(historySearchInput.value)
+  }
   historySearchInput.addEventListener('input', () => {
     clearTimeout(searchTimer)
-    searchTimer = setTimeout(() => void refreshHistory(historySearchInput.value), SEARCH_DELAY_MS)
+    searchTimer = setTimeout(() => void searchNow(), SEARCH_DELAY_MS)
   })
   historySearchInput.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.stopPropagation()
       if (historySearchInput.value) {
         historySearchInput.value = ''
-        void refreshHistory('')
+        void searchNow()
       } else closeDrawer()
     } else if (e.key === 'ArrowDown') {
       e.preventDefault()
-      historyList.querySelector<HTMLElement>('.history-item-content')?.focus()
+      // Erst die Treffer zum aktuellen Suchwort laden, sonst landet der Fokus in der alten Liste.
+      void searchNow().then(() => historyList.querySelector<HTMLElement>('.history-item-content')?.focus())
     }
   })
 

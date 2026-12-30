@@ -37,6 +37,25 @@ try {
   assert.equal(rows()[0].title, `Besprechung für Büro – ${count - 1}`)
   assert.equal(new Set(rows().map((r) => r.title)).size, rows().length)
 
+  // Commands from the shell can arrive long after they were typed, behind newer events.
+  store.appendEvents(userData, [event(clock - 30 * DAY), event(clock - 13.5 * DAY)])
+  index()
+  assert.ok(storedTs().every((ts) => ts >= clock - retentionDays * DAY), 'late events that are too old are removed')
+  clock += DAY
+  store.appendEvent(userData, event(clock))
+  index()
+  assert.ok(storedTs().every((ts) => ts >= clock - retentionDays * DAY), 'late events expire on time')
+
+  // A locked file (backup, virus scanner) only delays the run.
+  const { openSync } = fs
+  store.appendEvent(userData, event(clock))
+  fs.openSync = () => {
+    throw new Error('EBUSY: resource busy or locked')
+  }
+  assert.equal(index(), 0)
+  fs.openSync = openSync
+  assert.equal(index(), 1)
+
   // An unfinished last line waits for its rest.
   fs.appendFileSync(eventsFile, `{"ts":${clock},"source":"app","kind":"focus","title":"torn`)
   assert.equal(index(), 0)
