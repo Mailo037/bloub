@@ -530,18 +530,18 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
             await runOne(tc, toolCalls.indexOf(tc))
           }
 
-          // Tool-Ergebnisse in Original-Reihenfolge persistieren
-          for (let i = 0; i < toolCalls.length; i++) {
-            const tc = toolCalls[i]
+          // Tool-Ergebnisse in Original-Reihenfolge persistieren — in einem Rutsch,
+          // jedes Speichern schreibt den ganzen Chat (samt Bildern) neu.
+          history.appendRecords(userData, toolCalls.map((tc, i) => {
             const result = results[i] || { ok: false, content: '(tool not executed)', isError: true }
-            history.appendRecord(userData, {
+            return {
               role: 'tool',
               toolCallId: tc.id,
               name: tc.name,
               content: result.content ?? '',
               isError: result.isError
-            }, targetChatId)
-          }
+            }
+          }), targetChatId)
           if (++hop >= MAX_TOOL_HOPS) {
             history.appendRecord(userData, { role: 'user', parts: [{ type: 'text', text: '(system note: tool budget exhausted — answer now)' }] }, targetChatId)
             sendWithChatId({ type: 'note', text: '… tool budget reached — answering now' })
@@ -670,6 +670,8 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
       }
     } finally {
       if (autopilotAbort === ac) autopilotAbort = null
+      // Autopilot-Screenshots holt niemand ab: sonst sammeln sie sich bis zum Beenden an.
+      pendingScreenshotsByChat.delete('default')
     }
   }
 

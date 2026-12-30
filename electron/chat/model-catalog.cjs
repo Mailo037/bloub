@@ -1,4 +1,17 @@
-const pi = () => import('@mariozechner/pi-ai')
+const path = require('node:path')
+const { pathToFileURL } = require('node:url')
+
+// Der Paket-Index von pi-ai zieht rund 700 Module nach und fror die App beim
+// ersten Oeffnen des Chats gut 200 ms ein. Modell-Liste und Protokolle werden
+// deshalb einzeln geladen, und auch das erst, wenn sie gebraucht werden.
+// models.js steht nicht in den Paket-Exports, daher der direkte Dateipfad.
+const MODELS_FILE = path.join(__dirname, '../../node_modules/@mariozechner/pi-ai/dist/models.js')
+const pi = () => import(pathToFileURL(MODELS_FILE).href)
+const STREAMS = {
+  'openai-completions': async () => (await import('@mariozechner/pi-ai/openai-completions')).streamSimpleOpenAICompletions,
+  'openai-responses': async () => (await import('@mariozechner/pi-ai/openai-responses')).streamSimpleOpenAIResponses,
+  'anthropic-messages': async () => (await import('@mariozechner/pi-ai/anthropic')).streamSimpleAnthropic
+}
 async function resolve(cfg) {
   const lib = await pi()
   const providers = cfg.protocol === 'anthropic-messages' ? ['anthropic'] : lib.getProviders().filter(p => p !== 'anthropic')
@@ -15,9 +28,11 @@ async function catalog(cfg) {
   return rows
 }
 async function stream(cfg, req, signal, emit) {
+  if (!cfg.reasoningLevel || !STREAMS[cfg.protocol]) return false
   const known = await resolve(cfg)
-  if (!known || !cfg.reasoningLevel) return false
+  if (!known) return false
   const lib = await pi()
+  const streamSimple = await STREAMS[cfg.protocol]()
   const model = { ...known, api: cfg.protocol, baseUrl: cfg.baseUrl }
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
   const messages = req.messages.map(m => {
@@ -26,7 +41,7 @@ async function stream(cfg, req, signal, emit) {
     return { role: 'assistant', content: [...(m.content ? [{ type: 'text', text: m.content }] : []), ...(m.toolCalls || []).map(t => ({ type: 'toolCall', id: t.id, name: t.name, arguments: JSON.parse(t.argsJson || '{}') }))], api: model.api, provider: model.provider, model: model.id, usage, stopReason: m.toolCalls?.length ? 'toolUse' : 'stop', timestamp: Date.now() }
   })
   const level = lib.clampThinkingLevel(model, cfg.reasoningLevel)
-  for await (const e of lib.streamSimple(model, { systemPrompt: req.system, messages, tools: req.tools }, { apiKey: cfg.apiKey, signal, reasoning: level === 'off' ? undefined : level, maxTokens: req.maxTokens })) {
+  for await (const e of streamSimple(model, { systemPrompt: req.system, messages, tools: req.tools }, { apiKey: cfg.apiKey, signal, reasoning: level === 'off' ? undefined : level, maxTokens: req.maxTokens })) {
     if (e.type === 'text_delta') emit({ type: 'token', text: e.delta })
     if (e.type === 'toolcall_end') emit({ type: 'tool_call', id: e.toolCall.id, name: e.toolCall.name, argsJson: JSON.stringify(e.toolCall.arguments) })
     if (e.type === 'done') emit({ type: 'done', usage: e.message.usage })

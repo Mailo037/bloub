@@ -252,7 +252,15 @@ function looksTextual(file) {
   return !BINARY_EXT.has(path.extname(file).toLowerCase())
 }
 
-function searchTree(dir, rel, regex, includeRe, out) {
+/** So lange darf die Suche am Stueck rechnen, bevor alles andere wieder drankommt. */
+const SEARCH_SLICE_MS = 8
+
+/**
+ * Die Suche laeuft im Main-Prozess. Am Stueck fror eine grosse Ordnerstruktur
+ * dort Bloub, Chat und den Stop-Knopf fuer Sekunden ein, deshalb gibt sie
+ * zwischen den Dateien regelmaessig ab (`out.sliceEnd`).
+ */
+async function searchTree(dir, rel, regex, includeRe, out) {
   if (out.matches >= SEARCH_MAX_MATCHES) return
   let entries
   try {
@@ -262,11 +270,15 @@ function searchTree(dir, rel, regex, includeRe, out) {
   }
   for (const e of entries) {
     if (out.matches >= SEARCH_MAX_MATCHES) return
+    if (performance.now() >= out.sliceEnd) {
+      await new Promise((resolve) => setImmediate(resolve))
+      out.sliceEnd = performance.now() + SEARCH_SLICE_MS
+    }
     if (DEFAULT_IGNORES.has(e.name)) continue
     const abs = path.join(dir, e.name)
     const relPath = rel ? `${rel}/${e.name}` : e.name
     if (e.isDirectory()) {
-      searchTree(abs, relPath, regex, includeRe, out)
+      await searchTree(abs, relPath, regex, includeRe, out)
     } else if (e.isFile() && looksTextual(e.name)) {
       if (includeRe && !includeRe.test(e.name)) continue
       if (isSecretName(e.name)) {
@@ -322,8 +334,8 @@ const FS_SEARCH = defineTool({
     if (args.include) {
       includeRe = new RegExp('^' + args.include.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i')
     }
-    const out = { hits: [], matches: 0, grants: ctx.grants }
-    searchTree(res.resolved, '', regex, includeRe, out)
+    const out = { hits: [], matches: 0, grants: ctx.grants, sliceEnd: performance.now() + SEARCH_SLICE_MS }
+    await searchTree(res.resolved, '', regex, includeRe, out)
     let content = out.hits.join('\n')
     if (out.matches >= SEARCH_MAX_MATCHES) content += '\n[stopped at 250 matches]'
     return { ok: true, content: content || '(no matches)' }

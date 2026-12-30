@@ -1181,6 +1181,14 @@ function displayIndexForId(displayId) {
 }
 
 /**
+ * Bild fuer das Modell kodieren. JPEG statt PNG: das Kodieren laeuft im
+ * Main-Prozess, und PNG fror dort alles fast eine halbe Sekunde ein (JPEG: ~40 ms).
+ */
+function encodeScreenshot(image) {
+  return { mime: 'image/jpeg', data: image.toJPEG(90).toString('base64') }
+}
+
+/**
  * Screenshot fuer desktop_screenshot.
  *
  * Mit config.screenshotAllDisplays (default AN): ALLE Monitore werden auf
@@ -1270,11 +1278,9 @@ async function takeScreenshot() {
 
         if (parts.length > 0) {
           const out = nativeImage.createFromBitmap(canvas, { width: W, height: H })
-          const png = out.toPNG()
           return {
             ok: true,
-            mime: 'image/png',
-            data: png.toString('base64'),
+            ...encodeScreenshot(out),
             width: W,
             height: H,
             layout: `Combined screenshot of ${parts.length} display(s), stitched by real position: ${parts.join('; ')}.`
@@ -1301,11 +1307,9 @@ async function takeScreenshot() {
     }
     const img = matched.thumbnail
     const size = img.getSize()
-    const png = img.toPNG()
     return {
       ok: true,
-      mime: 'image/png',
-      data: png.toString('base64'),
+      ...encodeScreenshot(img),
       width: size.width,
       height: size.height
     }
@@ -2426,10 +2430,12 @@ ipcMain.handle('config:get', () => publicConfig(config))
 
 ipcMain.handle('config:set', (_e, partial) => {
   const previousChat = config.chat
+  const previousAutostart = !!config.autostart
   config = mergeRendererConfig(config, partial)
   config.chat.modelProfiles = savedModels.rememberTransition(previousChat, config.chat)
   syncSystemDriveGrant()
-  applyAutoStart()
+  // Schreibt unter Windows in die Registry: nicht bei jedem Schieberegler-Schritt.
+  if (!!config.autostart !== previousAutostart) applyAutoStart()
   saveConfig()
   broadcastConfig()
   scheduleAutoPilot()
