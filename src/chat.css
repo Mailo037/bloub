@@ -302,7 +302,7 @@ html, body {
 .md-lite .md-task-box svg { stroke-width: 3; }
 .md-lite li.md-task.done .md-task-box { background: var(--accent); color: var(--on-accent); }
 
-.md-lite blockquote { margin: 0 0 12px; padding: 2px 0 2px 14px; border-left: 3px solid var(--active); color: var(--text-2); }
+.md-lite blockquote { margin: 0 0 12px; padding: 10px 14px; border-radius: var(--radius); background: var(--surface); color: var(--text-2); }
 .md-lite hr { margin: 16px 0; border: 0; border-top: 1px solid var(--line); }
 .md-lite a.md-link { color: var(--accent-soft); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; cursor: pointer; }
 .md-lite a.md-link:hover { text-decoration-color: currentColor; }

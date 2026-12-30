@@ -11,7 +11,8 @@ One line style everywhere, so the icons look like they come from one hand.
 
 Icons built in code come from `uiIcon(name)` in `src/ui/icons.ts`. Add a new one to
 its `PATHS` table. `chrome.css` sets the stroke for inline icons in the HTML files.
-An icon that changes state uses `iconSwap(first, second)`.
+An icon that changes state uses `iconSwap(first, second)`, or `iconStack(names)` for
+more than two.
 
 The app, tray and website icon all come from `electron/assets`, made by
 `tools/make-icon.mjs`.

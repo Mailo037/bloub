@@ -59,13 +59,13 @@ async function run() {
   await fadesOut(inPet, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));`, '#pet-menu', 'pet menu')
   console.log('PASS pet menu fades in and out')
 
-  const toolbar = () => inPet(`document.querySelector('#pet-chat-toolbar').offsetHeight`)
+  const barHeight = () => inPet(`document.querySelector('#pet-bar').offsetHeight`)
   for (const event of [{ type: 'accepted', chipText: '', attachments: [] }, { type: 'token', text: '- one more line\n'.repeat(40) }]) pet.webContents.send('chat:event', event)
   await waitFor(() => inPet(`document.querySelectorAll('#reply-body li').length > 5`), 'long answer')
   await delay(400)
-  assert.equal(await toolbar(), 42, 'a long answer scrolls instead of squeezing the toolbar')
+  assert.equal(await barHeight(), 42, 'a long answer scrolls instead of squeezing the bar')
   pet.webContents.send('chat:event', { type: 'done', truncated: false })
-  console.log('PASS a long answer leaves the toolbar whole')
+  console.log('PASS a long answer leaves the bar whole')
 
   // Chat list, menus and dialog
   for (const text of ['First chat', 'Second chat']) {

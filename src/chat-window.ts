@@ -12,6 +12,7 @@ import { confirmDialog } from './ui/kit'
 import { iconSwap, uiIcon } from './ui/icons'
 import { attachMenu, closeMenu, openMenu, type MenuItem } from './ui/context-menu'
 import { faded, leave } from './ui/motion'
+import './ui/keyboard'
 
 /** Prompt, mit dem main.cjs einen Datei-Drop auf den Bloub selbst ausloest. */
 const DROP_INSPECT_PROMPT = 'The user just dropped these files onto you. Inspect them and tell them what they are.'

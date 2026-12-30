@@ -8,6 +8,7 @@ import { YAW_MAX, PITCH_MAX, PITCH, SPIN } from '../vendor/ui/gaze'
 import { getBridge, makeBotSvg, type PetConfig, type CustomAnimSpec, type CustomAnimKeyframe, type GlobalCursorInfo } from './shared'
 import { BotEngine } from '../vendor/bot/engine'
 import { mountChat } from './chat'
+import './ui/keyboard'
 
 const bridge = getBridge()
 
@@ -594,7 +595,7 @@ function tickGaze(dt: number) {
   const gFresh = globalCursor && nowMs - globalCursor.at < GLOBAL_CURSOR_FRESH_MS ? globalCursor : null
   const writing = document.querySelector<HTMLTextAreaElement>('#chat-input')
   let contentLook: { x: number; y: number } | null = null
-  if (writing && document.activeElement === writing && !chatDock.classList.contains('pet-compact')) {
+  if (writing && document.activeElement === writing && !isAiThinking && !isAiStreaming && !chatDock.classList.contains('pet-compact')) {
     const rect = writing.getBoundingClientRect()
     const measure = caretMeasure
     measure.font = getComputedStyle(writing).font
@@ -843,24 +844,10 @@ hostSvg.addEventListener('drop', (e) => {
 
 /* ------------------------------------------------- context menu */
 
-/** Liefert true, wenn das Chat-Dock mit aktivem (eingabefaehigem) Input sichtbar ist. */
-function isChatInputOpen(): boolean {
-  if (chatDock.classList.contains('hidden')) return false
-  const inputRow = chatDock.querySelector('#input-row')
-  return !!(inputRow && !inputRow.classList.contains('collapsed'))
-}
-
-/** Menuepunkt-Titel je nach Chat-Zustand: offen -> schliessen, sonst Chat oeffnen. */
-function updateChatMenuLabel() {
-  const chatLabel = menuChatBtn?.querySelector('span')
-  if (chatLabel) chatLabel.textContent = isChatInputOpen() ? 'Close chat' : 'Chat with Bloub'
-}
-
 function showPetMenu(clientX: number, clientY: number) {
   const stage = document.getElementById('stage')!
   const stageRect = stage.getBoundingClientRect()
 
-  updateChatMenuLabel()
   // Erst sichtbar machen, damit die echte Groesse des neuen, inhaltlichen
   // Menues gemessen werden kann. So bleibt es auch bei kuenftigen Eintraegen
   // vollstaendig innerhalb der Stage.
@@ -901,9 +888,7 @@ hostSvg.addEventListener('contextmenu', (e) => {
 menuChatBtn?.addEventListener('click', (e) => {
   e.stopPropagation()
   hidePetMenu()
-  // Toggle: ist der Input offen, wird er geschlossen — sonst geoeffnet.
-  if (isChatInputOpen()) bridge.hideChat?.()
-  else bridge.showChat?.()
+  bridge.showChat?.()
 })
 
 menuSettingsBtn?.addEventListener('click', (e) => {

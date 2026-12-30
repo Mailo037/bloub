@@ -217,9 +217,9 @@ html, body {
 /* Grow the click target, not the dot. */
 #color-row .swatch::before { position: absolute; inset: -6px; content: ''; }
 #color-row .swatch:hover { scale: 1.12; }
-/* A colour cannot show "selected" with a lighter fill, so this is the one ring in the app. */
-#color-row .swatch::after { position: absolute; inset: -5px; border: 2px solid var(--text); border-radius: 50%; content: ''; opacity: 0; scale: 0.8; transition: opacity var(--t-fade) var(--ease), scale var(--t-fade) var(--ease); }
-#color-row .swatch.selected::after { opacity: 1; scale: 1; }
+/* The colour itself has to stay visible, so a check in the colour of Bloub's eyes selects. */
+#color-row .swatch svg { position: absolute; inset: 5px; opacity: 0; scale: 0.6; transition: opacity var(--t-fade) var(--ease), scale var(--t-fade) var(--ease); }
+#color-row .swatch.selected svg { opacity: 1; scale: 1; }
 
 .size-val { color: var(--text-3); font-variant-numeric: tabular-nums; }
 #size-range { appearance: none; width: 100%; height: 6px; margin: 16px 0 6px; border-radius: var(--radius-sm); background: var(--active); cursor: pointer; }

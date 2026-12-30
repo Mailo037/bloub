@@ -6,7 +6,8 @@ import { EXTRA_STATES } from '../vendor/bot/states-extra'
 import { RAYON } from '../vendor/bot/repere'
 import { clamp, r2 } from '../vendor/bot/math'
 import { YAW_MAX, PITCH_MAX, PITCH } from '../vendor/ui/gaze'
-import { makeBotSvg, SVG_NS, SHAPE_LABELS, COLOR_LABELS } from '../src/shared'
+import { makeBotSvg, paperFor, SVG_NS, SHAPE_LABELS, COLOR_LABELS } from '../src/shared'
+import { iconStack, uiIcon } from '../src/ui/icons'
 import { fetchRelease, isRelease, releaseView, type Release, type ReleaseState } from './release'
 
 /* Startwerte; squircle + bleu entsprechen dem App-Icon. */
@@ -194,6 +195,8 @@ for (const color of COLORS) {
   btn.title = label
   btn.setAttribute('aria-label', label)
   btn.style.background = color.hex
+  btn.style.color = paperFor(color.hex)
+  btn.append(uiIcon('check', 14))
   btn.addEventListener('click', () => pickColor(color.id))
   colorList.append(btn)
 }
@@ -251,6 +254,19 @@ const DESK: Array<[prompt: string, reply: string, move: StateId]> = [
 const deskPrompt = byId('desk-prompt')
 const deskReply = byId('desk-reply')
 const deskThinking = byId('desk-thinking')
+const deskBubble = byId('desk-bubble')
+const deskAction = byId('desk-action')
+const deskIcon = iconStack(['send', 'stop', 'voice'], 18)
+deskAction.append(deskIcon.el)
+byId('desk-chat').append(uiIcon('open', 18))
+
+/** The bar as in src/chat.ts: the right button sends, stops or starts a talk. */
+function deskBar(action: 'send' | 'stop' | 'voice', text = '') {
+  deskAction.dataset.action = action
+  deskIcon.show(action)
+  deskPrompt.textContent = text || 'Message Bloub…'
+  deskPrompt.classList.toggle('is-placeholder', !text)
+}
 
 function deskState(id: StateId) {
   desk.moveUntil = 0
@@ -258,24 +274,30 @@ function deskState(id: StateId) {
 }
 
 /**
- * Wie im Pet: denken -> 'thinking', Antwort streamt -> 'talk', danach eine
- * kurze Reaktion und zurueck auf 'idle'.
- * Bei reduzierter Bewegung steht die Demo still (fertige Antwort, 'idle') und
- * laeuft erst weiter, wenn die Einstellung wieder aus ist.
+ * As in the pet window: write, send, 'thinking', the answer streams in as 'talk',
+ * then a short reaction. With reduced motion the demo shows a finished answer and
+ * goes on when the setting is off again.
  */
 function runDesk(i: number) {
   const [prompt, reply, move] = DESK[i % DESK.length]!
-  deskPrompt.textContent = prompt
   if (reducedMotion.matches) {
+    deskBar('voice')
+    deskBubble.classList.remove('is-empty')
     deskReply.textContent = reply
     deskThinking.hidden = true
     deskState('idle')
     reducedMotion.addEventListener('change', () => runDesk(i + 1), { once: true })
     return
   }
-  deskReply.textContent = ''
-  deskThinking.hidden = false
-  deskState('thinking')
+  deskBar('send', prompt)
+  deskBubble.classList.add('is-empty')
+  window.setTimeout(() => {
+    deskBar('stop')
+    deskReply.textContent = ''
+    deskThinking.hidden = false
+    deskBubble.classList.remove('is-empty')
+    deskState('thinking')
+  }, 1300)
   window.setTimeout(() => {
     deskThinking.hidden = true
     deskState('talk')
@@ -286,12 +308,13 @@ function runDesk(i: number) {
       if (n < reply.length) {
         window.setTimeout(step, 28)
       } else {
+        deskBar('voice')
         play(desk, move)
         window.setTimeout(() => runDesk(i + 1), 3200)
       }
     }
     step()
-  }, 1100)
+  }, 2400)
 }
 
 /* ------------------------------------------------------------ release */

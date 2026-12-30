@@ -34,7 +34,7 @@ screens on purpose:
 | Landing section | Mirrors |
 |---|---|
 | Hero / Customize (live Bloub, shapes, colors, moves) | `vendor/bot/*` (engine, `skins.ts`, `states-extra.ts`), `src/shared.ts` (`makeBotSvg`, labels), `src/pet.ts` (gaze rule) |
-| Desktop demo (pet, edit button, dock, context menu) | `src/index.html`, `src/style.css` |
+| Desktop demo (pet, edit button, bar, context menu) | `src/index.html`, `src/style.css`, `src/chat.ts` |
 | Chat window showcase | `src/chat.html`, `src/chat.css` |
 | Models | `electron/chat/provider.cjs`, `electron/chat/protocols/*` |
 | Agent tools | `electron/chat/tools.cjs` |

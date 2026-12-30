@@ -74,7 +74,7 @@
   cursor: pointer;
   transition: background var(--t-fast) ease;
 }
-.k-option:hover, .k-option:focus-visible { outline: none; background: var(--hover); }
+.k-option:is(:hover, :focus-visible) { outline: none; background: var(--hover); }
 .k-option-copy { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .k-option-copy small { color: var(--text-3); font-size: 12px; }
 .k-option-check { flex: 0 0 16px; display: inline-flex; color: var(--text-2); }
@@ -116,7 +116,7 @@
 
 .k-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: var(--scrim); }
 
-.k-dialog { width: min(340px, calc(100vw - 32px)); padding: 20px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow), 0 0 0 1px var(--line); }
+.k-dialog { width: min(340px, calc(100vw - 32px)); padding: 20px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
 .k-dialog h3 { margin: 0 0 6px; color: var(--text); font-size: 15px; font-weight: 600; }
 .k-dialog p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.5; }
 .k-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }

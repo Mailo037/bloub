@@ -6,13 +6,13 @@ and this one disagree, ask which one is right, then fix the other.
 ## Design language
 
 - **Feel**: a quiet dark room with one lively character in it. The app steps back, Bloub does the acting.
-- **Surface**: things stand out by a lighter grey fill. No borders around cards, buttons or inputs.
-- **Shape**: one radius, 12 px. 6 px for things nested in a rounded box. Fully round only for dots, knobs, swatches and meters.
+- **Surface**: things stand out by a lighter grey fill. No outlines: no borders around cards, buttons, inputs, menus or dialogs, and no rings around what is selected.
+- **Shape**: one radius, 12 px. 6 px for things nested in a rounded box. Fully round only for dots, knobs and swatches.
 - **Colour**: neutral greys, one text colour at four strengths, one blue accent for the main action and the "on" state. Red only for destructive actions and errors.
 - **Type**: Segoe UI, 13 px in the windows, 14 px for chat text. Weights 400 to 650. Sentence case, never all caps.
 - **Motion**: 120 to 260 ms, one ease-out curve. Everything fades in and out, buttons give a little when pressed.
 - **Signature**: Bloub itself. It waves on start, laughs at jokes, throws confetti and yawns before it sleeps. The windows never compete with it.
-- **Never**: pills, outlines around selected items, gradients, glows, all caps, taglines and helper lines that repeat the title.
+- **Never**: pills, outlines, gradients, glows, all caps, taglines and helper lines that repeat the title.
 
 ## Tokens
 
@@ -23,7 +23,7 @@ and this one disagree, ask which one is right, then fix the other.
 | | `--raised` | `#2a2a2a` | menus, buttons, inputs on a card |
 | | `--hover` | `#343434` | hover |
 | | `--active` | `#404040` | selected, switched off track |
-| | `--line` | white 8 % | table rows, edge of floating menus |
+| | `--line` | white 8 % | table rows |
 | Text | `--text` | `#eeeeee` | main text |
 | | `--text-2` / `-3` / `-4` | 72 / 56 / 36 % | labels / hints / disabled, scrollbar |
 | Accent | `--accent` | `#2563eb` | main action, switch on |
@@ -37,9 +37,9 @@ and this one disagree, ask which one is right, then fix the other.
 | | `--ease` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | all of them |
 | Type | `--font`, `--mono` | Segoe UI, Consolas | text, code |
 
-Components use tokens only. `src/style.css` adds two for the pet window, because
-nothing is behind it but the user's desktop: `--glass` (96 % surface) and
-`--on-desktop` (text shadow that keeps loose text readable on any wallpaper).
+Components use tokens only. `src/style.css` adds one for the pet window, because
+nothing is behind it but the user's desktop: `--glass` (96 % surface). Text there
+always sits on it. A shadow around loose letters looks like an outline.
 
 Spacing steps: 4, 8, 12, 16, 24, 32 px. Click targets are at least 32 px; smaller
 glyphs get padding, not a bigger icon.
@@ -50,9 +50,11 @@ glyphs get padding, not a bigger icon.
 |---|---|
 | Buttons, icon button, select, segmented control, switch, dialog | `src/ui/kit.css`, `src/ui/kit.ts` |
 | Menu and right-click menu | `src/ui/context-menu.ts`, look in `src/ui/chrome.css` |
-| Scrollbars, scroll-edge fades, focus ring | `src/ui/chrome.css` |
-| Fades, icon swap | `src/ui/motion.css`, `src/ui/motion.ts` |
-| Icons | `src/ui/icons.ts`, rules in [docs/ICONS.md](docs/ICONS.md) |
+| Scrollbars, scroll-edge fades | `src/ui/chrome.css` |
+| Focus ring, only while someone moves with Tab | `src/ui/chrome.css`, `src/ui/keyboard.ts` |
+| Bar under Bloub | `src/chat.ts`, `src/live-voice.ts`, look in `src/style.css` |
+| Fades | `src/ui/motion.css`, `src/ui/motion.ts` |
+| Icons, icon swap | `src/ui/icons.ts`, rules in [docs/ICONS.md](docs/ICONS.md) |
 
 A new variant is a class on the existing component, not a new component.
 
@@ -60,6 +62,16 @@ A new variant is a class on the existing component, not a new component.
 menu. In the chat and settings windows a long press (480 ms) opens it on touch. A
 "..." button opens the same menu. New rows and cards get one through `attachMenu()`.
 Destructive entries are red, last, and ask before they act.
+
+**The bar under Bloub.** One bar does everything and never moves. Files, notes and
+the answer appear below it.
+
+- The field is always there. The button on its right does what fits: talk while the
+  field is empty, send when there is text, stop while Bloub answers.
+- Recording and live voice replace the row inside the bar, not the bar.
+- Esc goes one step back: end the talk, stop the answer, hide the answer, shrink.
+- With the mouse away it shrinks to a grip, but not while Bloub answers, a draft is
+  being written or a fresh answer has not had time to be read. It never disappears.
 
 ## Motion
 
@@ -96,10 +108,12 @@ The states from the reference video are in `vendor/bot/states.ts`, our own moves
 | Exception | Reason |
 |---|---|
 | Segoe UI instead of a shipped font | Bloub is a Windows app and should read like part of the system. |
-| Ring around the selected colour swatch | A lighter fill would change the colour that is being chosen. It is the only ring. |
+| Check on the selected colour swatch | A lighter fill would change the colour that is being chosen. |
+| Focus ring after Tab | Without a mouse there is no other way to see where you are. Clicks, Esc and scripts never show it. |
 | Solid red button | Only the last confirm button in a dialog. Everywhere else red is text or a tint. |
-| Round microphone and voice orb | They are level meters that grow with the sound, not buttons. |
-| Dividers in the pet toolbar and between table rows | Fills cannot separate items that sit this close. |
+| Round voice orb | It is a level meter that grows with the sound, not a button. |
+| Lines between table rows | Fills cannot separate rows that sit this close. |
 | The sidebar, settings sections, the activity list and the pet dock animate their size | The only layout animations, all on small trees. |
 | Tray menu is native | The operating system draws it. |
+| `accentColor` on the chat and settings window | Windows 11 draws a line around every window. In the background colour it cannot be seen. |
 | `title` tooltips are native | The windows are small, a custom tooltip would be cut off at the edge. |

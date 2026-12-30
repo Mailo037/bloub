@@ -204,36 +204,6 @@ async function run() {
   assert.equal((await pillState()).tall, false)
   chat.setSize(460, 680)
   chat.hide()
-  // Hold the dock expanded for screenshots, independently of the real cursor.
-  await pet.webContents.executeJavaScript(`(() => {
-    const dock = document.querySelector('#chat-dock');
-    const expand = () => { if (dock.classList.contains('pet-compact')) dock.classList.remove('pet-compact'); document.querySelector('.pet-dock-content').inert = false };
-    new MutationObserver(expand).observe(dock, { attributes: true, attributeFilter: ['class'] });
-    expand(); document.activeElement?.blur();
-  })()`)
-  await delay(400)
-  const bounds = await pet.webContents.executeJavaScript(`(() => { const r = document.querySelector('#pet-chat-toolbar').getBoundingClientRect(); return { x: Math.floor(r.x) - 8, y: Math.floor(r.y) - 8, width: Math.ceil(r.width) + 16, height: Math.ceil(r.height) + 16 } })()`)
-  fs.writeFileSync(path.join(shots, 'idle.png'), (await pet.webContents.capturePage(bounds)).toPNG())
-  const wc = pet.webContents
-  await wc.debugger.attach('1.3')
-  await wc.debugger.sendCommand('DOM.enable')
-  await wc.debugger.sendCommand('CSS.enable')
-  const { root } = await wc.debugger.sendCommand('DOM.getDocument')
-  const opacity = () => wc.executeJavaScript(`Array.from(document.querySelectorAll('.pet-toolbar-divider'), el => getComputedStyle(el).opacity)`)
-  assert.deepEqual(await opacity(), ['1', '1'])
-  for (const [selector, expected] of [['#pet-compose', ['0', '1']], ['#pet-open-chat', ['0', '0']], ['#mic-hold', ['1', '0']]]) {
-    const { nodeId } = await wc.debugger.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector })
-    await wc.debugger.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] })
-    const actual = await opacity()
-    console.log('Hover opacity:', selector, actual)
-    assert.deepEqual(actual, expected, selector + ' hides adjacent dividers')
-    await delay(150) // Allow Chromium to paint the forced pseudo-state before capture.
-    fs.writeFileSync(path.join(shots, selector.slice(1) + '-hover.png'), (await wc.capturePage(bounds)).toPNG())
-    await wc.debugger.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] })
-  }
-  assert.deepEqual(await opacity(), ['1', '1'])
-  wc.debugger.detach()
-  console.log('PASS both dividers and each hover state')
   console.log('Screenshots:', shots)
 }
 run().then(() => app.exit(0)).catch(error => { console.error(error); app.exit(1) })

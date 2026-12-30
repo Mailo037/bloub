@@ -16,7 +16,12 @@ const PATHS = {
   archive: '<path d="M4 5h16v4H4zM6 9v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9M10 13h4"/>',
   trash: '<path d="M5 7h14M10 4h4M7 7l.8 11a2 2 0 0 0 2 2h4.4a2 2 0 0 0 2-2L17 7M10 11v5M14 11v5"/>',
   open: '<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4a2 2 0 0 1-2-2Z"/>',
-  undo: '<path d="M8 5 4 9l4 4"/><path d="M4 9h10a5.5 5.5 0 0 1 0 11h-3"/>'
+  undo: '<path d="M8 5 4 9l4 4"/><path d="M4 9h10a5.5 5.5 0 0 1 0 11h-3"/>',
+  send: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="2.5" fill="currentColor"/>',
+  voice: '<path d="M4 10.5v3M8 7.5v9M12 4.5v15M16 7.5v9M20 10.5v3"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  'mic-off': '<path d="M9 9.5V11a3 3 0 0 0 4.5 2.6M15 10V6a3 3 0 0 0-5.7-1.3M5.5 11a6.5 6.5 0 0 0 9.6 5.7M18.5 11a6.5 6.5 0 0 1-.7 2.9M12 17.5V21M4 4l16 16"/>'
 } as const
 
 export type IconName = keyof typeof PATHS
@@ -36,20 +41,20 @@ export function chevron(direction: 'down' | 'right' = 'down'): SVGSVGElement {
   return uiIcon(direction === 'down' ? 'chevron' : 'chevron-right', 14)
 }
 
-/** Two icons on one spot. `show(true)` blends to the second one. */
-export function iconSwap(first: IconName, second: IconName, size = 14): { el: HTMLElement; show(second: boolean): void } {
+/** Several icons on one spot. The first one shows, `show(name)` blends to another. */
+export function iconStack<Name extends IconName>(names: readonly Name[], size = 14): { el: HTMLElement; show(name: Name): void } {
   const el = document.createElement('i')
   el.className = 'icon-swap'
   el.setAttribute('aria-hidden', 'true')
-  const a = uiIcon(first, size)
-  const b = uiIcon(second, size)
-  b.classList.add('hidden')
-  el.append(a, b)
-  return {
-    el,
-    show(second) {
-      a.classList.toggle('hidden', second)
-      b.classList.toggle('hidden', !second)
-    }
-  }
+  const icons = names.map((name) => uiIcon(name, size))
+  const show = (name: Name) => icons.forEach((icon, i) => icon.classList.toggle('hidden', names[i] !== name))
+  el.append(...icons)
+  show(names[0]!)
+  return { el, show }
+}
+
+/** Two icons on one spot. `show(true)` blends to the second one. */
+export function iconSwap(first: IconName, second: IconName, size = 14): { el: HTMLElement; show(second: boolean): void } {
+  const stack = iconStack([first, second], size)
+  return { el: stack.el, show: (other) => stack.show(other ? second : first) }
 }

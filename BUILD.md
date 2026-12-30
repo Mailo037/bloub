@@ -56,7 +56,8 @@ Electron, after `pnpm run build`:
 pnpm exec electron tools/test-ui-motion.cjs        # fades and right-click menus
 pnpm exec electron tools/test-chat-experience.cjs
 pnpm exec electron tools/test-chat-activity.cjs
-pnpm exec electron tools/test-pet-toolbar.cjs
+pnpm exec electron tools/test-pet-controls.cjs     # the bar under Bloub, every state
+pnpm exec electron tools/test-pet-toolbar.cjs      # opens the chat window, chat composer
 pnpm exec electron tools/test-pet-composer-repro.cjs
 pnpm exec electron tools/test-settings-layout.cjs
 pnpm exec electron tools/test-settings-sidebar.cjs

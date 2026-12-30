@@ -10,11 +10,14 @@ import {
   type Grant,
   type PetConfigShape,
   type RecallStatus,
-  type UpdateCheckResult
+  type UpdateCheckResult,
+  paperFor
 } from './shared'
 
 import { createSelect, createSwitch, confirmDialog, type SelectHandle } from './ui/kit'
 import { attachMenu } from './ui/context-menu'
+import { uiIcon } from './ui/icons'
+import './ui/keyboard'
 import { setupProviderSettings } from './provider-settings'
 let providerSettings: ReturnType<typeof setupProviderSettings> | undefined
 import { setupSettingsSidebar } from './settings-sidebar'
@@ -324,6 +327,8 @@ function buildPills() {
       const swatch = document.createElement('button')
       swatch.className = 'swatch'
       swatch.style.background = color.hex
+      swatch.style.color = paperFor(color.hex)
+      swatch.append(uiIcon('check', 14))
       swatch.title = COLOR_LABELS[color.id] ?? color.id
       swatch.setAttribute('aria-label', swatch.title)
       swatch.dataset.id = color.id

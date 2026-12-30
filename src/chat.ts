@@ -1,13 +1,14 @@
 import { initLiveVoice } from './live-voice'
 /**
- * Chat-Dock im Pet-Fenster: Eingabe-Pill plus Antwort unter dem Ball. Kein
- * eigenes Fenster mehr — der Bloub spricht direkt unter sich. Wird von
- * pet.ts gemountet; Sichtbarkeit steuert main.cjs ueber chat:visibility.
+ * The dock under Bloub, in the same window. On top is one bar that never moves:
+ * write, talk, stop and record all happen in it. Notes and the answer appear
+ * below. While the mouse is away the dock shrinks to a small grip.
  */
 import { getBridge, createSvgIcon, type ChatEvent, type AttachChip, type Grant } from './shared'
 import { renderMarkdownLite } from './markdown-lite'
 import { friendlyError } from './chat-format'
 import { faded } from './ui/motion'
+import { iconStack, uiIcon } from './ui/icons'
 
 export type ChatReaction = 'aha' | 'ohno' | 'laugh' | 'celebrate'
 
@@ -25,7 +26,17 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
   const bridge = getBridge()
 
   root.innerHTML = `
-    <div id="pet-chat-toolbar"><button id="pet-compose" title="Write a message" aria-label="Write a message"><svg viewBox="0 0 24 24"><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M16 3l5 5-9 9-5 1 1-5Z"/></svg></button><span class="pet-toolbar-divider" aria-hidden="true"></span><button id="pet-open-chat" title="Open chat window" aria-label="Open chat window"><svg viewBox="0 0 24 24"><path d="M4 5h16v12H9l-5 4ZM8 9h8M8 13h5"/></svg></button></div>
+    <div id="pet-bar">
+      <div id="input-row" class="bar-row reveal">
+        <textarea id="chat-input" rows="1" placeholder="Message Bloub…" aria-label="Message Bloub" spellcheck="false"></textarea>
+        <button id="pet-open-chat" type="button" class="bar-btn" title="Open chat window" aria-label="Open chat window"></button>
+        <button id="send" type="button" class="bar-btn"></button>
+      </div>
+      <div id="mic-row" class="bar-row reveal hidden">
+        <span id="mic-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span id="mic-status" class="bar-status" role="status"></span>
+      </div>
+    </div>
     <div id="chip-row"></div>
     <div id="note-row"></div>
     <div id="reply" class="hidden">
@@ -39,30 +50,6 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
       <button id="reply-close" aria-label="Hide answer" title="Hide answer"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       <div id="reply-scroll"><div id="reply-body"></div></div>
     </div>
-    <div id="input-row">
-      <textarea id="chat-input" rows="1" placeholder="Message Bloub…" spellcheck="false"></textarea>
-      <button id="mic-hold" type="button" aria-label="Hold to talk" title="Hold to talk">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Z"/>
-          <path d="M5 10a7 7 0 0 0 14 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-          <path d="M12 17v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-        </svg>
-      </button>
-      <button id="send" aria-label="Send"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
-    </div>
-    <div id="mic-row" class="hidden">
-      <div id="mic-btn" aria-hidden="true">
-        <div id="mic-level">
-          <span></span><span></span><span></span><span></span><span></span>
-        </div>
-        <svg id="mic-icon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Z"/>
-          <path d="M5 10a7 7 0 0 0 14 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-          <path d="M12 17v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-        </svg>
-      </div>
-      <div id="mic-status">Listening…</div>
-    </div>
   `
 
   const chipRow = root.querySelector('#chip-row') as HTMLElement
@@ -74,16 +61,13 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
   const replyBody = root.querySelector('#reply-body') as HTMLElement
   const inputRow = root.querySelector('#input-row') as HTMLElement
   const input = root.querySelector('#chat-input') as HTMLTextAreaElement
-  const micHoldBtn = root.querySelector('#mic-hold') as HTMLButtonElement
   const sendBtn = root.querySelector('#send') as HTMLButtonElement
   const micRow = root.querySelector('#mic-row') as HTMLElement
-  const micBtn = root.querySelector('#mic-btn') as HTMLElement
+  const micMeter = root.querySelector('#mic-meter') as HTMLElement
   const micStatus = root.querySelector('#mic-status') as HTMLElement
-  const voiceDivider = document.createElement('span')
-  voiceDivider.className = 'pet-toolbar-divider'
-  voiceDivider.setAttribute('aria-hidden', 'true')
-  root.querySelector('#pet-chat-toolbar')!.append(voiceDivider, micHoldBtn)
-  inputRow.classList.add('collapsed')
+  const bar = root.querySelector('#pet-bar') as HTMLElement
+  const openChatBtn = root.querySelector('#pet-open-chat') as HTMLButtonElement
+  openChatBtn.append(uiIcon('open', 18))
   const dockContent = document.createElement('div')
   dockContent.className = 'pet-dock-content'
   dockContent.append(...Array.from(root.children))
@@ -91,46 +75,95 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
   mini.className = 'pet-dock-mini'
   mini.setAttribute('aria-label', 'Open Bloub controls')
   root.append(dockContent, mini)
-  let lastTyping = 0
+  root.classList.remove('hidden')
+  replyAudio.disabled = true
+
+  /* ------------------------------------------------------------- the bar */
+
+  type Row = 'input' | 'mic' | 'voice'
+  let row: Row = 'input'
+  /** Only one row shows at a time, the bar around it stays where it is. */
+  function showRow(next: Row) {
+    row = next
+    inputRow.classList.toggle('hidden', next !== 'input')
+    micRow.classList.toggle('hidden', next !== 'mic')
+    liveVoice.panel.classList.toggle('hidden', next !== 'voice')
+    if (next !== 'input') compact(false)
+  }
+
+  type Action = 'voice' | 'send' | 'stop'
+  const ACTION_LABELS: Record<Action, string> = { voice: 'Talk to Bloub', send: 'Send (Enter)', stop: 'Stop (Esc)' }
+  const actionIcon = iconStack(['voice', 'send', 'stop'], 18)
+  sendBtn.append(actionIcon.el)
+  let action: Action | '' = ''
+  /** The right button does what fits: talk while the field is empty, send, or stop. */
+  function refreshAction() {
+    const filled = !!input.value.trim() || fileChips.length > 0
+    const next: Action = streaming ? 'stop' : filled ? 'send' : 'voice'
+    inputRow.classList.toggle('filled', filled)
+    if (next === action) return
+    action = next
+    sendBtn.dataset.action = next
+    sendBtn.title = ACTION_LABELS[next]
+    sendBtn.setAttribute('aria-label', ACTION_LABELS[next])
+    actionIcon.show(next)
+  }
+  function setStreaming(on: boolean) {
+    streaming = on
+    if (on) compact(false)
+    refreshAction()
+  }
+
+  // A click anywhere on the bar starts typing, not only on the text itself.
+  bar.addEventListener('mousedown', (e) => {
+    if (row !== 'input' || (e.target as Element).closest('button, textarea')) return
+    e.preventDefault()
+    input.focus()
+  })
+  openChatBtn.addEventListener('click', () => { void bridge.openChatWindow?.() })
+
+  /* ------------------------------------------------- shrink to the grip */
+
+  let lastTyping = -Infinity
+  /** An answer stays at least this long, so it can be read with the mouse elsewhere. */
+  let readUntil = 0
+  let away = false
   let awayTimer: ReturnType<typeof setTimeout> | undefined
+
+  const isSmall = () => root.classList.contains('pet-compact')
   function compact(next: boolean) {
-    if (next && root.classList.contains('voice-active')) return
+    clearTimeout(awayTimer)
+    // Opened by an answer while the mouse is elsewhere: shrink again afterwards.
+    awayTimer = !next && away ? setTimeout(rest, 650) : undefined
     root.classList.toggle('pet-compact', next)
     dockContent.inert = next
     mini.tabIndex = next ? 0 : -1
     if (next) input.blur()
   }
+  /** The mouse is away: shrink as soon as nothing here is in use any more. */
+  function rest() {
+    const now = performance.now()
+    const writing = document.activeElement === input && document.hasFocus() && (!!input.value.trim() || now - lastTyping < 8000)
+    if (streaming || row !== 'input' || writing || now < readUntil) awayTimer = setTimeout(rest, 1000)
+    else compact(true)
+  }
   function proximity(x: number, y: number) {
     const r = root.getBoundingClientRect()
     const distance = Math.hypot(Math.max(0, Math.abs(x - (r.left + r.width / 2)) - 160), Math.max(0, Math.abs(y - r.top) - 100))
-    if (distance < 55) { clearTimeout(awayTimer); awayTimer = undefined; compact(false) }
-    else if (distance > 130 && !awayTimer) awayTimer = setTimeout(() => {
-      awayTimer = undefined
-      if (performance.now() - lastTyping > 1800 && !root.querySelector('#mic-hold.holding')) compact(true)
-    }, 650)
+    if (distance < 55 && (away || isSmall())) {
+      away = false
+      compact(false)
+    } else if (distance > 130 && !away) {
+      away = true
+      if (!isSmall()) awayTimer = setTimeout(rest, 650)
+    }
   }
-  bridge.onGlobalCursor?.(p => proximity(p.x, p.y))
-  window.addEventListener('pointermove', e => proximity(e.clientX, e.clientY))
+  bridge.onGlobalCursor?.((p) => proximity(p.x, p.y))
+  window.addEventListener('pointermove', (e) => proximity(e.clientX, e.clientY))
   mini.addEventListener('pointerenter', () => compact(false))
-  mini.addEventListener('click', () => compact(false))
-  input.addEventListener('input', () => { lastTyping = performance.now() })
-  compact(false)
-  root.classList.remove('hidden')
-  root.querySelector('#pet-compose')!.addEventListener('click', () => {
-    compact(false)
-    root.classList.add('pet-composer-open')
-    inputRow.classList.remove('collapsed')
-    input.focus()
-  })
-  const back = document.createElement('button')
-  back.type = 'button'
-  back.className = 'pet-composer-back'
-  back.setAttribute('aria-label', 'Close message input')
-  back.innerHTML = '<svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg>'
-  inputRow.prepend(back)
-  back.addEventListener('click', () => { root.classList.remove('pet-composer-open'); inputRow.classList.add('collapsed'); input.blur() })
-  root.querySelector('#pet-open-chat')!.addEventListener('click', () => { void bridge.openChatWindow?.() })
-  replyAudio.disabled = true
+  // `mousedown`, because the grip gives way to the bar before a click is complete.
+  for (const event of ['mousedown', 'click']) mini.addEventListener(event, (e) => { e.preventDefault(); compact(false); input.focus() })
+  for (const event of ['input', 'focus']) input.addEventListener(event, () => { lastTyping = performance.now() })
 
   interface FileChip extends AttachChip {
     id: string
@@ -139,15 +172,14 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
   let fileChips: FileChip[] = []
   let grants: Grant[] = []
   let streaming = false
+  /** The chat of the running turn, so that Stop ends this one and no other. */
+  let turnChatId = ''
+  let stopTimer: ReturnType<typeof setTimeout> | undefined
+  let abandoned = false
   let buffer = ''
   let rafPending = false
   let userScrolledUp = false
   let voiceEnabled = false
-
-  /* Kein clampDock mehr: die Dock-Hoehe ist per CSS hart auf den Platz
-   * UNTER dem Ball begrenzt (#chat-dock max-height). Ueberschüssige Antwort
-   * laeuft stattdessen im Scroll-Frame (#reply-scroll) — der Dock wächst
-   * nie wieder nach oben in den Bloub hinein. */
 
   /* ---------------------------------------------------- antwort ausfaden */
 
@@ -229,6 +261,7 @@ function renderChips() {
       nodes.push(c)
     }
     chipRow.replaceChildren(...nodes)
+    refreshAction()
   }
 
   function iconNameFor(chip: AttachChip): string {
@@ -352,62 +385,90 @@ function renderChips() {
 
   function send() {
     const text = input.value.trim()
-    if (!text && fileChips.length === 0) return
+    if (streaming || (!text && fileChips.length === 0)) return
     stopSpeech()
     // Chips ohne echte Anhang-ID (nicht unterstuetzte Typen) sind nur Hinweise
     const attachmentIds = fileChips.filter((c) => !c.id.startsWith('info-')).map((c) => c.id)
     fileChips = []
     input.value = ''
     autosizeInput()
-    // Animation beim Senden
-    inputRow.classList.add('sending')
-    setTimeout(() => {
-      inputRow.classList.add('collapsed')
-      inputRow.classList.remove('sending')
-    }, 180)
-    streaming = true
+    startTurn()
+    renderChips()
+    void bridge.sendChat?.({ text, attachmentIds })
+  }
+
+  /** A turn begins: by sending, or in the main process (dropped files, autopilot). */
+  function startTurn() {
+    setStreaming(true)
+    turnChatId = ''
+    abandoned = false
     userScrolledUp = false
     buffer = ''
     replyAudio.disabled = true
     noteRow.replaceChildren()
-    root.classList.remove('hidden', 'closing')
-    reply.classList.remove('hidden')
+    reply.classList.remove('hidden', 'fade-out')
     replyBody.classList.remove('error')
     replyBody.removeAttribute('title')
     setGlimmer(true)
     setStatusLine('Thinking…')
-    renderChips()
     callbacks?.onThinkingStart?.()
-    void bridge.sendChat?.({ text, attachmentIds })
   }
 
-  sendBtn.addEventListener('click', send)
+  /** The turn is over, however it ended. */
+  function endTurn() {
+    clearTimeout(stopTimer)
+    stopTimer = undefined
+    setStreaming(false)
+    setGlimmer(false)
+    clearNotes()
+    // Reading time by length, so a short "Done." does not stay as long as a page.
+    readUntil = performance.now() + Math.min(45000, 6000 + (replyBody.textContent?.length ?? 0) * 45)
+  }
 
-  const dismissChat = () => {
+  /** Stop the running answer. What is already there stays. */
+  function stopTurn() {
+    if (!streaming || stopTimer) return
     stopSpeech()
-    if (streaming) {
-      bridge.abortChat?.()
-      streaming = false
-      callbacks?.onTurnEnd?.(false)
-    }
-    root.classList.add('closing')
-    setTimeout(() => {
-      root.classList.add('hidden')
-      root.classList.remove('closing')
-      reply.classList.add('hidden')
-      inputRow.classList.remove('collapsed', 'sending')
-      bridge.hideChat?.()
-    }, 180)
+    bridge.abortChat?.(turnChatId || undefined)
+    // The main process answers with `done`. Do not wait for it forever.
+    stopTimer = setTimeout(() => { abandoned = true; finishStopped() }, 1500)
   }
+
+  function finishStopped() {
+    endTurn()
+    if (!buffer.trim()) closeReply()
+    callbacks?.onTurnEnd?.(false)
+  }
+
+  function closeReply() {
+    stopSpeech()
+    noteRow.replaceChildren()
+    buffer = ''
+    readUntil = 0
+    replyAudio.disabled = true
+    fadeOutReply(() => { if (!streaming) reply.classList.add('hidden') })
+  }
+
+  sendBtn.addEventListener('click', () => {
+    if (action === 'stop') stopTurn()
+    else if (action === 'send') send()
+    else void liveVoice.start()
+  })
 
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      send()
-    } else if (e.key === 'Escape') {
-      dismissChat()
-    }
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return
+    e.preventDefault()
+    send()
   })
+
+  /** Esc goes one step back: end the talk, stop, hide the answer, shrink. The controls never vanish. */
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || document.querySelector('#pet-menu:not(.hidden)')) return
+    if (row === 'voice') liveVoice.stop()
+    else if (streaming) stopTurn()
+    else if (!reply.classList.contains('hidden')) closeReply()
+    else compact(true)
+  }, true)
 
   // Paste: Text inline, Dateien und Bilder als Attachment-Chip
   input.addEventListener('paste', (e) => {
@@ -450,11 +511,12 @@ function renderChips() {
 
   function autosizeInput() {
     input.style.height = 'auto'
-    const minH = 30
+    const minH = 32
     const maxH = 90 // entspricht der CSS-max-height (Rest scrollt)
     const scrollH = input.scrollHeight
     const capped = Math.max(minH, Math.min(scrollH, maxH))
     input.style.height = `${capped}px`
+    refreshAction()
   }
 
   input.addEventListener('input', autosizeInput)
@@ -464,22 +526,12 @@ function renderChips() {
   // Schliessen-Knopf bei Hover ueber die Antwort
   replyClose?.addEventListener('click', (e) => {
     e.stopPropagation()
-    stopSpeech()
-    noteRow.replaceChildren()
-    buffer = ''
-    fadeOutReply(() => {
-      reply.classList.add('hidden')
-      if (inputRow.classList.contains('collapsed')) {
-        root.classList.add('hidden')
-      }
-    })
+    closeReply()
   })
 
-  // Klick auf die fertige Antwort: Eingabezeile fuer Follow-up zurueckschieben
+  // A click on the finished answer is the start of a follow-up.
   reply.addEventListener('click', () => {
-    if (streaming) return
-    inputRow.classList.remove('collapsed')
-    input.focus()
+    if (!streaming) input.focus()
   })
 
   // Auto-Scroll nur solange der Nutzer nicht selbst hochgescrollt hat
@@ -488,15 +540,11 @@ function renderChips() {
     else if (replyScroll.scrollTop + replyScroll.clientHeight >= replyScroll.scrollHeight - 2) userScrolledUp = false
   })
 
-  // Esc versteckt das Dock von ueberall im Pet-Fenster
-  const onDocKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') dismissChat()
-  }
-  document.addEventListener('keydown', onDocKey)
-
   /* --------------------------------------------------------- ipc-events */
 
   bridge.onChatEvent?.((ev: ChatEvent) => {
+    // The rest of a turn that was stopped and never confirmed.
+    if (abandoned && ['status', 'note', 'tools', 'clear', 'token', 'done', 'error'].includes(ev.type)) return
     switch (ev.type) {
       case 'status':
         setStatusLine(ev.text)
@@ -509,19 +557,8 @@ function renderChips() {
         }
         // Auto-Turn vom Main (z. B. nach File-Drop): wie ein eigener Send
         // behandeln, damit der Chat-Dock korrekt startet.
-        if (!streaming) {
-          streaming = true
-          userScrolledUp = false
-          buffer = ''
-          noteRow.replaceChildren()
-          root.classList.remove('hidden', 'closing')
-          reply.classList.remove('hidden')
-          replyBody.classList.remove('error')
-          replyBody.removeAttribute('title')
-          setGlimmer(true)
-          setStatusLine('Thinking…')
-          callbacks?.onThinkingStart?.()
-        }
+        if (!streaming) startTurn()
+        turnChatId = ev.chatId ?? ''
         break
       }
       case 'note':
@@ -539,8 +576,11 @@ function renderChips() {
         buffer = ''
         stopSpeech()
         userScrolledUp = false
-        fadeOutReply()
-        scrollReply(true)
+        fadeOutReply(() => {
+          // The next words may have arrived during the fade.
+          if (buffer) scheduleStreamRender()
+          else if (streaming) { setGlimmer(true); setStatusLine('Thinking…') }
+        })
         break
       case 'token':
         if (streaming && buffer === '') {
@@ -552,15 +592,13 @@ function renderChips() {
         scheduleStreamRender()
         break
       case 'done': {
-        streaming = false
-        // Eine per Sprache gestartete Nachricht darf nach der Antwort niemals
-        // den Transkriptions-Overlay zuruecklassen. Der normale Send-Flow hat
-        // die Eingabe bereits eingeklappt; daher bleibt das Dock sauber bei
-        // der Antwort, ohne das Mikrofon wieder einzublenden.
+        if (stopTimer) {
+          finishStopped()
+          break
+        }
+        // A spoken message must not leave its status in the bar.
         transcribing = false
         hideMicStatus()
-        setGlimmer(false)
-        clearNotes()
         if (replyBody.classList.contains('error')) {
           // Fehler bleibt sichtbar
         } else if (buffer) {
@@ -575,21 +613,16 @@ function renderChips() {
           replyBody.replaceChildren(document.createTextNode("Bloub didn't answer this time. Try again — if it keeps happening, check Settings → Connections."))
         }
         scrollReply(false)
+        endTurn()
         replyAudio.disabled = !buffer.trim()
         speakReplyIfEnabled(buffer)
         callbacks?.onTurnEnd?.(true)
         break
       }
       case 'error': {
-        streaming = false
-        // Auch bei einer Provider-/Netzwerkantwort den Sprachzustand beenden,
-        // damit der Nutzer wieder direkt eine neue Eingabe machen kann.
         transcribing = false
         hideMicStatus()
-        setGlimmer(false)
-        clearNotes()
-        root.classList.remove('hidden')
-        reply.classList.remove('hidden')
+        reply.classList.remove('hidden', 'fade-out')
         replyBody.classList.add('error')
         const info = friendlyError(ev.message)
         const title = document.createElement('strong')
@@ -602,6 +635,7 @@ function renderChips() {
         replyBody.replaceChildren(title, hint)
         replyAudio.disabled = true
         scrollReply(false)
+        endTurn()
         callbacks?.onTurnEnd?.(false)
         break
       }
@@ -638,22 +672,11 @@ function renderChips() {
       case 'archived':
         // Memory archiviert (Settings "Archive & clear"): letzte Antwort,
         // Chips und Notizen aus der UI entfernen.
-        streaming = false
-        setGlimmer(false)
-        buffer = ''
-        stopSpeech()
-        userScrolledUp = false
+        endTurn()
         fileChips = []
         grants = []
-        noteRow.replaceChildren()
         renderChips()
-        fadeOutReply(() => {
-          reply.classList.add('hidden')
-          inputRow.classList.remove('collapsed', 'sending')
-          if (!streaming && reply.classList.contains('hidden')) {
-            root.classList.add('hidden')
-          }
-        })
+        closeReply()
         break
       default:
         break
@@ -679,20 +702,12 @@ function renderChips() {
     voiceEnabled = nextVoiceEnabled
   })
 
-  // Sichtbarkeit wird vom Main gesteuert (Hotkey/Doppelklick/Esc)
+  // The chat window opened or closed (hotkey, double click, menu).
   bridge.onChatVisibility?.((visible) => {
-    if (visible) {
-      root.classList.remove('hidden')
-      compact(false)
-      if (!root.classList.contains('pet-composer-open')) inputRow.classList.add('collapsed')
-    } else {
-      if (streaming || (!reply.classList.contains('hidden') && replyBody.textContent?.trim())) {
-        inputRow.classList.add('collapsed')
-        input.blur()
-      } else {
-        root.classList.add('hidden')
-        input.blur()
-      }
+    if (visible) compact(false)
+    else {
+      input.blur()
+      if (liveVoice.active) liveVoice.stop()
     }
   })
 
@@ -707,8 +722,7 @@ function renderChips() {
   let audioCtx: AudioContext | null = null
   let analyser: AnalyserNode | null = null
   let levelRaf = 0
-  const micLevelEl = root.querySelector('#mic-level') as HTMLElement
-  const micBars = Array.from(micLevelEl.querySelectorAll<HTMLElement>('span'))
+  const micBars = Array.from(micMeter.children) as HTMLElement[]
   /**
    * Race-Schutz: das PTT-Ende (Alt+X loslassen) kann kommen, BEVOR der
    * asynchrone Start (getUserMedia, AudioContext) fertig ist — frueher wurde
@@ -726,77 +740,29 @@ function renderChips() {
   /** Kurzmeldungs-Timer (Mic-Row zeigt Fehler/Busy und blendet sich selbst aus). */
   let flashTimer: ReturnType<typeof setTimeout> | null = null
 
-  function showMic(show: boolean) {
-    micActive = show
-    micRow.classList.toggle('hidden', !show)
-    micRow.classList.remove('transcribing', 'starting')
-    inputRow.classList.toggle('hidden', show)
-    micBtn.classList.toggle('live', show)
-    micHoldBtn.classList.toggle('holding', show)
-    micHoldBtn.setAttribute('aria-pressed', show ? 'true' : 'false')
-    if (show) {
-      root.classList.remove('hidden')
-      input.blur()
-      micBtn.style.setProperty('--lvl', '0')
-    } else {
-      stopLevelAnimation()
-      input.focus()
-    }
-  }
-
-  /**
-   * Kurze Statusmeldung im Mic-Row (Fehler, zu kurz, busy): Row einblenden,
-   * Text zeigen, nach `ms` wieder ausblenden — ohne laufende Aufnahme zu stoeren.
-   */
-  function flashMicStatus(text: string, ms = 2600) {
-    if (flashTimer) clearTimeout(flashTimer)
-    micRow.classList.remove('hidden')
-    micRow.classList.remove('transcribing', 'starting')
-    inputRow.classList.add('hidden')
-    micBtn.classList.remove('live')
-    setMicStatus(text)
-    flashTimer = setTimeout(() => {
-      flashTimer = null
-      if ((mediaRecorder?.state ?? 'inactive') === 'inactive') {
-        micRow.classList.add('hidden')
-        inputRow.classList.remove('hidden')
-      }
-    }, ms)
-  }
-
-  function showTranscriptionStatus() {
+  /** The microphone row: getting ready, recording, transcribing, or a short message. */
+  function showMic(state: 'starting' | 'live' | 'transcribing' | 'message', text: string) {
     if (flashTimer) clearTimeout(flashTimer)
     flashTimer = null
-    micRow.classList.remove('hidden', 'speaking', 'starting')
-    micRow.classList.add('transcribing')
-    inputRow.classList.add('hidden')
-    micBtn.classList.remove('live')
-    setMicStatus('Transcribing…')
+    micActive = state === 'live'
+    micRow.dataset.state = state
+    micStatus.textContent = text
+    if (!micActive) stopLevelAnimation()
+    input.blur()
+    showRow('mic')
+  }
+
+  /** A short message (error, too short, busy) that leaves by itself. */
+  function flashMicStatus(text: string, ms = 2600) {
+    showMic('message', text)
+    flashTimer = setTimeout(hideMicStatus, ms)
   }
 
   function hideMicStatus() {
     if (flashTimer) clearTimeout(flashTimer)
     flashTimer = null
-    micRow.classList.add('hidden')
-    micRow.classList.remove('transcribing', 'starting')
-    inputRow.classList.remove('hidden')
-  }
-
-  /** Sofortiges Feedback beim Druecken, noch bevor getUserMedia fertig ist. */
-  function showMicStarting() {
-    if (flashTimer) clearTimeout(flashTimer)
-    flashTimer = null
     micActive = false
-    micRow.classList.remove('hidden', 'transcribing', 'speaking')
-    micRow.classList.add('starting')
-    inputRow.classList.add('hidden')
-    micBtn.classList.remove('live')
-    micHoldBtn.classList.add('holding')
-    micHoldBtn.setAttribute('aria-pressed', 'true')
-    root.classList.remove('hidden', 'closing')
-    input.blur()
-    micBtn.style.setProperty('--lvl', '0')
-    setMicStatus('Starting mic… keep holding')
+    if (row === 'mic') showRow('input')
   }
 
   function startLevelAnimation() {
@@ -811,15 +777,12 @@ function renderChips() {
       for (let i = 0; i < n; i += 4) sum += data[i] ?? 0
       const avg = sum / (n / 4)
       const level = Math.min(1, avg / 140)
-      micBtn.style.setProperty('--lvl', String(level.toFixed(3)))
       const barBins = [3, 7, 12, 20, 31]
       for (let i = 0; i < micBars.length; i++) {
         const raw = (data[barBins[i] ?? 3] ?? 0) / 170
         const shaped = Math.min(1, Math.max(level * 0.42, raw))
-        micBars[i]!.style.height = `${Math.round(5 + shaped * 23)}px`
+        micBars[i]!.style.height = `${Math.round(4 + shaped * 16)}px`
       }
-      // "speaking"-Klasse setzen, sobald hörbarer Pegel
-      if (micRow) micRow.classList.toggle('speaking', level > 0.08)
     }
     levelRaf = requestAnimationFrame(tick)
   }
@@ -827,14 +790,11 @@ function renderChips() {
   function stopLevelAnimation() {
     if (levelRaf) cancelAnimationFrame(levelRaf)
     levelRaf = 0
-    if (micRow) micRow.classList.remove('speaking')
-    micBtn.style.setProperty('--lvl', '0')
-    for (const bar of micBars) bar.style.height = '5px'
+    for (const el of micBars) el.style.height = ''
   }
 
   async function startMicRecording() {
-    if (root.classList.contains('voice-active')) return
-    if (micActive || micStarting) return
+    if (row === 'voice' || micActive || micStarting) return
     if (transcribing) {
       flashMicStatus('Still transcribing…')
       return
@@ -846,7 +806,7 @@ function renderChips() {
     stopRequested = false
     micStarting = true
     if (!holdStartedAt) holdStartedAt = Date.now()
-    showMicStarting()
+    showMic('starting', 'Starting microphone, keep holding')
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -860,7 +820,7 @@ function renderChips() {
     } catch {
       micStarting = false
       holdStartedAt = 0
-      flashMicStatus('mic blocked — allow microphone access')
+      flashMicStatus('Microphone blocked. Allow access in Windows.')
       return
     }
     // Stop-Kommando kam waehrend des async Starts (schneller Tap): Track
@@ -899,7 +859,7 @@ function renderChips() {
       micStarting = false
       holdStartedAt = 0
       stopMicTracks()
-      flashMicStatus('microphone recording is unavailable')
+      flashMicStatus('Recording is not available')
       return
     }
     mediaRecorder.ondataavailable = (e) => {
@@ -917,12 +877,12 @@ function renderChips() {
       // getUserMedia-Startup einen Teil der Aufnahmezeit beansprucht hat.
       if (chunks.length === 0 || (elapsed < 250 && heldFor < 600)) {
         // Versehentlicher Tap: nichts an die AI schicken
-        flashMicStatus('too short — hold a bit longer')
+        flashMicStatus('Too short, hold a bit longer')
         return
       }
       const blob = new Blob(chunks, { type })
       transcribing = true
-      showTranscriptionStatus()
+      showMic('transcribing', 'Transcribing…')
       void sendTranscript(blob)
     }
     recordingStartedAt = Date.now()
@@ -932,13 +892,12 @@ function renderChips() {
       micStarting = false
       holdStartedAt = 0
       stopMicTracks()
-      flashMicStatus('microphone recording could not start')
+      flashMicStatus('Recording could not start')
       return
     }
     micStarting = false
-    showMic(true)
+    showMic('live', 'Listening, release to send')
     startLevelAnimation()
-    setMicStatus('Listening… release to send')
     callbacks?.onListeningChange?.(true)
     // Sicherheitsnetz gegen ewige Aufnahmen (verlorenes keyUp)
     if (maxDurTimer) clearTimeout(maxDurTimer)
@@ -963,18 +922,9 @@ function renderChips() {
     }
     if (!mediaRecorder || mediaRecorder.state === 'inactive') return
     // Loslassen wechselt ohne Flackern direkt von der Live-Welle zur Transkription.
-    micActive = false
-    micBtn.classList.remove('live')
-    micHoldBtn.classList.remove('holding')
-    micHoldBtn.setAttribute('aria-pressed', 'false')
-    stopLevelAnimation()
-    showTranscriptionStatus()
+    showMic('transcribing', 'Transcribing…')
     callbacks?.onListeningChange?.(false)
     mediaRecorder.stop()
-  }
-
-  function setMicStatus(text: string) {
-    if (micStatus) micStatus.textContent = text
   }
 
   function stopMicTracks() {
@@ -1034,7 +984,7 @@ function renderChips() {
   async function sendTranscript(blob: Blob) {
     if (!bridge.transcribeAudio) {
       transcribing = false
-      flashMicStatus('transcription unavailable')
+      flashMicStatus('Transcription is not available')
       return
     }
     try {
@@ -1230,32 +1180,11 @@ function renderChips() {
     stopMicRecording()
   })
 
-  /* ------------------------------------------ press-and-hold mikro-knopf */
-
-  let holdPointerId: number | null = null
-  let keyboardHolding = false
-
-  function finishPointerHold(pointerId: number) {
-    if (holdPointerId !== pointerId) return
-    holdPointerId = null
-    try {
-      if (root.hasPointerCapture(pointerId)) root.releasePointerCapture(pointerId)
-    } catch { /* pointer already gone */ }
-    stopMicRecording()
-  }
-
-  function finishKeyboardHold() {
-    if (!keyboardHolding) return
-    keyboardHolding = false
-    stopMicRecording()
-  }
-
-  function finishAnyHold() {
-    if (holdPointerId !== null) finishPointerHold(holdPointerId)
-    finishKeyboardHold()
-  }
-
-  const liveVoice = initLiveVoice(root, micHoldBtn, active => callbacks?.onListeningChange?.(active))
-  bridge.onChatVisibility?.(visible => { if (!visible && liveVoice.active) liveVoice.stop() })
-  window.addEventListener('keydown', event => { if (event.key === 'Escape' && liveVoice.active) { liveVoice.stop(); event.stopImmediatePropagation() } }, true)
+  const liveVoice = initLiveVoice(bar, {
+    onActive: (active) => callbacks?.onListeningChange?.(active),
+    onOpen: (open) => {
+      root.classList.toggle('voice-active', open)
+      showRow(open ? 'voice' : 'input')
+    }
+  })
 }

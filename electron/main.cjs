@@ -109,6 +109,13 @@ const CHAT_WIN_H = 680
 const CHAT_WIN_MIN_W = 380
 const CHAT_WIN_MIN_H = 460
 
+/**
+ * Chat and settings: the page background (--bg in src/ui/theme.css). Windows 11
+ * draws a line around every window with a frame, in the system accent colour if
+ * the user turned that on. In the background colour it cannot be seen.
+ */
+const PLAIN_WINDOW = { backgroundColor: '#181818', accentColor: '#181818' }
+
 /** Gemeinsame Chromeless-Flags fuer rahmenlose Fenster. */
 function overlayWindowOptions(extra) {
   return {
@@ -676,7 +683,7 @@ function showSettings() {
       // Opaquer Hintergrund: bei einer gerundeten Karte duerfen an den Ecken
       // keine schwarzen Transparent-Flaechen des Desktop-Compositors blitzen.
       transparent: false,
-      backgroundColor: '#0a0a0a',
+      ...PLAIN_WINDOW,
       roundedCorners: true,
       // Windows kann die echte Fensterrundung nur mit diesem Stil sauber
       // zeichnen. Die eigenen Resize-Zonen bleiben trotzdem erhalten.
@@ -759,7 +766,7 @@ function openChatWindow() {
       minWidth: CHAT_WIN_MIN_W,
       minHeight: CHAT_WIN_MIN_H,
       transparent: false,
-      backgroundColor: '#181818',
+      ...PLAIN_WINDOW,
       roundedCorners: true,
       thickFrame: true,
       resizable: true,
