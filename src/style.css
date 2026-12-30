@@ -419,7 +419,10 @@ body.settings-open #edit {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 4px 10px;
+  /* Platz fuer die Scrollleiste (7px) immer freihalten: sonst wird eine lange
+     Antwort bei jedem neuen Wort zweimal umbrochen, mit und ohne Leiste. */
+  scrollbar-gutter: stable;
+  padding: 4px 3px 4px 10px;
   font-size: 13px;
   line-height: 1.55;
   text-align: center;

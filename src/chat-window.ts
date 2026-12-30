@@ -5,7 +5,7 @@
  */
 import { initDictation } from './dictation'
 import { initModelSelector } from './model-selector'
-import { getBridge, createSvgIcon, frozenPreview, type AttachChip, type ChatEvent, type ChatRecord, type ChatSummary } from './shared'
+import { getBridge, createSvgIcon, frozenPreview, whenVisible, type AttachChip, type ChatEvent, type ChatRecord, type ChatSummary } from './shared'
 import { createMarkdownStream, type MarkdownStream } from './markdown-lite'
 import { activityLabel, formatBytes, friendlyError, isSystemNote, userMessageView } from './chat-format'
 import { confirmDialog } from './ui/kit'
@@ -451,7 +451,12 @@ function initStandaloneChat(): void {
       setupCallout.classList.add('hidden')
     }
   }
-  bridge.onConfigChanged(() => void refreshWelcome())
+  bridge.onConfigChanged(whenVisible(() => void refreshWelcome()))
+
+  const markFocus = () => document.body.classList.toggle('window-blurred', !document.hasFocus())
+  window.addEventListener('focus', markFocus)
+  window.addEventListener('blur', markFocus)
+  markFocus()
 
   /* ------------------------------------------------------- message rows */
 

@@ -1,5 +1,5 @@
 import { chevron } from './ui/icons'
-import { getBridge } from './shared'
+import { getBridge, whenVisible } from './shared'
 export function initModelSelector(bridge: ReturnType<typeof getBridge>) {
   const root = document.getElementById('model-selector-slot')
   if (!root) return
@@ -105,6 +105,6 @@ export function initModelSelector(bridge: ReturnType<typeof getBridge>) {
     selected = current?.key || ''; effort = cfg.chat?.reasoningLevel || ''
     render()
   }
-  bridge.onConfigChanged(() => { void load().catch(showError) })
+  bridge.onConfigChanged(whenVisible(() => { void load().catch(showError) }))
   void load().catch(showError)
 }

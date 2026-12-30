@@ -531,6 +531,23 @@ let uidCounter = 0
 
 export const SVG_NS = 'http://www.w3.org/2000/svg'
 
+/**
+ * Fuer Arbeit, die nur zaehlt, solange man das Fenster sieht: laeuft sofort, oder
+ * bei verstecktem Fenster einmal beim naechsten Zeigen.
+ */
+export function whenVisible(work: () => void): () => void {
+  let due = false
+  document.addEventListener('visibilitychange', () => {
+    if (!due || document.hidden) return
+    due = false
+    work()
+  })
+  return () => {
+    if (document.hidden) due = true
+    else work()
+  }
+}
+
 export function el<K extends keyof SVGElementTagNameMap>(
   tag: K,
   attrs: Record<string, string | number> = {}

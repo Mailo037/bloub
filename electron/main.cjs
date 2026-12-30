@@ -871,12 +871,7 @@ const DRAW_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
 
 let drawWin = null
 
-/** So lange bleibt die leere Zeichenflaeche nach dem letzten Bild noch geladen (~90 MB). */
-const DRAW_KEEP_MS = 60_000
-let drawFreeTimer = null
-
 function getDrawWin() {
-  clearTimeout(drawFreeTimer)
   if (drawWin && !drawWin.isDestroyed()) return drawWin
   const currentDisplay = screen.getDisplayNearestPoint({ x: Math.round(winX + 310), y: Math.round(winY + 310) }) || screen.getPrimaryDisplay()
   const { workArea } = currentDisplay
@@ -925,6 +920,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * Abschluss des gesamten Turns ausgeblendet (siehe queueDrawHide).
  */
 let drawActive = false
+/** Laufende pet_draw_path-Calls (auch aus anderen Chats). */
+let drawsRunning = 0
 let drawSegments = [] // { d, color, width } — fertig gemalte Pfade dieses Turns
 let drawHideTimer = null
 
@@ -949,7 +946,12 @@ function renderDrawSvg(w, activeD, activeColor, activeWidth) {
 }
 
 function drawClear(w) {
-  return w.webContents.executeJavaScript(`(function(){var s=document.getElementById('draw-canvas');s.innerHTML='';})()`)
+  return w.webContents.executeJavaScript(`(function(){var s=document.getElementById('draw-canvas');s.innerHTML='';s.style.opacity='1';})()`)
+}
+
+/** Zeichenflaeche schliessen: versteckt belegt sie weiter Speicher, neu anlegen dauert nur kurz. */
+function closeDrawWin() {
+  if (drawWin && !drawWin.isDestroyed()) drawWin.destroy()
 }
 
 /**
@@ -964,18 +966,13 @@ function queueDrawHide() {
     drawHideTimer = null
     drawActive = false
     drawSegments = []
-    // SVG-Opacity sanft ausfaden (0.6s CSS-Transition im Overlay), dann verstecken
+    // SVG-Opacity sanft ausfaden (0.6s CSS-Transition im Overlay), dann schliessen
     if (drawWin && !drawWin.isDestroyed()) {
       drawWin.webContents.executeJavaScript('document.getElementById("draw-canvas").style.opacity="0"').catch(() => {})
     }
-    // Warten bis die Transition durch ist, dann verstecken
+    // Warten bis die Transition durch ist (ausser es wird schon wieder gezeichnet)
     setTimeout(() => {
-      if (!drawWin || drawWin.isDestroyed()) return
-      drawWin.hide()
-      clearTimeout(drawFreeTimer)
-      drawFreeTimer = setTimeout(() => {
-        if (!drawActive && drawWin && !drawWin.isDestroyed()) drawWin.destroy()
-      }, DRAW_KEEP_MS)
+      if (!drawActive && drawsRunning === 0) closeDrawWin()
     }, 650)
     // Lock freigeben, damit der Bloub wieder in normalen Zustand zurueckkehrt
     if (win && !win.isDestroyed()) {
@@ -994,6 +991,7 @@ function queueDrawHide() {
 async function drawPathOnScreen({ points, color }) {
   const currentDisplay = screen.getDisplayNearestPoint({ x: Math.round(winX + 310), y: Math.round(winY + 310) }) || screen.getPrimaryDisplay()
   const { workArea } = currentDisplay
+  drawsRunning++
   try {
     if (!points || points.length < 2) return { ok: false, error: 'need at least 2 points' }
     const w = await drawReady()
@@ -1080,11 +1078,13 @@ async function drawPathOnScreen({ points, color }) {
       workArea: { x: workArea.x, y: workArea.y, width: workArea.width, height: workArea.height }
     }
   } catch (err) {
-    if (drawWin && !drawWin.isDestroyed()) drawWin.hide()
+    if (drawsRunning === 1) closeDrawWin()
     drawActive = false
     drawSegments = []
     if (win && !win.isDestroyed()) win.webContents.send('pet:anim-hold', false)
     return { ok: false, error: err?.message || String(err) }
+  } finally {
+    drawsRunning--
   }
 }
 
