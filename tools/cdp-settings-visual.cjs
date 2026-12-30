@@ -96,60 +96,30 @@ async function main() {
       await waitForUi(settingsWs, "document.readyState === 'complete' && !!document.getElementById('card')")
       await saveScreenshot(settingsWs, 'tools/settings-revamp.png')
       console.log('saved tools/settings-revamp.png')
-      for (const [tab, file] of [['chat', 'settings-chat-revamp.png'], ['audio', 'settings-voice-revamp.png'], ['pet', 'settings-pet-revamp.png'], ['recall', 'settings-recall-revamp.png']]) {
+      for (const [tab, file] of [['chat', 'settings-chat-revamp.png'], ['audio', 'settings-voice-revamp.png'], ['pet', 'settings-behavior-revamp.png'], ['access', 'settings-permissions-revamp.png'], ['recall', 'settings-activity-revamp.png']]) {
         const visible = await evaluate(settingsWs, `(() => {
           document.querySelector('[data-tab="${tab}"]').click()
           return !document.getElementById('pane-${tab}').classList.contains('hidden') && !!document.querySelector('#pane-${tab} .pane-intro')
         })()`)
         if (!visible) throw new Error(`${tab} settings page did not render its page structure`)
-        if (tab === 'chat') {
-          const grantActions = await evaluate(settingsWs, `(() => {
-            document.getElementById('grant-list').scrollIntoView({ block: 'center' })
-            return [...document.querySelectorAll('.grant-action')].map((button) => button.textContent.trim())
-          })()`)
-          if (grantActions.length && (!grantActions.some((label) => label.includes('Sensitive files')) || !grantActions.some((label) => label.includes('Remove')))) {
-            throw new Error('granted-folder actions are not labelled clearly')
-          }
-          await sleep(80)
-          await saveScreenshot(settingsWs, 'tools/settings-chat-grants-revamp.png')
-          console.log('saved tools/settings-chat-grants-revamp.png')
-        }
-        if (tab === 'pet') {
-          const driveControl = await evaluate(settingsWs, `(() => ({
-            action: document.getElementById('drive-access-btn')?.textContent?.trim(),
-            status: document.getElementById('drive-access-status')?.textContent?.trim(),
-            terminal: document.getElementById('terminal-access-status')?.textContent?.trim()
-          }))()`)
-          if (!driveControl.action || !driveControl.status || !driveControl.terminal) {
-            throw new Error('drive and terminal actions are not explained in the pet settings')
-          }
-          await evaluate(settingsWs, "document.getElementById('scroll').scrollTo({ top: 0 })")
-          await sleep(80)
-          await saveScreenshot(settingsWs, 'tools/settings-pet-overview-revamp.png')
-          console.log('saved tools/settings-pet-overview-revamp.png')
-          await evaluate(settingsWs, "document.getElementById('drive-access-btn').scrollIntoView({ block: 'center' })")
-          await sleep(80)
-          await saveScreenshot(settingsWs, 'tools/settings-pet-access-revamp.png')
-          console.log('saved tools/settings-pet-access-revamp.png')
-        }
         await sleep(80)
         await saveScreenshot(settingsWs, `tools/${file}`)
         console.log(`saved tools/${file}`)
       }
       const searchResult = await evaluate(settingsWs, `(() => {
-        document.getElementById('search-toggle').click()
         const input = document.getElementById('search-input')
+        input.focus()
         input.value = 'hotkey'
         input.dispatchEvent(new Event('input', { bubbles: true }))
         return {
-          hits: document.querySelectorAll('.well.search-hit').length,
+          hits: document.querySelectorAll('.pane:not(.hidden) .well:not(.search-hidden)').length,
           status: document.getElementById('search-status').textContent,
           chatVisible: !document.getElementById('pane-chat').classList.contains('hidden')
         }
       })()`)
       if (searchResult.hits < 1 || !searchResult.chatVisible) throw new Error('settings search did not reveal its matching section')
       await evaluate(settingsWs, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
-      const searchClosed = await evaluate(settingsWs, "document.getElementById('search-bar').classList.contains('hidden') && !document.getElementById('card').classList.contains('closing')")
+      const searchClosed = await evaluate(settingsWs, "!document.querySelector('.search-hidden') && !document.getElementById('card').classList.contains('closing')")
       if (!searchClosed) throw new Error('Escape did not close only the settings search')
       console.log(`settings search OK (${searchResult.hits} hits)`)
     } finally {

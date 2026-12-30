@@ -39,7 +39,7 @@ export function initModelSelector(bridge: ReturnType<typeof getBridge>) {
       heading.textContent = 'Choose model'
       popup.append(heading)
       if (!models.length) {
-        const empty = document.createElement('p'); empty.textContent = 'Configure a provider and add models in Connections.'; popup.append(empty)
+        const empty = document.createElement('p'); empty.textContent = 'Add models in Settings → AI model.'; popup.append(empty)
       }
       let group = ''
       for (const m of [...models].sort((a, b) => a.providerName.localeCompare(b.providerName))) {

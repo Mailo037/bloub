@@ -86,11 +86,12 @@
 .history-rename,
 .dictation-panel,
 .reveal,
-:is(#custom-chat-fields, #custom-chat-key-row, #openai-credential-row, #gemini-credential-row) {
+:is(#custom-chat-fields, #custom-chat-key-row) {
   opacity: 1;
   transition: opacity var(--t-fade) var(--ease);
 }
-.pane, .empty-state { translate: 0 0; transition: opacity var(--t-move) var(--ease), translate var(--t-move) var(--ease); }
+/* `none` instead of `0 0`: a page at rest must not hold its dropdowns below the next page. */
+.pane, .empty-state { translate: none; transition: opacity var(--t-move) var(--ease), translate var(--t-move) var(--ease); }
 
 @starting-style {
   .pane,
@@ -102,7 +103,7 @@
   .history-rename,
   .dictation-panel,
   .reveal,
-  :is(#custom-chat-fields, #custom-chat-key-row, #openai-credential-row, #gemini-credential-row) { opacity: 0; }
+  :is(#custom-chat-fields, #custom-chat-key-row) { opacity: 0; }
   .pane, .empty-state { translate: 0 8px; }
 }
 
@@ -131,7 +132,7 @@
 
 /* Keep a quick fade, drop everything that travels, spins or pulses. */
 @media (prefers-reduced-motion: reduce) {
-  :root { --t-fade: 100ms; --t-move: 100ms; }
+  :root { --t-fade: 100ms; --t-move: 100ms; --t-spring: 100ms; --spring: var(--ease); }
   .menu, .k-select-menu, .model-popover, #pet-menu, .history-drawer, .toast, .jump-latest,
   .attachment-tray, .k-dialog { --from: 0 0; }
   .pane, .empty-state { transition: opacity var(--t-fade) var(--ease); }

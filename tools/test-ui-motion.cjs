@@ -10,7 +10,7 @@ const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'bloub-motion-'))
 app.setPath('userData', userData)
 const history = require('../electron/chat/history.cjs')
 require('../electron/chat/agent.cjs').createChat = () => ({
-  runTurn: async () => {}, abort: () => {}, isBusy: () => false, hasPendingTail: () => false, supportsVision: () => true
+  runTurn: async () => {}, abort: () => {}, isBusy: () => false, supportsVision: () => true
 })
 require('../electron/main.cjs')
 
@@ -129,8 +129,6 @@ async function run() {
   await inSettings(`document.querySelector('[data-tab="chat"]').click()`)
   await fadesIn(inSettings, `document.querySelector('#chat-verbosity-slot button').click();`, '#chat-verbosity-slot .k-select-menu', 'dropdown')
   await fadesOut(inSettings, `document.querySelector('#chat-verbosity-slot button').click();`, '#chat-verbosity-slot .k-select-menu', 'dropdown')
-  await fadesOut(inSettings, `document.querySelector('#pane-chat .well-head').click();`, '#pane-chat .well-body', 'section')
-  await fadesIn(inSettings, `document.querySelector('#pane-chat .well-head').click();`, '#pane-chat .well-body', 'section')
 
   // The icons keep their place while the sidebar closes around them.
   const icon = '#tabs .nav-icon'

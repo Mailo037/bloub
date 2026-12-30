@@ -1,7 +1,7 @@
 // The bar under Bloub: it does what fits, stays where it is and never gets lost.
 // Run: pnpm exec electron tools/test-pet-controls.cjs
 // SHOTS=<folder> also saves a picture of every state.
-const { app, BrowserWindow } = require('electron')
+const { app, BrowserWindow, ipcMain } = require('electron')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -22,9 +22,12 @@ require('../electron/chat/agent.cjs').createChat = () => ({
   }),
   runAutopilot: async () => {},
   abort: (chatId) => { aborted.push(chatId) },
-  isBusy: () => false, hasPendingTail: () => false, supportsVision: () => false
+  isBusy: () => false, supportsVision: () => false
 })
 require('../electron/main.cjs')
+let heard = 'spoken words'
+ipcMain.removeHandler('audio:transcribe')
+ipcMain.handle('audio:transcribe', async () => { await delay(120); return { ok: !!heard, text: heard, error: 'Not heard' } })
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 async function waitFor(fn, label) {
@@ -49,9 +52,9 @@ async function run() {
 
   const key = (keyCode, modifiers = []) => { for (const type of ['keyDown', 'keyUp']) pet.webContents.sendInputEvent({ type, keyCode, modifiers }) }
   const type = async (text) => { for (const c of text) pet.webContents.sendInputEvent({ type: 'char', keyCode: c }); await waitFor(() => page(`document.querySelector('#chat-input').value.endsWith(${JSON.stringify(text)})`), `typed ${text}`) }
-  const click = async (selector) => {
+  const click = async (selector, clicks = 1) => {
     const at = await page(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
-    for (const event of ['mouseDown', 'mouseUp']) pet.webContents.sendInputEvent({ type: event, ...at, button: 'left', clickCount: 1 })
+    for (let n = 1; n <= clicks; n++) for (const event of ['mouseDown', 'mouseUp']) pet.webContents.sendInputEvent({ type: event, ...at, button: 'left', clickCount: n })
     await delay(60)
   }
   const state = () => page(`(() => {
@@ -120,7 +123,7 @@ async function run() {
   await waitFor(async () => !(await state()).answer, 'an empty answer goes away')
   turns[2].emit({ type: 'token', text: 'too late' })
   turns[2].finish()
-  await delay(150)
+  await delay(480) // a click right after the button changed its meaning does nothing
   await is('late words', { answer: false, action: 'voice', bar: true })
   console.log('PASS stop works from the button and with Esc')
 
@@ -140,7 +143,7 @@ async function run() {
   console.log('PASS the controls never get lost')
 
   // Mouse away: a fresh answer stays for reading, an unfinished draft too.
-  const move = (x, y) => page(`window.dispatchEvent(new PointerEvent('pointermove', { clientX: ${x}, clientY: ${y} }))`)
+  const move = (x, y) => pet.webContents.sendInputEvent({ type: 'mouseMove', x, y })
   await type('draft')
   await move(5, 5)
   await delay(1900)
@@ -154,17 +157,98 @@ async function run() {
   await is('fresh answer', { answer: true, grip: false })
   await page('document.querySelector("#reply-close").click()')
   await waitFor(async () => (await state()).grip, 'shrinks when nothing is in use')
+  await delay(1000)
+  await is('left alone', { grip: true })
   await move(310, 420)
   await waitFor(async () => !(await state()).grip, 'opens when the mouse comes close')
   console.log('PASS shrinks only when nothing is in use')
 
-  // Recording and live voice use the same bar.
+  // Things that go wrong easily: clicks that come late or twice, and an answer closed too early.
+  await delay(500)
+  await click('#chat-input')
+  await type('Twice')
+  await click('#send', 2)
+  await waitFor(() => turns.length === 4, 'sent once')
+  assert.equal(aborted.length, 2, 'the second click does not stop what the first one sent')
+  await is('sent by mouse', { action: 'stop', row: 'input-row', focus: 'chat-input' })
+  turns[3].emit({ type: 'token', text: 'First half, ' })
+  await waitFor(() => page(`document.querySelector('#reply-body').textContent.includes('First half')`), 'first half')
+  await page('document.querySelector("#reply-close").click()')
+  await waitFor(async () => !(await state()).answer, 'closed while it is being written')
+  turns[3].emit({ type: 'token', text: 'second half.' })
+  await delay(120)
+  await is('still closed', { answer: false, action: 'stop' })
+  turns[3].finish()
+  await waitFor(async () => (await state()).action === 'voice', 'over')
+  await click('#send')
+  await is('a click that was meant for Stop', { row: 'input-row', answer: false })
+  await delay(500)
+
+  // Files dropped while he answers: a new turn, not more of the old one.
+  pet.webContents.send('chat:event', { type: 'accepted', chipText: '', attachments: [], chatId: 'a' })
+  pet.webContents.send('chat:event', { type: 'token', text: 'Once upon a time ', chatId: 'a' })
+  pet.webContents.send('chat:event', { type: 'accepted', chipText: '', attachments: ['f1'], chatId: 'b' })
+  pet.webContents.send('chat:event', { type: 'token', text: 'there was', chatId: 'a' })
+  pet.webContents.send('chat:event', { type: 'done', truncated: true, chatId: 'a' })
+  pet.webContents.send('chat:event', { type: 'token', text: 'This is a text file.', chatId: 'b' })
+  await waitFor(() => page(`document.querySelector('#reply-body').textContent === 'This is a text file.'`), 'only the new answer')
+  await is('answering about the file', { action: 'stop' })
+  // An error right after a tool call must not be wiped by the fade.
+  pet.webContents.send('chat:event', { type: 'clear', chatId: 'b' })
+  pet.webContents.send('chat:event', { type: 'error', message: 'HTTP 400', chatId: 'b' })
+  await delay(450)
+  assert.ok(await page(`document.querySelector('#reply-body .error-title').textContent.length > 0`), 'the error can be read')
+  await page('document.querySelector("#reply-close").click()')
+  // A file nobody can read is worth a word, not something to send.
+  pet.webContents.send('chat:event', { type: 'attachments', chips: [{ kind: 'unknown', name: 'thing.xyz', note: 'unsupported file type' }] })
+  await waitFor(() => page(`document.querySelector('.note-line')?.textContent.includes('thing.xyz')`), 'says so')
+  await is('nothing to send', { action: 'voice' })
+  console.log('PASS late clicks, early goodbyes and interruptions do no harm')
+
+  // The desktop beside the bar belongs to the desktop.
+  const passes = async (x, y) => {
+    let last
+    const was = pet.setIgnoreMouseEvents
+    pet.setIgnoreMouseEvents = (ignore) => { last = ignore }
+    await move(5, 5); await delay(60); await move(x, y); await delay(60)
+    pet.setIgnoreMouseEvents = was
+    return last !== false
+  }
+  const edge = await page(`(() => { const b = document.querySelector('#pet-bar').getBoundingClientRect(); return { left: Math.round(b.left), y: Math.round(b.top + b.height / 2) } })()`)
+  assert.equal(await passes(edge.left + 30, edge.y), false, 'the bar takes the mouse')
+  assert.equal(await passes(edge.left - 25, edge.y), true, 'the space beside it does not')
+  console.log('PASS clicks beside the bar reach the desktop')
+
+  // Recording and live voice use the same bar. A draft survives both.
+  await move(310, 420)
+  await click('#chat-input')
+  await type('my draft')
   pet.webContents.send('chat:ptt-start')
   await waitFor(() => page(`document.querySelector('#mic-row').dataset.state === 'live'`), 'recording')
   await is('recording', { row: 'mic-row', height: 42, top: start.top })
   await shot('7-recording')
+  key('Escape')
+  await waitFor(async () => (await state()).row === 'input-row', 'Esc discards the recording')
   pet.webContents.send('chat:ptt-end')
-  await waitFor(async () => (await state()).row === 'input-row', 'back to the field after a message')
+  await delay(400)
+  assert.equal(turns.length, 4, 'nothing was sent')
+  await is('after a recording', { focus: 'chat-input', action: 'send' })
+  pet.webContents.send('chat:ptt-start')
+  await waitFor(() => page(`document.querySelector('#mic-row').dataset.state === 'live'`), 'recording again')
+  await delay(900)
+  pet.webContents.send('chat:ptt-end')
+  await waitFor(() => turns.length === 5, 'the spoken words are sent')
+  assert.equal(turns[4].text, 'spoken words')
+  assert.equal(await page(`document.querySelector('#chat-input').value`), 'my draft', 'the draft is still there')
+  pet.webContents.send('chat:ptt-start')
+  await waitFor(() => page(`document.querySelector('.note-line')?.textContent.includes('Wait for the reply')`), 'not while he answers')
+  await is('Stop stays in reach', { row: 'input-row', action: 'stop' })
+  pet.webContents.send('chat:ptt-end')
+  turns[4].finish()
+  await waitFor(async () => (await state()).action === 'send', 'done')
+  await page(`(() => { const i = document.querySelector('#chat-input'); i.value = ''; i.dispatchEvent(new Event('input')) })()`)
+  await page('document.querySelector("#reply-close").click()')
+  await delay(500)
   await click('#send')
   await waitFor(async () => (await state()).row === 'voice-row', 'live voice')
   await is('live voice', { bar: true, top: start.top })
@@ -182,6 +266,7 @@ async function run() {
   key('Escape')
   await waitFor(async () => (await state()).grip, 'Esc shrinks again')
   await move(311, 420)
+  await waitFor(async () => !(await state()).grip, 'opens again')
   await page('document.querySelector("#pet-open-chat").focus()')
   await is('focus from a script', { focus: 'pet-open-chat' })
   assert.equal(await outline(), 'none')

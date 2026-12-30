@@ -7,7 +7,7 @@ import { initLiveVoice } from './live-voice'
 import { getBridge, createSvgIcon, type ChatEvent, type AttachChip, type Grant } from './shared'
 import { renderMarkdownLite } from './markdown-lite'
 import { friendlyError } from './chat-format'
-import { faded } from './ui/motion'
+import { faded, leave } from './ui/motion'
 import { iconStack, uiIcon } from './ui/icons'
 
 export type ChatReaction = 'aha' | 'ohno' | 'laugh' | 'celebrate'
@@ -18,7 +18,7 @@ export interface MountChatCallbacks {
   onTurnEnd?: (success: boolean) => void
   /** Reaction read from the answer text: got it, went wrong, a joke, or something to celebrate. */
   onReact?: (kind: ChatReaction) => void
-  /** Mikrofon-Aufnahme gestartet/beendet (PTT oder Klick) — fuer die Bloub-Animation. */
+  /** The microphone went on or off, for Bloub's face. */
   onListeningChange?: (active: boolean) => void
 }
 
@@ -35,6 +35,7 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
       <div id="mic-row" class="bar-row reveal hidden">
         <span id="mic-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
         <span id="mic-status" class="bar-status" role="status"></span>
+        <button id="mic-cancel" type="button" class="bar-btn" title="Discard (Esc)" aria-label="Discard recording"></button>
       </div>
     </div>
     <div id="chip-row"></div>
@@ -68,12 +69,15 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
   const bar = root.querySelector('#pet-bar') as HTMLElement
   const openChatBtn = root.querySelector('#pet-open-chat') as HTMLButtonElement
   openChatBtn.append(uiIcon('open', 18))
+  const micCancel = root.querySelector('#mic-cancel') as HTMLButtonElement
+  micCancel.append(uiIcon('close', 18))
   const dockContent = document.createElement('div')
   dockContent.className = 'pet-dock-content'
   dockContent.append(...Array.from(root.children))
   const mini = document.createElement('button')
   mini.className = 'pet-dock-mini'
   mini.setAttribute('aria-label', 'Open Bloub controls')
+  mini.tabIndex = -1
   root.append(dockContent, mini)
   root.classList.remove('hidden')
   replyAudio.disabled = true
@@ -82,13 +86,17 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
 
   type Row = 'input' | 'mic' | 'voice'
   let row: Row = 'input'
+  /** Someone was typing when another row took over. */
+  let wasTyping = false
   /** Only one row shows at a time, the bar around it stays where it is. */
   function showRow(next: Row) {
+    if (row === 'input' && next !== 'input') wasTyping = document.activeElement === input
     row = next
     inputRow.classList.toggle('hidden', next !== 'input')
     micRow.classList.toggle('hidden', next !== 'mic')
     liveVoice.panel.classList.toggle('hidden', next !== 'voice')
     if (next !== 'input') compact(false)
+    else if (wasTyping) { wasTyping = false; input.focus() }
   }
 
   type Action = 'voice' | 'send' | 'stop'
@@ -96,12 +104,15 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
   const actionIcon = iconStack(['voice', 'send', 'stop'], 18)
   sendBtn.append(actionIcon.el)
   let action: Action | '' = ''
+  /** Stop turns into Talk by itself. A click that comes right after was meant for Stop. */
+  let guardedUntil = 0
   /** The right button does what fits: talk while the field is empty, send, or stop. */
   function refreshAction() {
     const filled = !!input.value.trim() || fileChips.length > 0
     const next: Action = streaming ? 'stop' : filled ? 'send' : 'voice'
     inputRow.classList.toggle('filled', filled)
     if (next === action) return
+    if (action && next === 'voice') guardedUntil = performance.now() + 450
     action = next
     sendBtn.dataset.action = next
     sendBtn.title = ACTION_LABELS[next]
@@ -140,6 +151,10 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
     mini.tabIndex = next ? 0 : -1
     if (next) input.blur()
   }
+  function moveAway() {
+    away = true
+    if (!isSmall()) awayTimer = setTimeout(rest, 650)
+  }
   /** The mouse is away: shrink as soon as nothing here is in use any more. */
   function rest() {
     const now = performance.now()
@@ -153,14 +168,13 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
     if (distance < 55 && (away || isSmall())) {
       away = false
       compact(false)
-    } else if (distance > 130 && !away) {
-      away = true
-      if (!isSmall()) awayTimer = setTimeout(rest, 650)
-    }
+    } else if (distance > 130 && !away) moveAway()
   }
   bridge.onGlobalCursor?.((p) => proximity(p.x, p.y))
   window.addEventListener('pointermove', (e) => proximity(e.clientX, e.clientY))
-  mini.addEventListener('pointerenter', () => compact(false))
+  // Without the global cursor the window itself is all we know: whoever leaves it is away.
+  let globalCursor = true
+  document.documentElement.addEventListener('mouseleave', () => { if (!globalCursor && !away) moveAway() })
   // `mousedown`, because the grip gives way to the bar before a click is complete.
   for (const event of ['mousedown', 'click']) mini.addEventListener(event, (e) => { e.preventDefault(); compact(false); input.focus() })
   for (const event of ['input', 'focus']) input.addEventListener(event, () => { lastTyping = performance.now() })
@@ -175,7 +189,10 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
   /** The chat of the running turn, so that Stop ends this one and no other. */
   let turnChatId = ''
   let stopTimer: ReturnType<typeof setTimeout> | undefined
-  let abandoned = false
+  /** The own message is on its way, the main process has not confirmed it yet. */
+  let sending = false
+  /** The person closed the answer while it was still being written. It stays closed. */
+  let dismissed = false
   let buffer = ''
   let rafPending = false
   let userScrolledUp = false
@@ -183,82 +200,79 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
 
   /* ---------------------------------------------------- antwort ausfaden */
 
-  /** Antwort sanft ausfaden und danach den Inhalt leeren. */
-  function fadeOutReply(done?: () => void) {
-    if (reply.classList.contains('hidden')) {
-      done?.()
-      return
-    }
+  let fade = 0
+  /** Fade the answer out and empty it. Whatever shows it again in between cancels that. */
+  function fadeOutReply(done: () => void) {
+    if (reply.classList.contains('hidden')) return done()
+    const mine = ++fade
     reply.classList.add('fade-out')
     void faded(reply).then(() => {
+      if (mine !== fade) return
       replyBody.replaceChildren()
       reply.classList.remove('fade-out')
-      done?.()
+      done()
     })
+  }
+  function showReply() {
+    fade++
+    reply.classList.remove('hidden', 'fade-out')
   }
 
   /* -------------------------------------------------------------- chips */
 
-  /** Anzeigename eines Grants: Root-Grant als "C:\ (full drive)", sonst Ordner. */
-function grantLabel(g: Grant): string {
-  if (g.isRoot) return `${g.path} (full drive)`
-  return g.path.split(/[\\/]/).filter(Boolean).pop() ?? g.path
-}
+  function chipOf(icon: string, label: string): HTMLElement {
+    const chip = document.createElement('span')
+    chip.className = 'chip'
+    const name = document.createElement('span')
+    name.className = 'chip-name'
+    name.textContent = label
+    chip.append(createSvgIcon(icon, 13), name)
+    return chip
+  }
 
-function renderChips() {
+  function chipButton(icon: string, title: string, on: boolean, click: () => void): HTMLElement {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = `chip-btn${on ? ' on' : ''}`
+    button.title = title
+    button.setAttribute('aria-label', title)
+    button.append(createSvgIcon(icon, 12))
+    button.addEventListener('click', click)
+    return button
+  }
+
+  function renderChips() {
     const nodes: HTMLElement[] = []
-    // Eigene Nachricht wird bewusst NICHT angezeigt — nur Antwort + Status
     for (const chip of fileChips) {
-      const c = document.createElement('span')
-      c.className = 'chip clickable'
-      c.appendChild(createSvgIcon(iconNameFor(chip), 13))
-      const name = document.createElement('span')
-      name.className = 'chip-name'
-      name.textContent = chip.note ? `${chip.name} — ${chip.note}` : chip.name
-      c.appendChild(name)
+      const c = chipOf(iconNameFor(chip), chip.note ? `${chip.name}: ${chip.note}` : chip.name)
+      c.classList.add('clickable')
+      c.title = 'Remove'
       c.addEventListener('click', () => {
         fileChips = fileChips.filter((x) => x.id !== chip.id)
         renderChips()
       })
       nodes.push(c)
     }
-    for (const g of grants) {
-      // Der automatische Root-Grant (C:\ full drive) ist ein Opt-in aus den
-      // Pad-Settings und laesst sich hier nicht sinnvoll entfernen — als Chip
-      // im Chat-Dock nur nervig. Nicht anzeigen, nur nicht-Root-Grants rendern.
-      if (g.isRoot) continue
-      const c = document.createElement('span')
-      c.className = 'chip grant'
-      c.appendChild(createSvgIcon('folder', 13))
-      const name = document.createElement('span')
-      name.className = 'chip-name'
-      name.textContent = grantLabel(g)
-      c.appendChild(name)
-      const shield = document.createElement('button')
-      shield.className = `shield${g.allowSecrets ? ' on' : ''}`
-      shield.title = 'allow secrets (never default)'
-      shield.appendChild(createSvgIcon('shield', 12))
-      shield.addEventListener('click', (e) => {
-        e.stopPropagation()
-        void bridge.setGrantSecrets?.(g.path, !g.allowSecrets)?.then((fresh) => {
-          grants = fresh ?? grants
-          renderChips()
-        })
-      })
-      c.appendChild(shield)
-      const rm = document.createElement('button')
-      rm.className = 'shield'
-      rm.title = 'revoke folder grant'
-      rm.appendChild(createSvgIcon('close', 11))
-      rm.addEventListener('click', (e) => {
-        e.stopPropagation()
-        void bridge.removeGrant?.(g.path)?.then((fresh) => {
-          grants = fresh ?? grants
-          renderChips()
-        })
-      })
-      c.appendChild(rm)
+    // The full drive is switched in the settings, so it is no chip.
+    const folders = grants.filter((g) => !g.isRoot)
+    const useGrants = (fresh?: Grant[]) => {
+      grants = fresh ?? grants
+      renderChips()
+    }
+    if (folders.length > 2) {
+      const c = chipOf('folder', `${folders.length} folders`)
+      c.title = folders.map((g) => g.path).join('\n')
       nodes.push(c)
+    } else {
+      for (const g of folders) {
+        const c = chipOf('folder', g.path.split(/[\\/]/).filter(Boolean).pop() ?? g.path)
+        c.title = g.path
+        c.append(
+          chipButton('shield', 'Allow secrets in this folder', !!g.allowSecrets, () => void bridge.setGrantSecrets?.(g.path, !g.allowSecrets)?.then(useGrants)),
+          chipButton('close', 'Remove access to this folder', false, () => void bridge.removeGrant?.(g.path)?.then(useGrants))
+        )
+        nodes.push(c)
+      }
     }
     chipRow.replaceChildren(...nodes)
     refreshAction()
@@ -295,33 +309,32 @@ function renderChips() {
     scrollReply(true)
   }
 
-  /** Aktivitaets-Notiz der AI (ueber der Antwort, max 2 sichtbar, aelteste scrollt raus). */
-  function addNote(text: string) {
-    // Maximal 2 Notizen gleichzeitig: die aelteste rausanimieren
-    if (noteRow.children.length >= 2) {
-      const oldest = noteRow.children[0] as HTMLElement
-      oldest.classList.add('note-out')
-      oldest.addEventListener('animationend', () => oldest.remove(), { once: true })
-      setTimeout(() => { if (oldest.parentNode) oldest.remove() }, 350)
-    }
-
+  /** What the AI is doing right now, above the answer. One at a time, the answer needs the room. */
+  function addNote(text: string): HTMLElement {
+    clearNotes()
     const line = document.createElement('div')
     line.className = 'note-line'
     line.textContent = text
+    line.title = text
     noteRow.appendChild(line)
-    scrollReply(true)
+    return line
   }
 
-  /** Restliche Notizen ausblenden (nach Turn-Ende bleibt nur die Antwort). */
+  function dropNote(line: HTMLElement) {
+    line.classList.add('note-out')
+    void leave(line)
+  }
+
   function clearNotes() {
-    for (const child of Array.from(noteRow.children)) {
-      const el = child as HTMLElement
-      el.classList.add('note-out')
-      el.addEventListener('animationend', () => el.remove(), { once: true })
-    }
-    setTimeout(() => {
-      noteRow.replaceChildren()
-    }, 350)
+    for (const line of Array.from(noteRow.children)) dropNote(line as HTMLElement)
+  }
+
+  /** A short message (too short, busy, not supported). The bar stays usable meanwhile. */
+  function tell(text: string, ms = 3200) {
+    compact(false)
+    const line = addNote(text)
+    readUntil = Math.max(readUntil, performance.now() + ms)
+    setTimeout(() => dropNote(line), ms)
   }
 
   function scrollReply(force: boolean) {
@@ -383,30 +396,34 @@ function renderChips() {
 
   /* ------------------------------------------------------------- senden */
 
-  function send() {
-    const text = input.value.trim()
+  /** Send the field, or something spoken. A draft in the field survives the latter. */
+  function send(spoken = '') {
+    const text = spoken || input.value.trim()
     if (streaming || (!text && fileChips.length === 0)) return
     stopSpeech()
-    // Chips ohne echte Anhang-ID (nicht unterstuetzte Typen) sind nur Hinweise
-    const attachmentIds = fileChips.filter((c) => !c.id.startsWith('info-')).map((c) => c.id)
+    const attachmentIds = fileChips.map((c) => c.id)
     fileChips = []
-    input.value = ''
-    autosizeInput()
+    if (!spoken) input.value = ''
     startTurn()
+    sending = true
+    autosizeInput()
     renderChips()
     void bridge.sendChat?.({ text, attachmentIds })
   }
 
   /** A turn begins: by sending, or in the main process (dropped files, autopilot). */
   function startTurn() {
+    clearTimeout(stopTimer)
+    stopTimer = undefined
     setStreaming(true)
+    sending = false
     turnChatId = ''
-    abandoned = false
+    dismissed = false
     userScrolledUp = false
     buffer = ''
     replyAudio.disabled = true
-    noteRow.replaceChildren()
-    reply.classList.remove('hidden', 'fade-out')
+    clearNotes()
+    showReply()
     replyBody.classList.remove('error')
     replyBody.removeAttribute('title')
     setGlimmer(true)
@@ -418,11 +435,12 @@ function renderChips() {
   function endTurn() {
     clearTimeout(stopTimer)
     stopTimer = undefined
+    sending = false
     setStreaming(false)
     setGlimmer(false)
     clearNotes()
     // Reading time by length, so a short "Done." does not stay as long as a page.
-    readUntil = performance.now() + Math.min(45000, 6000 + (replyBody.textContent?.length ?? 0) * 45)
+    readUntil = dismissed ? 0 : performance.now() + Math.min(45000, 6000 + (replyBody.textContent?.length ?? 0) * 45)
   }
 
   /** Stop the running answer. What is already there stays. */
@@ -431,7 +449,7 @@ function renderChips() {
     stopSpeech()
     bridge.abortChat?.(turnChatId || undefined)
     // The main process answers with `done`. Do not wait for it forever.
-    stopTimer = setTimeout(() => { abandoned = true; finishStopped() }, 1500)
+    stopTimer = setTimeout(finishStopped, 1500)
   }
 
   function finishStopped() {
@@ -442,17 +460,25 @@ function renderChips() {
 
   function closeReply() {
     stopSpeech()
-    noteRow.replaceChildren()
-    buffer = ''
-    readUntil = 0
-    replyAudio.disabled = true
-    fadeOutReply(() => { if (!streaming) reply.classList.add('hidden') })
+    dismissed = streaming
+    // While it is still being written the text goes on in the chat window.
+    if (!streaming) {
+      buffer = ''
+      readUntil = 0
+      replyAudio.disabled = true
+    }
+    clearNotes()
+    fadeOutReply(() => reply.classList.add('hidden'))
   }
 
-  sendBtn.addEventListener('click', () => {
+  // The field keeps the focus, so the next message can be typed right away.
+  sendBtn.addEventListener('mousedown', (e) => e.preventDefault())
+  sendBtn.addEventListener('click', (e) => {
+    if (e.detail > 1 || (action === 'voice' && performance.now() < guardedUntil)) return
+    if (action === 'voice') return void liveVoice.start()
     if (action === 'stop') stopTurn()
-    else if (action === 'send') send()
-    else void liveVoice.start()
+    else send()
+    input.focus()
   })
 
   input.addEventListener('keydown', (e) => {
@@ -465,6 +491,7 @@ function renderChips() {
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || document.querySelector('#pet-menu:not(.hidden)')) return
     if (row === 'voice') liveVoice.stop()
+    else if (row === 'mic') discardRecording()
     else if (streaming) stopTurn()
     else if (!reply.classList.contains('hidden')) closeReply()
     else compact(true)
@@ -504,18 +531,26 @@ function renderChips() {
     for (const chip of chips) {
       // Ordner-Grants zeigt renderChips ueber die Config; nur echte Anhaenge hier
       if (chip.kind === 'grant') continue
-      fileChips.push({ ...chip, id: chip.id ?? `info-${Date.now()}-${Math.random().toString(36).slice(2)}` })
+      addChip(chip)
     }
     renderChips()
   }
 
+  /** Only what the main process keeps can be sent along. The rest is worth a word, not a chip. */
+  function addChip(chip: AttachChip) {
+    if (chip.id) fileChips.push(chip as FileChip)
+    else tell(`${chip.name}: ${chip.note || 'not supported'}`)
+  }
+
   function autosizeInput() {
+    const from = input.offsetHeight
     input.style.height = 'auto'
-    const minH = 32
-    const maxH = 90 // entspricht der CSS-max-height (Rest scrollt)
-    const scrollH = input.scrollHeight
-    const capped = Math.max(minH, Math.min(scrollH, maxH))
-    input.style.height = `${capped}px`
+    // Between one row and the max-height of the CSS, the rest scrolls
+    const to = Math.max(32, Math.min(input.scrollHeight, 90))
+    // Back to where it was first, so that the next line opens with a curve
+    input.style.height = `${from}px`
+    void input.offsetHeight
+    input.style.height = `${to}px`
     refreshAction()
   }
 
@@ -542,9 +577,14 @@ function renderChips() {
 
   /* --------------------------------------------------------- ipc-events */
 
+  const TURN_EVENTS = ['status', 'note', 'tools', 'clear', 'token', 'done', 'error']
+
   bridge.onChatEvent?.((ev: ChatEvent) => {
-    // The rest of a turn that was stopped and never confirmed.
-    if (abandoned && ['status', 'note', 'tools', 'clear', 'token', 'done', 'error'].includes(ev.type)) return
+    if (TURN_EVENTS.includes(ev.type)) {
+      // A turn that was given up, or one that goes on in another chat.
+      if (!streaming && ev.type !== 'error') return
+      if (turnChatId && ev.chatId && ev.chatId !== turnChatId) return
+    }
     switch (ev.type) {
       case 'status':
         setStatusLine(ev.text)
@@ -555,9 +595,10 @@ function renderChips() {
           fileChips = fileChips.filter((c) => !ev.attachments.includes(c.id))
           renderChips()
         }
-        // Auto-Turn vom Main (z. B. nach File-Drop): wie ein eigener Send
-        // behandeln, damit der Chat-Dock korrekt startet.
-        if (!streaming) startTurn()
+        // Not the echo of the own message: dropped files or Bloub's own idea. That
+        // is a new turn, also when it cuts off the one before.
+        if (!sending) startTurn()
+        sending = false
         turnChatId = ev.chatId ?? ''
         break
       }
@@ -572,14 +613,15 @@ function renderChips() {
         }
         break
       case 'clear':
-        // Neues Text-Segment nach Tool-Calls: alten Antwort-Text verwerfen
+        // The answer starts over after a tool. What was there so far was only on the way.
         buffer = ''
         stopSpeech()
         userScrolledUp = false
+        if (dismissed) break
         fadeOutReply(() => {
           // The next words may have arrived during the fade.
           if (buffer) scheduleStreamRender()
-          else if (streaming) { setGlimmer(true); setStatusLine('Thinking…') }
+          else { setGlimmer(true); setStatusLine('Thinking…') }
         })
         break
       case 'token':
@@ -596,9 +638,7 @@ function renderChips() {
           finishStopped()
           break
         }
-        // A spoken message must not leave its status in the bar.
-        transcribing = false
-        hideMicStatus()
+        if (!dismissed) showReply()
         if (replyBody.classList.contains('error')) {
           // Fehler bleibt sichtbar
         } else if (buffer) {
@@ -610,19 +650,18 @@ function renderChips() {
             replyBody.appendChild(note)
           }
         } else {
-          replyBody.replaceChildren(document.createTextNode("Bloub didn't answer this time. Try again — if it keeps happening, check Settings → Connections."))
+          replyBody.replaceChildren(document.createTextNode("Bloub didn't answer this time. Try again. If it keeps happening, check Settings → AI model."))
         }
         scrollReply(false)
         endTurn()
         replyAudio.disabled = !buffer.trim()
-        speakReplyIfEnabled(buffer)
+        if (!dismissed) speakReplyIfEnabled(buffer)
         callbacks?.onTurnEnd?.(true)
         break
       }
       case 'error': {
-        transcribing = false
-        hideMicStatus()
-        reply.classList.remove('hidden', 'fade-out')
+        dismissed = false
+        showReply()
         replyBody.classList.add('error')
         const info = friendlyError(ev.message)
         const title = document.createElement('strong')
@@ -647,11 +686,7 @@ function renderChips() {
             if (!grants.some((g) => g.path === chip.path)) {
               grants.push({ path: chip.path, allowSecrets: false })
             }
-          } else if (chip.id) {
-            fileChips.push(chip as FileChip)
-          } else {
-            fileChips.push({ ...chip, id: `info-${Date.now()}-${Math.random().toString(36).slice(2)}` })
-          }
+          } else addChip(chip)
         }
         renderChips()
         if (sawGrant) {
@@ -662,16 +697,8 @@ function renderChips() {
         }
         break
       }
-      case 'pending-tail': {
-        const hint = document.createElement('span')
-        hint.className = 'truncated-note'
-        hint.textContent = '… something arrived while you were away'
-        chipRow.appendChild(hint)
-        break
-      }
       case 'archived':
-        // Memory archiviert (Settings "Archive & clear"): letzte Antwort,
-        // Chips und Notizen aus der UI entfernen.
+        // The chat was archived in the settings: nothing of it stays on screen.
         endTurn()
         fileChips = []
         grants = []
@@ -687,6 +714,7 @@ function renderChips() {
 
   async function init() {
     const cfg = await bridge.getConfig?.()
+    globalCursor = cfg?.globalCursorTracking !== false
     grants = cfg?.chat?.grants ?? []
     voiceEnabled = !!(cfg?.audio?.voiceEnabled || cfg?.chat?.voiceAlways)
     renderChips()
@@ -695,20 +723,11 @@ function renderChips() {
 
   void init()
 
-  // Voice-Flag aktuell halten (wird im Audio-Tab umgeschaltet)
   bridge.onConfigChanged?.((cfg) => {
+    globalCursor = cfg.globalCursorTracking !== false
     const nextVoiceEnabled = !!(cfg.audio?.voiceEnabled || cfg.chat?.voiceAlways)
     if (voiceEnabled && !nextVoiceEnabled) stopSpeech()
     voiceEnabled = nextVoiceEnabled
-  })
-
-  // The chat window opened or closed (hotkey, double click, menu).
-  bridge.onChatVisibility?.((visible) => {
-    if (visible) compact(false)
-    else {
-      input.blur()
-      if (liveVoice.active) liveVoice.stop()
-    }
   })
 
   /* ----------------------------------------------- push-to-talk (mikro) */
@@ -737,33 +756,34 @@ function renderChips() {
   // kurz aufwachen; die Haltezeit darf dadurch nicht als versehentlicher Tap
   // fehlinterpretiert werden.
   let holdStartedAt = 0
-  /** Kurzmeldungs-Timer (Mic-Row zeigt Fehler/Busy und blendet sich selbst aus). */
-  let flashTimer: ReturnType<typeof setTimeout> | null = null
+  /** Counts up with every discarded recording: a transcript that comes later is dropped. */
+  let discarded = 0
 
-  /** The microphone row: getting ready, recording, transcribing, or a short message. */
-  function showMic(state: 'starting' | 'live' | 'transcribing' | 'message', text: string) {
-    if (flashTimer) clearTimeout(flashTimer)
-    flashTimer = null
+  /** The microphone row: getting ready, recording, transcribing. */
+  function showMic(state: 'starting' | 'live' | 'transcribing', text: string) {
     micActive = state === 'live'
     micRow.dataset.state = state
     micStatus.textContent = text
     if (!micActive) stopLevelAnimation()
-    input.blur()
     showRow('mic')
   }
 
-  /** A short message (error, too short, busy) that leaves by itself. */
-  function flashMicStatus(text: string, ms = 2600) {
-    showMic('message', text)
-    flashTimer = setTimeout(hideMicStatus, ms)
+  /** Back to the field, with a word about what went wrong if there is one. */
+  function endMic(message = '', ms?: number) {
+    micActive = false
+    stopLevelAnimation()
+    if (row === 'mic') showRow('input')
+    if (message) tell(message, ms)
   }
 
-  function hideMicStatus() {
-    if (flashTimer) clearTimeout(flashTimer)
-    flashTimer = null
-    micActive = false
-    if (row === 'mic') showRow('input')
+  /** Throw away what was said, whether it is still being recorded or already on its way. */
+  function discardRecording() {
+    discarded++
+    transcribing = false
+    if (micStarting || micActive) stopMicRecording()
+    endMic()
   }
+  micCancel.addEventListener('click', discardRecording)
 
   function startLevelAnimation() {
     if (!analyser || levelRaf) return
@@ -795,14 +815,10 @@ function renderChips() {
 
   async function startMicRecording() {
     if (row === 'voice' || micActive || micStarting) return
-    if (transcribing) {
-      flashMicStatus('Still transcribing…')
-      return
-    }
-    if (streaming) {
-      flashMicStatus('Wait for the reply, then talk')
-      return
-    }
+    if (transcribing) return
+    if (streaming) return tell('Wait for the reply, then talk')
+    // He would hear himself.
+    stopSpeech()
     stopRequested = false
     micStarting = true
     if (!holdStartedAt) holdStartedAt = Date.now()
@@ -820,7 +836,7 @@ function renderChips() {
     } catch {
       micStarting = false
       holdStartedAt = 0
-      flashMicStatus('Microphone blocked. Allow access in Windows.')
+      endMic('Microphone blocked. Allow access in Windows.', 5000)
       return
     }
     // Stop-Kommando kam waehrend des async Starts (schneller Tap): Track
@@ -859,12 +875,13 @@ function renderChips() {
       micStarting = false
       holdStartedAt = 0
       stopMicTracks()
-      flashMicStatus('Recording is not available')
+      endMic('Recording is not available')
       return
     }
     mediaRecorder.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) audioChunks.push(e.data)
     }
+    const take = discarded
     mediaRecorder.onstop = () => {
       const elapsed = Date.now() - recordingStartedAt
       const heldFor = Date.now() - (holdStartedAt || recordingStartedAt)
@@ -873,11 +890,12 @@ function renderChips() {
       audioChunks = []
       const type = mediaRecorder?.mimeType || 'audio/webm'
       stopMicTracks()
+      if (take !== discarded) return
       // Akzeptiere eine bewusst gehaltene Eingabe auch dann, wenn das
       // getUserMedia-Startup einen Teil der Aufnahmezeit beansprucht hat.
       if (chunks.length === 0 || (elapsed < 250 && heldFor < 600)) {
         // Versehentlicher Tap: nichts an die AI schicken
-        flashMicStatus('Too short, hold a bit longer')
+        endMic('Too short, hold a bit longer')
         return
       }
       const blob = new Blob(chunks, { type })
@@ -892,7 +910,7 @@ function renderChips() {
       micStarting = false
       holdStartedAt = 0
       stopMicTracks()
-      flashMicStatus('Recording could not start')
+      endMic('Recording could not start')
       return
     }
     micStarting = false
@@ -917,7 +935,7 @@ function renderChips() {
     if (micStarting) {
       // Start laeuft noch: Stop-Wunsch merken — startMicRecording fuehrt ihn aus.
       stopRequested = true
-      hideMicStatus()
+      endMic()
       return
     }
     if (!mediaRecorder || mediaRecorder.state === 'inactive') return
@@ -982,29 +1000,25 @@ function renderChips() {
   }
 
   async function sendTranscript(blob: Blob) {
-    if (!bridge.transcribeAudio) {
+    const take = discarded
+    const failed = (message: string) => {
+      if (take !== discarded) return
       transcribing = false
-      flashMicStatus('Transcription is not available')
-      return
+      endMic(message, 5000)
     }
+    if (!bridge.transcribeAudio) return failed('Transcription is not available')
     try {
       const wav = await recordingToWav(blob)
       const dataUrl = await blobToDataUrl(wav)
       const base64 = dataUrl.split(',')[1] ?? ''
       const res = await bridge.transcribeAudio({ mime: 'audio/wav', data: base64, source: 'voice-chat' })
-      if (res?.ok && res.text.trim()) {
-        transcribing = false
-        hideMicStatus()
-        input.value = res.text.trim()
-        autosizeInput()
-        void send()
-      } else {
-        transcribing = false
-        flashMicStatus(res?.error || 'Not heard. Try again.', 4200)
-      }
-    } catch (err) {
+      if (take !== discarded) return
+      if (!res?.ok || !res.text.trim()) return failed(res?.error || 'Not heard. Try again.')
       transcribing = false
-      flashMicStatus(err instanceof Error ? err.message : String(err), 4200)
+      endMic()
+      send(res.text.trim())
+    } catch (err) {
+      failed(err instanceof Error ? err.message : String(err))
     }
   }
 
@@ -1183,6 +1197,7 @@ function renderChips() {
   const liveVoice = initLiveVoice(bar, {
     onActive: (active) => callbacks?.onListeningChange?.(active),
     onOpen: (open) => {
+      if (open) stopSpeech()
       root.classList.toggle('voice-active', open)
       showRow(open ? 'voice' : 'input')
     }

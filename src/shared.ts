@@ -260,7 +260,6 @@ export type ChatEvent =
   | { type: 'done'; truncated: boolean; usage?: unknown; chatId?: string }
   | { type: 'error'; message: string; chatId?: string }
   | { type: 'attachments'; chips: AttachChip[]; chatId?: string }
-  | { type: 'pending-tail'; chatId?: string }
   /** Chat-Memory wurde archiviert (Settings "Archive & clear") — letzte Antwort aus der UI entfernen. */
   | { type: 'archived'; chatId?: string }
   /** Auto-Titel des Chats wurde neu gesetzt. */
@@ -348,8 +347,6 @@ export interface PetBridge {
   onPlayState?(cb: (id: string, duration?: number) => void): void
   /** Animations-Lock vom Main: haelt den Zustand, bis die Aktion fertig ist. */
   onAnimationHold?(cb: (hold: boolean) => void): void
-  /** Dock-Sichtbarkeit im Pet-Fenster (main-gesteuert) */
-  onChatVisibility?(cb: (visible: boolean) => void): void
   /** Custom-Animation vom Main-Prozess (pet window) */
   onCustomAnim?(cb: (spec: CustomAnimSpec) => void): void
   /** Pet meldet Abschluss einer Custom-Animation (beide Tracks fertig). */
@@ -360,21 +357,23 @@ export interface PetBridge {
   sendChat?(payload: { text: string; attachmentIds: string[]; chatId?: string }): Promise<boolean>
   /** Letzten User-Turn erneut ausfuehren (Retry nach Fehler / Regenerate). */
   retryChat?(chatId: string): Promise<boolean>
-  /** Chat-Dock IMMER oeffnen (Kontextmenue "Open input") — togglet nie. */
-  showChat?(): void
   abortChat?(chatId?: string): void
-  hideChat?(): void
   onChatEvent?(cb: (ev: ChatEvent) => void): void
   testProvider?(): Promise<{ ok: boolean; error?: string }>
   clearMemory?(): Promise<string | null>
   getApiKeyStatus?(): Promise<{ hasKey: boolean }>
   setApiKey?(key: string): Promise<{ ok: boolean }>
   setHotkey?(combo: string): Promise<{ activeHotkey: string | null }>
-  testHotkey?(combo: string): Promise<{ ok: boolean; activeHotkey: string | null }>
+  /** The shortcut that opens the chat right now. Another one steps in when the wanted keys are taken. */
+  getHotkeyStatus?(): Promise<{ activeHotkey: string | null }>
   setGrantSecrets?(path: string, allowSecrets: boolean): Promise<Grant[]>
   removeGrant?(path: string): Promise<Grant[]>
+  /** Lets the person pick a folder and adds it. Returns the folders after that. */
+  addGrant?(): Promise<Grant[]>
   /** Externes Chatfenster oeffnen bzw. dessen Fenstersteuerung. */
   openChatWindow?(): void
+  /** The chat window shows its chat, from now on it can take events. */
+  chatReady?(): void
   minimizeChatWindow?(): void
   maximizeChatWindow?(): void
   closeChatWindow?(): void
@@ -404,6 +403,12 @@ export interface PetBridge {
   getAudioKeyStatus?(): Promise<{ hasKey: boolean }>
   setAudioPttHotkey?(combo: string | null): Promise<{ activeHotkey: string | null }>
   testAudioConnection?(): Promise<{ ok: boolean; error?: string }>
+  /* recent recordings */
+  listDictations?(): Promise<Array<{ id: string; text: string; createdAt: number; hasAudio?: boolean }>>
+  copyDictation?(id: string): Promise<boolean>
+  deleteDictation?(id: string): Promise<boolean>
+  downloadDictation?(id: string): Promise<boolean>
+  retryDictation?(id: string): Promise<{ ok: boolean; text?: string; error?: string }>
   /** Audio-Blob (base64) an Gemini-STT im Main schicken -> { ok, text, error }. */
   transcribeAudio?(payload: { mime?: string; data: string; source?: string }): Promise<{ ok: boolean; text: string; error?: string }>
   /** Text in base64-Audio umwandeln (Gemini-TTS) -> { ok, data, mime, error }. */
@@ -521,6 +526,20 @@ export function paperFor(inkHex: string): string {
   const b = v & 255
   const bright = (0.299 * r + 0.587 * g + 0.114 * b) / 255
   return bright > 0.6 ? DARK_PAPER : LIGHT_PAPER
+}
+
+/** The colour for a small mark on `hex`: whichever of the two stands out more (WCAG contrast). */
+export function markOn(hex: string): string {
+  const light = (color: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = parseInt(color.slice(i, i + 2), 16) / 255
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    }) as [number, number, number]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  const ground = light(hex)
+  return contrast(ground, light(DARK_PAPER)) > contrast(ground, light(LIGHT_PAPER)) ? DARK_PAPER : LIGHT_PAPER
 }
 
 /* ------------------------------------------------------------ svg bauen */

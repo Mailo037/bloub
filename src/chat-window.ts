@@ -31,7 +31,7 @@ interface RunState {
   text: string
   status: string
   steps: string[]
-  /** Turn wurde in diesem Fenster gestartet (accepted-Echo nicht doppelt rendern). */
+  /** Sent in this window, and the main process has not confirmed it yet. */
   selfSent: boolean
 }
 
@@ -291,7 +291,7 @@ function initStandaloneChat(): void {
           if (res?.ok && res.chip) chips = [res.chip]
           else showToast(res?.error || 'Could not attach the pasted image.')
         } else {
-          showToast(`“${file.name || 'This item'}” can't be attached — save it as a file first.`)
+          showToast(`“${file.name || 'This item'}” can't be attached. Save it as a file first.`)
         }
         for (const chip of chips) {
           if (chip.kind === 'grant') {
@@ -313,7 +313,7 @@ function initStandaloneChat(): void {
   function attachmentChip(chip: AttachChip, preview?: string, onRemove?: () => void): HTMLElement {
     const el = document.createElement('span')
     el.className = `attach-chip${chip.note ? ' has-note' : ''}`
-    el.title = chip.note ? `${chip.name} — ${chip.note}` : chip.name
+    el.title = chip.note ? `${chip.name}: ${chip.note}` : chip.name
     if (preview) {
       const img = document.createElement('img')
       img.src = preview
@@ -574,7 +574,7 @@ function initStandaloneChat(): void {
     if (row.querySelector('.message-stopped')) return
     const note = document.createElement('div')
     note.className = 'message-stopped'
-    note.textContent = 'Stopped — this answer may be incomplete.'
+    note.textContent = 'Stopped. Part of this answer may be missing.'
     row.querySelector('.message-actions')?.before(note) ?? row.append(note)
   }
 
@@ -614,7 +614,7 @@ function initStandaloneChat(): void {
       const b = document.createElement('button')
       b.type = 'button'
       b.className = 'error-btn'
-      b.textContent = 'Open Connections'
+      b.textContent = 'Open settings'
       b.addEventListener('click', () => bridge.openSettingsTab?.('connections'))
       buttons.append(b)
     }
@@ -1181,15 +1181,18 @@ function initStandaloneChat(): void {
     switch (ev.type) {
       case 'accepted': {
         const r = ensureRun(chatId)
-        if (!r.selfSent && !r.generating) {
-          // Turn von aussen (Pet-Dock, Datei-Drop, Autopilot): Nachricht + Platzhalter zeigen.
+        if (!r.selfSent) {
+          // From elsewhere: the bar under Bloub, dropped files or a check-in. It replaces what runs here.
           if (active) {
+            if (r.generating) finishLiveRow({ truncated: true })
             if (ev.chipText) appendUserRow({ text: ev.chipText, files: [], images: [] })
             else if (ev.attachments?.length) appendUserRow({ text: '', files: [], images: [], label: 'Dropped onto Bloub' })
             else appendUserRow({ text: '', files: [], images: [], label: 'Bloub checked in on its own' })
           }
           startLiveTurn(chatId, false)
         } else {
+          // The echo of a message sent here. The next one may come from elsewhere.
+          r.selfSent = false
           r.generating = true
           r.working = true
           if (active) setGenerating(true)
@@ -1274,15 +1277,16 @@ function initStandaloneChat(): void {
         void bridge.getActiveChat?.().then((id) => switchToChat(id || 'default'))
         break
       default:
-        // 'attachments' / 'pending-tail' gehoeren zum Pet-Dock
+        // 'attachments' belongs to the bar under Bloub
         break
     }
   })
 
   // Start with active chat
-  bridge.getActiveChat?.()
+  void bridge.getActiveChat?.()
     .then((id) => switchToChat(id || 'default'))
     .catch(() => switchToChat('default'))
+    .then(() => bridge.chatReady?.())
   updateComposerHint()
   input.focus()
 }

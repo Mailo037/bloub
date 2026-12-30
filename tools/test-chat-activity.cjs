@@ -9,7 +9,7 @@ let turn
 require('../electron/chat/agent.cjs').createChat = () => ({
   runTurn: (_parts, emit, chatId) => new Promise(resolve => { turn = { emit: ev => emit({ ...ev, chatId }), resolve } }),
   abort: () => { turn.emit({ type: 'done', truncated: false }); turn.resolve() },
-  isBusy: () => false, hasPendingTail: () => false, supportsVision: () => false
+  isBusy: () => false, supportsVision: () => false
 })
 require('../electron/main.cjs')
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))

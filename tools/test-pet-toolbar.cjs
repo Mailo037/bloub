@@ -107,7 +107,7 @@ async function run() {
   })()`)
   chat.setSize(832, 680)
   const empty = await pillState()
-  assert.equal(empty.radius, '12px', 'composer uses the shared --radius')
+  assert.equal(empty.radius, '22px', 'composer uses the shared --radius')
   assert.equal(empty.tall, false)
   assert.equal(empty.singleRow, true)
   await chat.webContents.executeJavaScript(`(() => {
@@ -156,7 +156,7 @@ async function run() {
       const tools = document.querySelector('.composer-actions').getBoundingClientRect();
       return { tall: pill.classList.contains('composer-tall'), height: r.height, width: p.width,
         length: input.value.length, caret: input.selectionStart, focus: document.activeElement === input,
-        toolsRight: Math.abs(tools.right - (p.right - 9)) < 2,
+        toolsRight: Math.abs(tools.right - (p.right - parseFloat(getComputedStyle(pill).paddingRight))) < 2,
         plusBelow: a.top >= r.bottom, toolsBelow: tools.top >= r.bottom,
         noOverflow: input.scrollHeight <= input.clientHeight + 1 };
     })()`)
@@ -196,7 +196,7 @@ async function run() {
     console.log(`PASS typing/deleting 100 characters at ${width}px; stack boundary ${boundary}`)
   }
   cw.debugger.detach()
-  console.log('PASS pill grows only past the tool row, radius 12px')
+  console.log('PASS pill grows only past the tool row')
   await chat.webContents.executeJavaScript(`(() => {
     const input = document.querySelector('#standalone-input');
     input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true }));

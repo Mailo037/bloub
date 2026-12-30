@@ -1,1259 +1,543 @@
+/** The settings window: pages, and every setting that is one switch, choice or number. */
 import { EXPRESSIONS } from '../vendor/bot/expressions'
 import { SHAPES, COLORS } from '../vendor/bot/skins'
 import {
   getBridge,
   frozenPreview,
-  createSvgIcon,
   EXPRESSION_LABELS,
   SHAPE_LABELS,
   COLOR_LABELS,
+  markOn,
+  type AudioConfig,
+  type ChatConfig,
   type Grant,
-  type PetConfigShape,
-  type RecallStatus,
-  type UpdateCheckResult,
-  paperFor
+  type PetConfigShape
 } from './shared'
-
-import { createSelect, createSwitch, confirmDialog, type SelectHandle } from './ui/kit'
 import { attachMenu } from './ui/context-menu'
 import { uiIcon } from './ui/icons'
 import './ui/keyboard'
+import { confirmDialog, createHotkey, createSelect, createSwitch, feedback, keyLabel, type SelectOption } from './ui/kit'
+import { leave } from './ui/motion'
+import { setupAbout } from './settings-about'
 import { setupProviderSettings } from './provider-settings'
-let providerSettings: ReturnType<typeof setupProviderSettings> | undefined
+import { setupRecall } from './settings-recall'
+import { setupRecordings } from './settings-recordings'
+import { setupSettingsSearch } from './settings-search'
 import { setupSettingsSidebar } from './settings-sidebar'
 
 const bridge = getBridge()
-
-const exprPills = document.getElementById('expr-pills')!
-const shapePills = document.getElementById('shape-pills')!
-const colorRow = document.getElementById('color-row')!
-const sizeRange = document.getElementById('size-range') as HTMLInputElement
-const sizeVal = document.getElementById('size-val')!
-
-// Custom-UI statt nativer Widgets (Regel: siehe docs/ai-chat-design.md)
-const eventsSwitch = createSwitch({
-  label: 'Random events',
-  description: 'Bloub plays little idle animations on its own now and then.',
-  onChange: (checked) => {
-    void bridge.updateConfig({ eventsEnabled: checked })
-  }
-})
-document.getElementById('events-toggle-slot')!.replaceChildren(eventsSwitch.el)
-
-// Screenshots: ALLE Monitore zu einem Bild zusammenfuegen (mit ID-Badges)
-const screenshotAllSwitch = createSwitch({
-  label: 'Screenshots: all displays',
-  description: 'When Bloub looks at your screen, it captures every monitor as one image.',
-  onChange: (checked) => {
-    void bridge.updateConfig({ screenshotAllDisplays: checked })
-  }
-})
-document.getElementById('screenshot-all-slot')!.replaceChildren(screenshotAllSwitch.el)
-
-// Globaler Cursor-Follow ueber alle Monitore (Blick + ID-Tag am Cursor)
-const globalCursorSwitch = createSwitch({
-  label: 'Global cursor tracking',
-  description: "Bloub's eyes follow your cursor across all monitors.",
-  onChange: (checked) => {
-    void bridge.updateConfig({ globalCursorTracking: checked })
-  }
-})
-document.getElementById('global-cursor-slot')!.replaceChildren(globalCursorSwitch.el)
-
-// Beim PC-Start automatisch starten (Login-Item)
-const autostartSwitch = createSwitch({
-  label: 'Start with PC',
-  description: 'Open Bloub automatically when you sign in.',
-  onChange: (checked) => {
-    void bridge.updateConfig({ autostart: checked })
-  }
-})
-document.getElementById('autostart-toggle-slot')!.replaceChildren(autostartSwitch.el)
-
-// Globale Dateizugriffs-Stufe: none / read / readwrite
-const fileAccessSeg = createSelect({
-  options: [
-    { value: 'none', label: 'No access', description: "Bloub can't open any files" },
-    { value: 'read', label: 'Read files', description: 'List, read and search granted folders' },
-    { value: 'readwrite', label: 'Read & write', description: 'Also create and edit files in granted folders' }
-  ],
-  onChange: (value) => {
-    void bridge.updateConfig({
-      chat: { ...(config.chat ?? {}), ...grantsInto({}), fileAccess: value as 'none' | 'read' | 'readwrite' }
-    })
-  }
-})
-document.getElementById('file-access-slot')!.replaceChildren(fileAccessSeg.el)
-
-// Terminal-Zugriff (Opt-in): shell_exec fuer die AI
-const terminalSwitch = createSwitch({
-  label: 'Allow terminal commands',
-  description: 'Bloub may run commands on this PC when it helps with your request.',
-  onChange: (checked) => {
-    updateTerminalAccessUi(checked)
-    void bridge.updateConfig({
-      chat: { ...(config.chat ?? {}), ...grantsInto({}), shellEnabled: checked }
-    })
-  }
-})
-document.getElementById('terminal-toggle-slot')!.replaceChildren(terminalSwitch.el)
-const terminalAccessStatus = document.getElementById('terminal-access-status')!
-
-function updateTerminalAccessUi(enabled: boolean): void {
-  terminalAccessStatus.textContent = enabled
-    ? 'Allowed — each command may run for up to 30 seconds.'
-    : 'Off — Bloub cannot run commands.'
-}
-
-// Persistentes Memory (Opt-in): memory_write/memory_get fuer die AI
-const memorySwitch = createSwitch({
-  label: 'Remember facts about me',
-  description: 'Bloub saves lasting facts (your name, preferences, projects) on this PC and recalls them in every chat.',
-  onChange: (checked) => {
-    void bridge.updateConfig({
-      chat: { ...(config.chat ?? {}), ...grantsInto({}), memoryEnabled: checked }
-    })
-  }
-})
-document.getElementById('memory-toggle-slot')!.replaceChildren(memorySwitch.el)
-
-// Voller Zugriff auf das Systemlaufwerk (C:\) — Opt-in, wird nicht automatisch gesetzt
-const driveSwitch = createSwitch({
-  label: 'Allow Bloub to use C:\\',
-  description: 'Read and write access to the whole system drive. Only turn this on if you really need it.',
-  onChange: (checked) => {
-    setFullDriveAccess(checked)
-  }
-})
-document.getElementById('drive-toggle-slot')!.replaceChildren(driveSwitch.el)
-const driveAccessBtn = document.getElementById('drive-access-btn') as HTMLButtonElement
-const driveAccessStatus = document.getElementById('drive-access-status')!
-
-function updateDriveAccessUi(enabled: boolean): void {
-  driveAccessBtn.textContent = enabled ? 'Remove C:\\ access' : 'Grant C:\\ access'
-  driveAccessStatus.textContent = enabled
-    ? 'C:\\ is granted for reading and writing.'
-    : 'C:\\ is not granted. Use the button above to add it.'
-}
-
-function setFullDriveAccess(enabled: boolean): void {
-  updateDriveAccessUi(enabled)
-  // syncSystemDriveGrant im Main ergaenzt/entfernt den Root-Grant.
-  void bridge.updateConfig({
-    chat: { ...(config?.chat ?? {}), ...grantsInto({}), fullDriveAccess: enabled }
-  })
-}
-
-driveAccessBtn.addEventListener('click', () => {
-  setFullDriveAccess(!(config?.chat?.fullDriveAccess ?? false))
-})
-
-/* ------------------------------------------- actions (was die AI darf) */
-
-// Expressions aendern (pet_set_expression)
-const exprAccessSwitch = createSwitch({
-  label: 'Change expressions',
-  description: 'Bloub may change its face to match the conversation.',
-  onChange: (checked) => {
-    void bridge.updateConfig({
-      chat: { ...(config.chat ?? {}), ...grantsInto({}), expressionAccess: checked }
-    })
-  }
-})
-document.getElementById('expr-access-slot')!.replaceChildren(exprAccessSwitch.el)
-
-// Animationen (pet_animate / pet_stop_animation / pet_custom_animate)
-const animAccessSwitch = createSwitch({
-  label: 'Play animations',
-  description: 'Bloub may hop, wiggle and react while it answers.',
-  onChange: (checked) => {
-    void bridge.updateConfig({
-      chat: { ...(config.chat ?? {}), ...grantsInto({}), animationAccess: checked }
-    })
-  }
-})
-document.getElementById('anim-access-slot')!.replaceChildren(animAccessSwitch.el)
-
-// Aussehen aendern (pet_set_shape / pet_set_color / pet_set_size)
-const appearAccessSwitch = createSwitch({
-  label: 'Change shape, color & size',
-  description: 'Bloub may restyle itself when you ask for it.',
-  onChange: (checked) => {
-    void bridge.updateConfig({
-      chat: { ...(config.chat ?? {}), ...grantsInto({}), appearanceAccess: checked }
-    })
-  }
-})
-document.getElementById('appear-access-slot')!.replaceChildren(appearAccessSwitch.el)
-
-// Zeichnen auf dem Desktop (pet_draw_path)
-const drawAccessSwitch = createSwitch({
-  label: 'Draw on screen',
-  description: 'Bloub may glide across your screen and draw lines, like a heart or a checkmark.',
-  onChange: (checked) => {
-    void bridge.updateConfig({
-      chat: { ...(config.chat ?? {}), ...grantsInto({}), drawAccess: checked }
-    })
-  }
-})
-document.getElementById('draw-access-slot')!.replaceChildren(drawAccessSwitch.el)
-
-const maxToolCallsInput = document.getElementById('max-tool-calls') as HTMLInputElement
-const maxDrawCallsInput = document.getElementById('max-draw-calls') as HTMLInputElement
-
-maxToolCallsInput.addEventListener('change', () => {
-  const n = Math.min(60, Math.max(1, Math.round(Number(maxToolCallsInput.value) || 12)))
-  maxToolCallsInput.value = String(n)
-  void bridge.updateConfig({
-    chat: { ...(config.chat ?? {}), ...grantsInto({}), maxToolCallsPerTurn: n }
-  })
-})
-
-maxDrawCallsInput.addEventListener('change', () => {
-  const n = Math.min(20, Math.max(0, Math.round(Number(maxDrawCallsInput.value) || 0)))
-  maxDrawCallsInput.value = String(n)
-  void bridge.updateConfig({
-    chat: { ...(config.chat ?? {}), ...grantsInto({}), maxDrawCallsPerTurn: n }
-  })
-})
-
-/* ------------------------------------------------------- autopilot (Pad) */
-
-// Modus: aus / unsichtbar (nur Aktionen, nie Text) / sichtbar (Antwort im Chat)
-const autoPilotModeSeg = createSelect({
-  options: [
-    { value: 'off', label: 'Off', description: 'Bloub only acts when you ask' },
-    { value: 'silent', label: 'Silent', description: 'Animations and drawings only, never text' },
-    { value: 'visible', label: 'Visible', description: 'May also write a short message in the chat' }
-  ],
-  onChange: (value) => {
-    void bridge.updateConfig({
-      chat: { ...(config.chat ?? {}), ...grantsInto({}), autoPilot: value }
-    })
-  }
-})
-document.getElementById('autopilot-mode-slot')!.replaceChildren(autoPilotModeSeg.el)
-
-// Intervall zwischen den Selbst-Check-ins
-const autoPilotIntervalSeg = createSelect({
-  options: [
-    { value: '30', label: '30 s' },
-    { value: '60', label: '1 min' },
-    { value: '120', label: '2 min' },
-    { value: '300', label: '5 min' }
-  ],
-  onChange: (value) => {
-    void bridge.updateConfig({
-      chat: { ...(config.chat ?? {}), ...grantsInto({}), autoPilotInterval: Number(value) }
-    })
-  }
-})
-document.getElementById('autopilot-interval-slot')!.replaceChildren(autoPilotIntervalSeg.el)
-
-// "Wurf" pro Tick: wie oft die AI ueberhaupt gefragt wird
-const autoPilotChanceSeg = createSelect({
-  options: [
-    { value: '100', label: 'Always' },
-    { value: '50', label: '50 %' },
-    { value: '25', label: '25 %' }
-  ],
-  onChange: (value) => {
-    void bridge.updateConfig({
-      chat: { ...(config.chat ?? {}), ...grantsInto({}), autoPilotChance: Number(value) }
-    })
-  }
-})
-document.getElementById('autopilot-chance-slot')!.replaceChildren(autoPilotChanceSeg.el)
+const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
 let config: PetConfigShape
+let grants: Grant[] = []
 
-function markSelected(container: HTMLElement, selectedId: string) {
-  for (const pill of container.querySelectorAll<HTMLElement>('.pill, .swatch')) {
-    pill.classList.toggle('selected', pill.dataset.id === selectedId)
+const save = (partial: Partial<PetConfigShape>) => void bridge.updateConfig(partial)
+/** The app stores the chat and voice blocks as a whole, so the rest goes along. */
+const saveChat = (partial: Partial<ChatConfig>) => save({ chat: { ...config.chat, grants, ...partial } })
+const saveAudio = (partial: Partial<AudioConfig>) => save({ audio: { ...config.audio, ...partial } })
+
+function debounce(ms: number, fn: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return () => {
+    clearTimeout(timer)
+    timer = setTimeout(fn, ms)
   }
 }
 
-function refreshSelections() {
-  markSelected(exprPills, config.expression)
-  markSelected(shapePills, config.shape)
-  markSelected(colorRow, config.color)
+/* ------------------------------------------------------------- building blocks */
+
+function addSwitch(slot: string, label: string, description: string, onChange: (on: boolean) => void) {
+  const control = createSwitch({ label, description, onChange })
+  element(slot).replaceChildren(control.el)
+  return control
 }
 
-function buildPills() {
-  // expressions: frozen mini avatar in the currently selected shape + color
-  exprPills.replaceChildren(
-    ...EXPRESSIONS.map((expr) => {
-      const pill = document.createElement('button')
-      pill.className = 'pill'
-      pill.dataset.id = expr.id
-      pill.appendChild(
-        frozenPreview(42, { expressionId: expr.id, shapeId: config.shape, colorId: config.color })
-      )
-      const label = document.createElement('span')
-      label.textContent = EXPRESSION_LABELS[expr.id] ?? expr.id
-      pill.appendChild(label)
-      pill.addEventListener('click', () => {
-        void bridge.updateConfig({ expression: expr.id })
-      })
-      return pill
-    })
-  )
-
-  shapePills.replaceChildren(
-    ...SHAPES.map((shape) => {
-      const pill = document.createElement('button')
-      pill.className = 'pill'
-      pill.dataset.id = shape.id
-      // Formen zeigen die aktuell gewaehlte Farbe und Expression mit an
-      pill.appendChild(
-        frozenPreview(42, {
-          shapeId: shape.id,
-          colorId: config.color,
-          expressionId: config.expression
-        })
-      )
-      const label = document.createElement('span')
-      label.textContent = SHAPE_LABELS[shape.id] ?? shape.id
-      pill.appendChild(label)
-      pill.addEventListener('click', () => {
-        void bridge.updateConfig({ shape: shape.id })
-      })
-      return pill
-    })
-  )
-
-  colorRow.replaceChildren(
-    ...COLORS.map((color) => {
-      const swatch = document.createElement('button')
-      swatch.className = 'swatch'
-      swatch.style.background = color.hex
-      swatch.style.color = paperFor(color.hex)
-      swatch.append(uiIcon('check', 14))
-      swatch.title = COLOR_LABELS[color.id] ?? color.id
-      swatch.setAttribute('aria-label', swatch.title)
-      swatch.dataset.id = color.id
-      swatch.addEventListener('click', () => {
-        void bridge.updateConfig({ color: color.id })
-      })
-      return swatch
-    })
-  )
+function addChoice(slot: string, options: SelectOption[], onChange: (value: string) => void) {
+  const control = createSelect({ options, onChange })
+  element(slot).replaceChildren(control.el)
+  return control
 }
 
-// Aenderungen kommen per Broadcast zurueck – auch die eigenen. Die Minis in
-// den Pillen haengen an Form, Farbe und Expression, also bei jedem davon neu bauen.
-bridge.onConfigChanged((fresh) => {
-  const rebuildMinis =
-    !config ||
-    fresh.shape !== config.shape ||
-    fresh.color !== config.color ||
-    fresh.expression !== config.expression
-  config = fresh
-  if (rebuildMinis && config) {
-    buildPills()
+/** A whole number that is saved when the field is left and stays within its limits. */
+function addNumber(id: string, fallback: number, onChange: (value: number) => void) {
+  const input = element<HTMLInputElement>(id)
+  input.addEventListener('change', () => {
+    const wanted = Math.round(Number(input.value))
+    const value = Math.min(Number(input.max), Math.max(Number(input.min), Number.isFinite(wanted) && input.value ? wanted : fallback))
+    input.value = String(value)
+    onChange(value)
+  })
+  return { setValue: (value: number | undefined) => { if (document.activeElement !== input) input.value = String(value ?? fallback) } }
+}
+
+/* ------------------------------------------------------------------ appearance */
+
+const sizeRange = element<HTMLInputElement>('size-range')
+const sizeValue = element('size-val')
+
+interface Look { id: string; button: HTMLButtonElement; draw?: () => void }
+
+/** Buttons for one part of the look. They are built once, so the focus stays where it is. */
+function addLooks(container: HTMLElement, kind: 'expression' | 'shape' | 'color', looks: Look[]) {
+  for (const { id, button } of looks) {
+    button.type = 'button'
+    button.dataset.id = id
+    button.addEventListener('click', () => save({ [kind]: id }))
   }
-  refreshSelections()
-  sizeRange.value = String(config.ballSize)
-  sizeVal.textContent = String(config.ballSize)
-  eventsSwitch.setValue(config.eventsEnabled)
-  screenshotAllSwitch.setValue(config.screenshotAllDisplays !== false)
-  globalCursorSwitch.setValue(config.globalCursorTracking !== false)
-  autostartSwitch.setValue(!!config.autostart)
-  syncChatFields()
-  syncRecallFields()
-  syncAudioFields()
-  providerSettings?.sync()
-  renderGrants(config.chat?.grants ?? [])
-  updateAboutAvatar()
-})
+  container.replaceChildren(...looks.map((look) => look.button))
+  return (selected: string) => {
+    for (const { id, button, draw } of looks) {
+      draw?.()
+      button.classList.toggle('selected', id === selected)
+      button.setAttribute('aria-pressed', String(id === selected))
+    }
+  }
+}
 
+/** A small still Bloub with its name. It wears the rest of the current look. */
+function miniature(label: string, part: Parameters<typeof frozenPreview>[1]): Omit<Look, 'id'> {
+  const button = document.createElement('button')
+  button.className = 'pill'
+  const name = document.createElement('span')
+  name.textContent = label
+  let drawn = ''
+  return {
+    button,
+    draw: () => {
+      const look = { expressionId: config.expression, shapeId: config.shape, colorId: config.color, ...part }
+      const key = JSON.stringify(look)
+      if (key === drawn) return
+      drawn = key
+      button.replaceChildren(frozenPreview(42, look), name)
+    }
+  }
+}
+
+function swatch(hex: string, label: string): Omit<Look, 'id'> {
+  const button = document.createElement('button')
+  button.className = 'swatch'
+  button.style.background = hex
+  button.style.color = markOn(hex)
+  button.title = label
+  button.setAttribute('aria-label', label)
+  button.append(uiIcon('check', 16))
+  return { button }
+}
+
+const showExpression = addLooks(element('expr-pills'), 'expression',
+  EXPRESSIONS.map(({ id }) => ({ id, ...miniature(EXPRESSION_LABELS[id] ?? id, { expressionId: id }) })))
+const showShape = addLooks(element('shape-pills'), 'shape',
+  SHAPES.map(({ id }) => ({ id, ...miniature(SHAPE_LABELS[id] ?? id, { shapeId: id }) })))
+const showColor = addLooks(element('color-row'), 'color',
+  COLORS.map(({ id, hex }) => ({ id, ...swatch(hex, COLOR_LABELS[id] ?? id) })))
+
+function showSize(size: number) {
+  sizeValue.textContent = `${size} px`
+}
 
 sizeRange.addEventListener('input', () => {
-  sizeVal.textContent = sizeRange.value
-  void bridge.updateConfig({ ballSize: Number(sizeRange.value) })
+  showSize(Number(sizeRange.value))
+  save({ ballSize: Number(sizeRange.value) })
 })
 
-const scrollContainer = document.getElementById('scroll')
-
-/** Aktiver Tab fuer die Suchenavigation (Modul-Ebene). */
-let currentSearchTab = 'look'
-let searchOpen = false
-
-/** Auf einen Tab umschalten (Tab-Button und Pane sichtbar machen). */
-function switchTab(tabId: string) {
-  const btn = document.querySelector<HTMLButtonElement>(`#tabs [data-tab="${tabId}"]`)
-  if (!btn) return
-  currentSearchTab = tabId
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#tabs [data-tab]')) {
-    b.classList.toggle('on', b === btn)
-    b.setAttribute('aria-selected', String(b === btn))
-  }
-  for (const pane of document.querySelectorAll<HTMLElement>('.pane')) {
-    pane.classList.toggle('hidden', pane.id !== `pane-${tabId}`)
-  }
-  scrollContainer?.scrollTo({ top: 0, behavior: 'instant' })
+function syncLook() {
+  showExpression(config.expression)
+  showShape(config.shape)
+  showColor(config.color)
+  if (!sizeRange.matches(':active')) sizeRange.value = String(config.ballSize)
+  showSize(config.ballSize)
 }
 
-for (const btn of document.querySelectorAll<HTMLButtonElement>('#tabs [data-tab]')) {
-  btn.addEventListener('click', () => {
-    switchTab(btn.dataset.tab ?? 'look')
-  })
-}
+/* -------------------------------------------------------------------- AI model */
 
+const addressInput = element<HTMLInputElement>('chat-baseurl')
+const modelInput = element<HTMLInputElement>('chat-model')
+const testButton = element<HTMLButtonElement>('chat-test-btn')
+const testResult = element('chat-test-result')
 
-function closeSettingsWindow() {
-  const card = document.getElementById('card')
-  if (card) {
-    card.classList.add('closing')
-    setTimeout(() => {
-      bridge.closeSettings()
-    }, 160)
-  } else {
-    bridge.closeSettings()
-  }
-}
-
-document.getElementById('close')!.addEventListener('click', closeSettingsWindow)
-document.addEventListener('keydown', (e) => {
-  // Escape schliesst zuerst nur eine offene Suche; erst danach das Fenster.
-  if (e.key === 'Escape' && !searchOpen) closeSettingsWindow()
+let pickedType = false
+const connectionType = addChoice('chat-protocol', [
+  { value: 'openai-completions', label: 'Chat Completions', description: 'OpenAI and most other services' },
+  { value: 'openai-responses', label: 'Responses', description: "OpenAI's newer interface" },
+  { value: 'anthropic-messages', label: 'Messages', description: 'Anthropic, for Claude' }
+], () => {
+  pickedType = true
+  saveService()
 })
-document.getElementById('quit-btn')!.addEventListener('click', () => bridge.quit())
 
-/* ------------------------------------------------------- chat section */
-
-const baseUrlInput = document.getElementById('chat-baseurl') as HTMLInputElement
-const modelInput = document.getElementById('chat-model') as HTMLInputElement
-const apiKeyInput = document.getElementById('chat-apikey') as HTMLInputElement
-const testResult = document.getElementById('chat-test-result')!
-const testBtn = document.getElementById('chat-test-btn') as HTMLButtonElement
-const hotkeyInput = document.getElementById('chat-hotkey') as HTMLInputElement
-const hotkeyStatus = document.getElementById('hotkey-status')!
-const hotkeyTestBtn = document.getElementById('hotkey-test-btn') as HTMLButtonElement
-const grantList = document.getElementById('grant-list')!
-const clearMemoryBtn = document.getElementById('clear-memory-btn') as HTMLButtonElement
-
-let userPickedProtocol = false
-let grantsCache: Grant[] = []
-
-function grantsInto(obj: Record<string, unknown>) {
-  obj.grants = grantsCache
-  return obj
-}
-
-// Custom-Select statt nativem <select> (UI-Kit-Regel)
-const protocolSelect: SelectHandle = createSelect({
-  options: [
-    { value: 'openai-completions', label: 'Compatible' },
-    { value: 'openai-responses', label: 'Responses' },
-    { value: 'anthropic-messages', label: 'Anthropic' }
-  ],
-  onChange: () => {
-    userPickedProtocol = true // manuelle Wahl schlaegt die Host-Vermutung
-    pushChatConfig()
-  }
+const saveServiceNow = () => saveChat({
+  baseUrl: addressInput.value.trim(),
+  protocol: connectionType.getValue(),
+  model: modelInput.value.trim()
 })
-document.getElementById('chat-protocol')!.replaceChildren(protocolSelect.el)
+const saveService = debounce(400, saveServiceNow)
+for (const field of [addressInput, modelInput]) field.addEventListener('change', saveServiceNow)
 
-const toolsSwitch = createSwitch({
-  label: 'Let Bloub use tools',
-  description: 'Reading granted folders, checking your system, screenshots and moving its body. Turn off for plain text chat.',
-  onChange: (checked) => {
-    void bridge.updateConfig({
-      chat: { ...(config.chat ?? {}), ...grantsInto({}), toolsEnabled: checked }
-    })
-  }
-})
-document.getElementById('chat-tools-toggle-slot')!.replaceChildren(toolsSwitch.el)
-
-const voiceSwitch = createSwitch({
-  label: 'Always answer with voice',
-  description: 'Read every reply aloud. Needs a Gemini key in Connections.',
-  onChange: (checked) => {
-    void bridge.updateConfig({
-      chat: { ...(config.chat ?? {}), ...grantsInto({}), voiceAlways: checked }
-    })
-  }
-})
-document.getElementById('chat-voice-toggle-slot')!.replaceChildren(voiceSwitch.el)
-
-const verbositySeg = createSelect({
-  options: [
-    { value: 'concise', label: 'Concise', description: 'One or two sentences' },
-    { value: 'balanced', label: 'Balanced', description: 'Short, but with useful detail' },
-    { value: 'detailed', label: 'Detailed', description: 'Thorough, with steps and examples' }
-  ],
-  onChange: (value) => {
-    void bridge.updateConfig({
-      chat: { ...(config.chat ?? {}), ...grantsInto({}), verbosity: value }
-    })
-  }
-})
-document.getElementById('chat-verbosity-slot')!.replaceChildren(verbositySeg.el)
-
-function syncChatFields() {
-  const c = config.chat
-  if (!c) return
-  // Felder, die gerade fokussiert sind, nicht ueberschreiben
-  if (document.activeElement !== baseUrlInput) baseUrlInput.value = c.baseUrl ?? ''
-  if (document.activeElement !== protocolSelect.el) protocolSelect.setValue(c.protocol ?? 'openai-completions')
-  if (document.activeElement !== modelInput) modelInput.value = c.model ?? ''
-  if (document.activeElement !== hotkeyInput) hotkeyInput.value = c.chatHotkey ?? ''
-  toolsSwitch.setValue(!!c.toolsEnabled)
-  voiceSwitch.setValue(!!c.voiceAlways)
-  verbositySeg.setValue(c.verbosity ?? 'balanced')
-  fileAccessSeg.setValue(c.fileAccess ?? 'read')
-  terminalSwitch.setValue(!!c.shellEnabled)
-  updateTerminalAccessUi(!!c.shellEnabled)
-  memorySwitch.setValue(!!c.memoryEnabled)
-  driveSwitch.setValue(!!c.fullDriveAccess)
-  updateDriveAccessUi(!!c.fullDriveAccess)
-  autoPilotModeSeg.setValue(c.autoPilot ?? 'off')
-  autoPilotIntervalSeg.setValue(String(c.autoPilotInterval ?? 60))
-  autoPilotChanceSeg.setValue(String(c.autoPilotChance ?? 100))
-  exprAccessSwitch.setValue(c.expressionAccess !== false)
-  animAccessSwitch.setValue(c.animationAccess !== false)
-  appearAccessSwitch.setValue(c.appearanceAccess !== false)
-  drawAccessSwitch.setValue(c.drawAccess !== false)
-  if (document.activeElement !== maxToolCallsInput) maxToolCallsInput.value = String(c.maxToolCallsPerTurn ?? 12)
-  if (document.activeElement !== maxDrawCallsInput) maxDrawCallsInput.value = String(c.maxDrawCallsPerTurn ?? 2)
-}
-
-function renderGrants(grants: Grant[]) {
-  grantsCache = grants
-  if (!grants.length) {
-    const empty = document.createElement('p')
-    empty.className = 'grant-empty'
-    empty.textContent = 'No folders or drives are currently granted.'
-    grantList.replaceChildren(empty)
-    return
-  }
-  grantList.replaceChildren(
-    ...grants.map((g) => {
-      const chip = document.createElement('div')
-      chip.className = 'grant-chip'
-      const copy = document.createElement('div')
-      copy.className = 'grant-copy'
-      const name = document.createElement('strong')
-      name.className = 'grant-name'
-      name.title = g.path
-      name.textContent = g.isRoot ? 'C:\\ drive' : (g.path.split(/[\\/]/).filter(Boolean).pop() ?? g.path)
-      const detail = document.createElement('span')
-      detail.className = 'grant-detail'
-      detail.textContent = g.isRoot ? 'Full drive access' : g.path
-      copy.append(name, detail)
-
-      const actions = document.createElement('div')
-      actions.className = 'grant-actions'
-      const sensitive = document.createElement('button')
-      sensitive.className = 'grant-action'
-      sensitive.textContent = g.allowSecrets ? 'Sensitive files: allowed' : 'Sensitive files: blocked'
-      sensitive.title = g.allowSecrets
-        ? 'Block access to sensitive files in this grant'
-        : 'Allow access to sensitive files in this grant'
-      const toggleSecrets = () => {
-        void bridge.setGrantSecrets?.(g.path, !g.allowSecrets)?.then((fresh) => renderGrants(fresh ?? grantsCache))
-      }
-      sensitive.addEventListener('click', toggleSecrets)
-      const remove = document.createElement('button')
-      remove.className = 'grant-action danger'
-      remove.textContent = g.isRoot ? 'Remove C:\\ access' : 'Remove folder'
-      remove.title = g.isRoot ? 'Remove all C:\\ drive access' : `Remove access to ${g.path}`
-      const removeAccess = () => {
-        void bridge.removeGrant?.(g.path)?.then((fresh) => renderGrants(fresh ?? grantsCache))
-      }
-      remove.addEventListener('click', removeAccess)
-      actions.append(sensitive, remove)
-      chip.append(copy, actions)
-      attachMenu(chip, () => [
-        { label: g.allowSecrets ? 'Block sensitive files' : 'Allow sensitive files', icon: 'open', run: toggleSecrets },
-        { label: remove.textContent!, icon: 'trash', danger: true, run: removeAccess }
-      ], 'Folder actions')
-      return chip
-    })
-  )
-}
-
-function debounce<T extends (...args: never[]) => void>(ms: number, fn: T): T {
-  let t: ReturnType<typeof setTimeout> | undefined
-  return ((...args: never[]) => {
-    clearTimeout(t)
-    t = setTimeout(() => fn(...args), ms)
-  }) as T
-}
-
-/** Protokoll-Vermutung nach Host — die manuelle Wahl gewinnt immer. */
-function guessProtocol(baseUrl: string): string | null {
+/** The connection type for a known address. A choice made by hand always wins. */
+function typeFor(address: string): string | null {
   try {
-    const host = new URL(baseUrl).hostname.toLowerCase()
+    const host = new URL(address).hostname.toLowerCase()
     if (host === 'api.anthropic.com') return 'anthropic-messages'
-    if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.localhost')) {
-      return 'openai-completions'
-    }
-  } catch {
-    /* noch keine gueltige URL */
-  }
+    if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.localhost')) return 'openai-completions'
+  } catch { /* not a full address yet */ }
   return null
 }
 
-const pushChatConfig = debounce(400, () => {
-  void bridge.updateConfig({
-    chat: { ...(config.chat ?? {}), ...grantsInto({}), ...chatFieldOverrides() }
-  })
+addressInput.addEventListener('input', () => {
+  const type = pickedType ? null : typeFor(addressInput.value.trim())
+  if (type) connectionType.setValue(type)
+  saveService()
 })
+modelInput.addEventListener('input', saveService)
 
-function chatFieldOverrides() {
-  return {
-    baseUrl: baseUrlInput.value.trim(),
-    protocol: protocolSelect.getValue(),
-    model: modelInput.value.trim(),
-    chatHotkey: hotkeyInput.value.trim() || 'Super+Alt+X'
-  }
-}
-
-baseUrlInput.addEventListener('input', () => {
-  if (!userPickedProtocol) {
-    const guess = guessProtocol(baseUrlInput.value.trim())
-    if (guess) protocolSelect.setValue(guess)
-  }
-  pushChatConfig()
-})
-
-modelInput.addEventListener('input', pushChatConfig)
-
-hotkeyInput.addEventListener('input', () => {
-  pushChatConfig()
-  void bridge.setHotkey?.(hotkeyInput.value.trim())?.then(({ activeHotkey }) => {
-    updateHotkeyStatus(activeHotkey)
-  })
-})
-
-/** Result text next to a button. The colour says how it went, not a glyph in the text. */
-function feedback(el: HTMLElement, text: string, state?: 'ok' | 'err') {
-  el.textContent = text
-  el.classList.add('test-feedback')
-  el.classList.toggle('ok', state === 'ok')
-  el.classList.toggle('err', state === 'err')
-}
-
-function updateHotkeyStatus(active: string | null) {
-  const wanted = hotkeyInput.value.trim() || 'Super+Alt+X'
-  if (!active) feedback(hotkeyStatus, 'No hotkey registered', 'err')
-  else if (active !== wanted) feedback(hotkeyStatus, `Fallback active: ${active}`)
-  else feedback(hotkeyStatus, `Active: ${active}`)
-}
-
-hotkeyTestBtn.addEventListener('click', () => {
-  void bridge.testHotkey?.(hotkeyInput.value.trim())?.then(({ ok, activeHotkey }) => {
-    updateHotkeyStatus(ok ? activeHotkey : null)
-  })
-})
-
-testBtn.addEventListener('click', () => {
-  testBtn.disabled = true
+testButton.addEventListener('click', () => {
+  testButton.disabled = true
   feedback(testResult, 'Testing…')
   void bridge.testProvider?.()?.then((res) => {
-    testBtn.disabled = false
-    if (res.ok) {
-      feedback(testResult, 'Connected', 'ok')
-    } else {
-      feedback(testResult, res.error ?? 'Failed', 'err')
-      testResult.title = res.error ?? ''
-    }
+    testButton.disabled = false
+    feedback(testResult, res.ok ? 'It works.' : (res.error ?? 'It did not work.'), res.ok ? 'ok' : 'err')
   })
 })
 
+/* ------------------------------------------------------------------------ chat */
 
-// In-Fenster-Dialog statt window.confirm() — nicht-fokussierbare Fenster
-// koennen gar keine nativen Dialoge zeigen, und die UI-Regel verbietet sie eh.
-clearMemoryBtn.addEventListener('click', () => {
-  void confirmDialog({
-    title: 'Archive the current chat?',
-    message: 'Bloub forgets this conversation and starts a fresh chat. The archived chat stays on this PC — nothing is deleted. Saved facts in Memory are kept.',
-    okLabel: 'Archive and start fresh'
-  }).then((yes) => {
-    if (!yes) return
-    void bridge.clearMemory?.()?.then(() => {
-      clearMemoryBtn.textContent = 'Archived'
-      setTimeout(() => {
-        clearMemoryBtn.textContent = 'Archive current chat'
-      }, 2000)
-    })
-  })
+const hotkeyStatus = element('hotkey-status')
+const chatHotkey = createHotkey({
+  label: 'Shortcut that opens the chat',
+  onChange: (keys) => void bridge.setHotkey?.(keys)?.then(({ activeHotkey }) => showHotkeyState(activeHotkey))
 })
+element('chat-hotkey').replaceChildren(chatHotkey.el)
 
-/* ------------------------------------------------------ about & updates */
-
-const aboutAvatarPreview = document.getElementById('about-avatar-preview')
-const aboutAppVersion = document.getElementById('about-app-version')
-const checkUpdatesBtn = document.getElementById('check-updates-btn') as HTMLButtonElement
-const updateIndicator = document.getElementById('update-indicator')
-const updateStatusText = document.getElementById('update-status-text')
-const updateModeLine = document.getElementById('update-mode-line')
-const updateDetailsCard = document.getElementById('update-details-card')
-const updateCardTitle = document.getElementById('update-card-title')
-const updateCardDate = document.getElementById('update-card-date')
-const updateCardNotes = document.getElementById('update-card-notes')
-const installUpdateBtn = document.getElementById('install-update-btn') as HTMLButtonElement
-const viewReleaseBtn = document.getElementById('view-release-btn') as HTMLButtonElement
-const updateProgressWrap = document.getElementById('update-progress-wrap')
-const updateProgressFill = document.getElementById('update-progress-fill')
-const updateProgressText = document.getElementById('update-progress-text')
-
-let currentUpdateInfo: UpdateCheckResult | null = null
-
-function updateAboutAvatar() {
-  if (!aboutAvatarPreview || !config) return
-  aboutAvatarPreview.replaceChildren(
-    frozenPreview(40, {
-      shapeId: config.shape,
-      colorId: config.color,
-      expressionId: config.expression
-    })
-  )
+/** Only speaks up when the keys are taken. */
+function showHotkeyState(active: string | null) {
+  if (active === chatHotkey.getValue()) feedback(hotkeyStatus, '')
+  else if (active) feedback(hotkeyStatus, `Another app uses these keys. Until you pick others, ${keyLabel(active)} opens the chat.`, 'err')
+  else feedback(hotkeyStatus, 'Another app uses these keys. Pick others.', 'err')
 }
 
-async function loadSpecs() {
-  if (!bridge.getAppSpecs) return
+const answerLength = addChoice('chat-verbosity-slot', [
+  { value: 'concise', label: 'Short', description: 'One or two sentences' },
+  { value: 'balanced', label: 'Medium', description: 'Short, with the useful details' },
+  { value: 'detailed', label: 'Long', description: 'With steps and examples' }
+], (verbosity) => saveChat({ verbosity }))
+
+const memorySwitch = addSwitch('memory-toggle-slot', 'Remember things about me',
+  'Your name, what you like, your projects. Saved on this PC and used in every chat.',
+  (memoryEnabled) => saveChat({ memoryEnabled }))
+
+const newChatButton = element<HTMLButtonElement>('clear-memory-btn')
+newChatButton.addEventListener('click', () => {
+  void bridge.clearMemory?.()?.then(() => {
+    newChatButton.textContent = 'Done'
+    setTimeout(() => { newChatButton.textContent = 'New chat' }, 2000)
+  })
+})
+
+/* ----------------------------------------------------------------------- voice */
+
+// Two older switches did the same thing. This one turns both on or off.
+const readAloudSwitch = addSwitch('audio-voice-slot', 'Read answers aloud', 'Bloub speaks every answer.', (on) => {
+  save({ audio: { ...config.audio, voiceEnabled: on }, chat: { ...config.chat, grants, voiceAlways: on } })
+})
+
+const voiceChoice = addChoice('audio-voice-picker-slot', [
+  { value: 'Achird', label: 'Friendly', description: 'Achird' },
+  { value: 'Kore', label: 'Firm', description: 'Kore' },
+  { value: 'Puck', label: 'Cheerful', description: 'Puck' },
+  { value: 'Aoede', label: 'Light', description: 'Aoede' },
+  { value: 'Sulafat', label: 'Warm', description: 'Sulafat' },
+  { value: 'Leda', label: 'Young', description: 'Leda' }
+], (voice) => {
+  stopPreview()
+  saveAudio({ voice })
+})
+
+const holdToTalk = createHotkey({
+  label: 'Keys to hold while you speak',
+  clearable: true,
+  onChange: (keys) => void bridge.setAudioPttHotkey?.(keys || null)
+})
+element('audio-ptt').replaceChildren(holdToTalk.el)
+
+const listenButton = element<HTMLButtonElement>('audio-preview-btn')
+const listenResult = element('audio-preview-result')
+let preview: { audio: HTMLAudioElement; url: string } | null = null
+
+function stopPreview() {
+  if (!preview) return
+  preview.audio.pause()
+  URL.revokeObjectURL(preview.url)
+  preview = null
+}
+
+listenButton.addEventListener('click', async () => {
+  stopPreview()
+  listenButton.disabled = true
+  feedback(listenResult, 'One moment…')
   try {
-    const specs = await bridge.getAppSpecs()
-    if (aboutAppVersion) aboutAppVersion.textContent = `v${specs.appVersion}`
-    renderUpdateModeLine(specs.runMode)
-    const elRunMode = document.getElementById('spec-run-mode')
-    if (elRunMode) {
-      elRunMode.textContent =
-        specs.runMode === 'git'
-          ? `source checkout${specs.gitRoot ? ` · ${specs.gitRoot}` : ''}`
-          : specs.runMode === 'source'
-            ? 'source (no git)'
-            : 'packaged app'
-    }
-    const elOs = document.getElementById('spec-os')
-    const elArch = document.getElementById('spec-arch')
-    const elElectron = document.getElementById('spec-electron')
-    const elChrome = document.getElementById('spec-chrome')
-    const elNode = document.getElementById('spec-node')
-    const elV8 = document.getElementById('spec-v8')
-    const elMem = document.getElementById('spec-mem')
-
-    if (elOs) elOs.textContent = `${specs.osName} (${specs.osRelease})`
-    if (elArch) elArch.textContent = `${specs.platform} / ${specs.arch}`
-    if (elElectron) elElectron.textContent = `v${specs.electronVersion}`
-    if (elChrome) elChrome.textContent = `v${specs.chromeVersion}`
-    if (elNode) elNode.textContent = `v${specs.nodeVersion}`
-    if (elV8) elV8.textContent = `v${specs.v8Version}`
-    if (elMem) elMem.textContent = `${specs.processMemory} (System: ${specs.freeMemory} free / ${specs.totalMemory})`
-  } catch (err) {
-    console.error('Failed to load specs:', err)
-  }
-}
-
-function renderUpdateModeLine(runMode: string | undefined) {
-  if (!updateModeLine) return
-  if (runMode === 'git') {
-    updateModeLine.innerHTML =
-      'Running from <b>git checkout</b> — updates pull the latest code instead of an installer.'
-  } else if (runMode === 'source') {
-    updateModeLine.innerHTML =
-      'Running from <b>source</b> without a git repo — clone <b>Mailo037/bloub</b> to enable auto-update.'
-  } else {
-    updateModeLine.innerHTML =
-      'Running the <b>packaged app</b> — updates use the release installer.'
-  }
-}
-
-function setUpdateStatus(state: 'idle' | 'busy' | 'ok' | 'alert' | 'err', text: string) {
-  if (updateIndicator) {
-    updateIndicator.className = `update-indicator ${state}`
-  }
-  if (updateStatusText) {
-    updateStatusText.textContent = text
-  }
-}
-
-async function handleCheckUpdates() {
-  if (!checkUpdatesBtn || !bridge.checkForUpdates) return
-  checkUpdatesBtn.disabled = true
-  setUpdateStatus('busy', 'Checking for updates...')
-  updateDetailsCard?.classList.add('hidden')
-  updateProgressWrap?.classList.add('hidden')
-
-  try {
-    const res = await bridge.checkForUpdates()
-    currentUpdateInfo = res
-
-    // Git-Modus: statt Releases der Remote-Stand des Checkouts.
-    if (res.mode === 'git') {
-      const remoteLabel = res.gitBranch ? `origin/${res.gitBranch}` : 'remote'
-      if (res.updateAvailable) {
-        setUpdateStatus('alert', `New code available (${res.gitBehind} commit(s) behind)`)
-        if (updateDetailsCard && updateCardTitle && updateCardNotes) {
-          updateCardTitle.textContent = `Branch ${res.gitBranch ?? 'HEAD'}`
-          if (updateCardDate) updateCardDate.textContent = ''
-          updateCardNotes.textContent = res.releaseNotes || `${res.gitBehind} commit(s) behind ${remoteLabel}.`
-          updateDetailsCard.classList.remove('hidden')
-        }
-        if (installUpdateBtn) {
-          installUpdateBtn.textContent = 'Pull & restart'
-          installUpdateBtn.disabled = !!res.gitDirty
-          installUpdateBtn.title = res.gitDirty ? 'Commit or stash local changes first' : ''
-        }
-      } else {
-        setUpdateStatus('ok', res.gitDirty ? `Up to date (${remoteLabel}) — local changes present` : `Up to date with ${remoteLabel}`)
-        if (installUpdateBtn) installUpdateBtn.textContent = 'Pull & restart'
-      }
-      return
-    }
-
-    // Quellcode ohne Git: kein Auto-Update moeglich.
-    if (res.mode === 'source') {
-      setUpdateStatus('idle', 'Source run — no git repo to pull from')
-      if (updateDetailsCard && updateCardTitle && updateCardNotes) {
-        updateCardTitle.textContent = 'Manual update required'
-        if (updateCardDate) updateCardDate.textContent = ''
-        updateCardNotes.textContent = res.releaseNotes || 'Clone https://github.com/Mailo037/bloub.git to enable auto-update.'
-        updateDetailsCard.classList.remove('hidden')
-      }
-      if (installUpdateBtn) {
-        installUpdateBtn.textContent = 'Install update'
-        installUpdateBtn.disabled = true
-      }
-      return
-    }
-
-    // Packaged: normaler Release-Check.
-    if (res.updateAvailable) {
-      setUpdateStatus('alert', `New version available (v${res.latestVersion})`)
-      if (updateDetailsCard && updateCardTitle && updateCardNotes) {
-        updateCardTitle.textContent = res.releaseName || `Bloub Pet v${res.latestVersion}`
-        if (updateCardDate) {
-          updateCardDate.textContent = res.publishedAt
-            ? new Date(res.publishedAt).toLocaleDateString('en-US')
-            : ''
-        }
-        updateCardNotes.textContent = res.releaseNotes || 'Includes latest fixes and improvements.'
-        updateDetailsCard.classList.remove('hidden')
-      }
-      if (installUpdateBtn) installUpdateBtn.textContent = 'Install update'
-    } else {
-      setUpdateStatus('ok', `You have the latest version (v${res.currentVersion})`)
-    }
-  } catch (err) {
-    setUpdateStatus('err', 'Failed to check for updates')
-    console.error(err)
-  } finally {
-    setTimeout(() => {
-      checkUpdatesBtn.disabled = false
-    }, 600)
-  }
-}
-
-async function handleInstallUpdate() {
-  if (!installUpdateBtn || !bridge.installUpdate) return
-  installUpdateBtn.disabled = true
-  const isGit = currentUpdateInfo?.mode === 'git'
-  setUpdateStatus('busy', isGit ? 'Pulling latest code...' : 'Downloading update...')
-  updateProgressWrap?.classList.remove('hidden')
-  if (updateProgressFill) updateProgressFill.style.width = '10%'
-  if (updateProgressText) updateProgressText.textContent = 'Connecting...'
-
-  try {
-    const res = await bridge.installUpdate({ downloadUrl: currentUpdateInfo?.downloadUrl })
-    if (res.ok) {
-      setUpdateStatus('ok', res.message || 'Update completed!')
-      if (updateProgressFill) updateProgressFill.style.width = '100%'
-      if (updateProgressText) updateProgressText.textContent = 'Ready!'
-    } else {
-      setUpdateStatus('err', res.error || 'Update failed')
-      if (updateProgressText) updateProgressText.textContent = res.error || 'Update failed'
-    }
-  } catch (err) {
-    setUpdateStatus('err', 'Update installation failed')
-    console.error(err)
-  } finally {
-    installUpdateBtn.disabled = false
-  }
-}
-
-bridge.onUpdateProgress?.((p) => {
-  if (updateProgressWrap) updateProgressWrap.classList.remove('hidden')
-  if (updateProgressFill) updateProgressFill.style.width = `${p.percent}%`
-  if (updateProgressText) updateProgressText.textContent = p.status
-})
-
-checkUpdatesBtn?.addEventListener('click', () => void handleCheckUpdates())
-installUpdateBtn?.addEventListener('click', () => void handleInstallUpdate())
-
-// Main bittet das Settings-Fenster, direkt einen bestimmten Tab zu oeffnen
-// (z. B. "about", wenn das Update nur einen Klick entfernt sein soll).
-bridge.onOpenTab?.((tab) => {
-  switchTab(tab)
-})
-
-viewReleaseBtn?.addEventListener('click', () => {
-  if (currentUpdateInfo?.htmlUrl) {
-    void bridge.openExternal?.(currentUpdateInfo.htmlUrl)
-  }
-})
-
-document.getElementById('link-github')?.addEventListener('click', () => {
-  void bridge.openExternal?.('https://github.com/Mailo037/bloub')
-})
-document.getElementById('link-releases')?.addEventListener('click', () => {
-  void bridge.openExternal?.('https://github.com/Mailo037/bloub/releases')
-})
-document.getElementById('link-issues')?.addEventListener('click', () => {
-  void bridge.openExternal?.('https://github.com/Mailo037/bloub/issues')
-})
-
-/* --------------------------------------------------------- recall section */
-
-const recallMasterSwitch = createSwitch({
-  label: 'Record my activity',
-  onChange: (checked) => {
-    void bridge.recallSetConfig?.({ enabled: checked })
-  }
-})
-document.getElementById('recall-master-slot')!.replaceChildren(recallMasterSwitch.el)
-
-// Terminal capture: eigener Opt-in-Schalter neben dem Master
-const recallShellSwitch = createSwitch({
-  label: 'Terminal commands',
-  description: 'Save finished commands (never keystrokes) so Bloub can answer “what did I run?”.',
-  onChange: (checked) => {
-    void bridge.recallSetConfig?.({ shell: checked })
-    if (checked && !config.recall?.enabled) {
-      // Shell-Producer braucht den Master — bewusst MIT anstellen
-      void bridge.recallSetConfig?.({ enabled: true })
-    }
-  }
-})
-document.getElementById('recall-shell-slot')!.replaceChildren(recallShellSwitch.el)
-
-const recallClipboardSwitch = createSwitch({
-  label: 'Clipboard history',
-  description: 'Keep text you copy so Bloub can find it again later.',
-  onChange: (checked) => {
-    void bridge.recallSetConfig?.({ clipboard: checked, ...(config.recall?.enabled === false ? { enabled: false } : {}) })
-  }
-})
-document.getElementById('recall-clipboard-slot')!.replaceChildren(recallClipboardSwitch.el)
-
-const recallBrowserSeg = createSelect({
-  options: [
-    { value: 'off', label: 'Off' },
-    { value: 'extension', label: 'Guided extension' },
-    { value: 'cdp', label: 'Supervised relaunch' }
-  ],
-  onChange: (value) => {
-    void bridge.recallSetConfig?.({ browserLink: value })
-  }
-})
-document.getElementById('recall-browser-slot')!.replaceChildren(recallBrowserSeg.el)
-
-const recallPauseIndicator = document.getElementById('recall-pause-indicator')!
-const recallPauseDot = document.getElementById('recall-pause-dot')!
-const recallPauseBtn = document.getElementById('recall-pause-btn') as HTMLButtonElement
-recallPauseBtn.addEventListener('click', () => {
-  void bridge.recallTogglePause?.()
-})
-
-const recallShellStatus = document.getElementById('recall-shell-status')!
-const recallShellDot = document.getElementById('recall-shell-dot')!
-const shellInstallBtn = document.getElementById('recall-shell-install-btn') as HTMLButtonElement
-const shellRemoveBtn = document.getElementById('recall-shell-remove-btn') as HTMLButtonElement
-
-shellInstallBtn.addEventListener('click', () => {
-  void bridge.recallShellInstall?.()?.then((results) => {
-    const okCount = results.filter((r) => r.changed).length
-    const err = results.find((r) => r.error)
-    recallShellStatus.textContent = err
-      ? err.error ?? 'Failed'
-      : okCount > 0
-        ? 'Profile hooks installed. Open a new terminal.'
-        : 'Already installed'
-    void refreshRecallStatus()
-  })
-})
-
-shellRemoveBtn.addEventListener('click', () => {
-  void bridge.recallShellRemove?.()?.then(() => {
-    recallShellStatus.textContent = 'Profile hooks removed'
-    void refreshRecallStatus()
-  })
-})
-
-const BROWSER_HINTS: Record<string, string> = {
-  off: 'Off: only window titles of browser windows are recorded (via app focus).',
-  extension:
-    'Guided extension: press "Prepare extension folder" below, then in Chrome open chrome://extensions → enable Developer mode → "Load unpacked" → pick that folder → click the bloub-link icon and Connect. Prefer downloading? Grab the ZIP from the GitHub release link.',
-  cdp: 'Supervised relaunch: Chrome is restarted with a local debugging port and Bloub captures your outbound submits directly. Close all Chrome windows first, otherwise Chrome ignores the port.'
-}
-function syncBrowserHint(mode: string) {
-  const el = document.getElementById('recall-browser-hint')
-  if (el) el.textContent = BROWSER_HINTS[mode] ?? BROWSER_HINTS.off!
-  // Extension-Zeile nur im Guided-Extension-Modus zeigen
-  const row = document.getElementById('recall-extension-row')
-  if (row) row.style.display = mode === 'extension' ? '' : 'none'
-}
-
-const extBtn = document.getElementById('recall-ext-btn') as HTMLButtonElement
-extBtn?.addEventListener('click', () => {
-  const statusEl = document.getElementById('recall-ext-status')
-  if (statusEl) feedback(statusEl, 'Copying…')
-  void bridge.recallExtensionFolder?.()?.then((res) => {
-    if (!statusEl) return
-    if (res.ok) {
-      feedback(statusEl, res.folder + (res.port ? ` · listening on port ${res.port}` : ' · enable the toggle first'), 'ok')
-    } else {
-      feedback(statusEl, res.error ?? 'Failed', 'err')
-    }
-  })
-})
-
-/** Release-Download der Extension (ZIP) — statt losen Dateien im Repo. */
-const BLOUB_LINK_GITHUB_URL = 'https://github.com/Mailo037/bloub/releases/tag/bloub-link-v1.0.0'
-document.getElementById('recall-ext-github-btn')?.addEventListener('click', () => {
-  void bridge.openExternal?.(BLOUB_LINK_GITHUB_URL)
-})
-
-const retentionInput = document.getElementById('recall-retention') as HTMLInputElement
-retentionInput.addEventListener('change', () => {
-  const days = Math.min(365, Math.max(1, Math.round(Number(retentionInput.value) || 14)))
-  retentionInput.value = String(days)
-  void bridge.recallSetConfig?.({ retentionDays: days })
-  storageMsg.textContent = `Activity is kept for ${days} days.`
-})
-
-const storageMsg = document.getElementById('recall-storage-line')!
-const storageEventsEl = document.getElementById('recall-storage-events')!
-const storageSizeEl = document.getElementById('recall-storage-size')!
-const storageOldestEl = document.getElementById('recall-storage-oldest')!
-
-document.getElementById('recall-index-now-btn')?.addEventListener('click', () => {
-  void bridge.recallIndexNow?.()?.then((r) => {
-    storageMsg.textContent = `${r.indexed} new events indexed.`
-    setTimeout(() => void refreshRecallStatus(), 800)
-  })
-})
-
-document.getElementById('recall-purge-btn')?.addEventListener('click', () => {
-  void confirmDialog({
-    title: 'Purge everything?',
-    message: 'Deletes ALL recorded activity: raw events, spool files and search index. This cannot be undone.',
-    okLabel: 'Purge',
-    danger: true
-  }).then((ok) => {
-    if (!ok) return
-    void bridge.recallPurge?.()?.then(({ freed }) => {
-      storageMsg.textContent = `Purged, ${Math.max(1, Math.round(freed / 1024))} KB freed.`
-      void refreshRecallStatus()
-    })
-  })
-})
-
-let lastRecallStatus: RecallStatus | null = null
-
-/** Setzt den Status-Punkt (on/warn/off) anhand eines Zustands. */
-function setRecallDot(el: HTMLElement, state: 'on' | 'warn' | 'off' | 'idle') {
-  el.className = `recall-status-dot ${state === 'idle' ? '' : state}`.trim()
-}
-
-async function refreshRecallStatus() {
-  const st = await bridge.recallGetStatus?.()
-  if (!st) return
-  lastRecallStatus = st
-  // Pause-Anzeige spiegelt den Tray-Zustand
-  if (!st.enabled) {
-    recallPauseIndicator.textContent = 'Recording off'
-    setRecallDot(recallPauseDot, 'off')
-    recallPauseBtn.disabled = true
-  } else if (st.autoPaused) {
-    recallPauseIndicator.textContent = 'Auto-paused (sensitive window)'
-    setRecallDot(recallPauseDot, 'warn')
-    recallPauseBtn.disabled = true
-  } else if (st.manualPaused) {
-    recallPauseIndicator.textContent = 'Paused'
-    setRecallDot(recallPauseDot, 'warn')
-    recallPauseBtn.disabled = false
-    recallPauseBtn.textContent = 'Resume'
-  } else {
-    recallPauseIndicator.textContent = 'Recording'
-    setRecallDot(recallPauseDot, 'on')
-    recallPauseBtn.disabled = false
-    recallPauseBtn.textContent = 'Pause now'
-  }
-  // Shell-Hook-Status
-  const hooks = st.shellHooks ?? []
-  const installed = hooks.filter((h) => h.installed).length
-  if (hooks.length === 0) {
-    recallShellStatus.textContent = 'No PowerShell profile found'
-    setRecallDot(recallShellDot, 'off')
-  } else if (installed === 0) {
-    recallShellStatus.textContent = 'Not hooked — install below'
-    setRecallDot(recallShellDot, 'off')
-    shellRemoveBtn.disabled = true
-  } else if (installed < hooks.length) {
-    recallShellStatus.textContent = `${installed}/${hooks.length} profiles hooked`
-    setRecallDot(recallShellDot, 'warn')
-    shellRemoveBtn.disabled = false
-  } else {
-    recallShellStatus.textContent = `${installed} profile${installed === 1 ? '' : 's'} hooked`
-    setRecallDot(recallShellDot, 'on')
-    shellRemoveBtn.disabled = false
-  }
-  // Storage-Summary
-  const { bytes, lines, oldestTs } = st.storage ?? { bytes: 0, lines: 0, oldestTs: null }
-  storageEventsEl.textContent = lines.toLocaleString('en-US')
-  storageSizeEl.textContent = `${(bytes / 1024).toFixed(0)} KB`
-  storageOldestEl.textContent = oldestTs
-    ? new Date(oldestTs).toLocaleDateString('en-US')
-    : '—'
-}
-
-/** Felder aus der frischen Config befuellen (ohne Fokus-Override). */
-function syncRecallFields() {
-  const r = config.recall
-  if (!r) return
-  recallMasterSwitch.setValue(!!r.enabled)
-  recallShellSwitch.setValue(r.shell !== false)
-  recallClipboardSwitch.setValue(!!r.clipboard)
-  recallBrowserSeg.setValue(r.browserLink ?? 'off')
-  syncBrowserHint(r.browserLink ?? 'off')
-  if (document.activeElement !== retentionInput) retentionInput.value = String(r.retentionDays ?? 14)
-  void refreshRecallStatus()
-}
-
-/* -------------------------------------------------------- audio / sprache */
-
-// Gemini text-to-speech; provider selection and shared keys live in provider-settings.
-
-const audioApiKeyInput = document.getElementById('audio-apikey') as HTMLInputElement
-const audioTestResult = document.getElementById('audio-test-result')!
-const audioTestBtn = document.getElementById('audio-test-btn') as HTMLButtonElement
-const audioPreviewBtn = document.getElementById('audio-preview-btn') as HTMLButtonElement
-const audioPreviewResult = document.getElementById('audio-preview-result')!
-const audioPttInput = document.getElementById('audio-ptt') as HTMLInputElement
-
-const audioVoiceSelect = createSelect({
-  options: [
-    { value: 'Achird', label: 'Achird — friendly' },
-    { value: 'Kore', label: 'Kore — firm' },
-    { value: 'Puck', label: 'Puck — upbeat' },
-    { value: 'Aoede', label: 'Aoede — breezy' },
-    { value: 'Sulafat', label: 'Sulafat — warm' },
-    { value: 'Leda', label: 'Leda — youthful' }
-  ],
-  onChange: (voice) => {
-    stopVoicePreview()
-    pushAudioConfig({ voice })
-  }
-})
-document.getElementById('audio-voice-picker-slot')!.replaceChildren(audioVoiceSelect.el)
-
-const audioVoiceSwitch = createSwitch({
-  label: 'Read replies aloud',
-  description: 'Bloub speaks each chat reply with the voice below.',
-  onChange: (checked) => pushAudioConfig({ voiceEnabled: checked })
-})
-document.getElementById('audio-voice-slot')!.replaceChildren(audioVoiceSwitch.el)
-
-/** Audio-Änderungen an den Main schicken (mergt in den audio-Block). */
-function pushAudioConfig(partial: Record<string, unknown>) {
-  void bridge.updateConfig({ audio: { ...(config.audio ?? {}), ...partial } })
-}
-
-
-audioPttInput?.addEventListener('change', () => {
-  const combo = audioPttInput.value.trim()
-  void bridge.setAudioPttHotkey?.(combo || null)?.then((res) => {
-    audioPttInput.value = res?.activeHotkey ?? combo
-  })
-})
-
-let voicePreviewAudio: HTMLAudioElement | null = null
-let voicePreviewUrl = ''
-
-function stopVoicePreview() {
-  voicePreviewAudio?.pause()
-  voicePreviewAudio = null
-  if (voicePreviewUrl) URL.revokeObjectURL(voicePreviewUrl)
-  voicePreviewUrl = ''
-}
-
-audioPreviewBtn?.addEventListener('click', () => {
-  if (!bridge.previewAudioVoice) {
-    feedback(audioPreviewResult, 'Not supported', 'err')
-    return
-  }
-  stopVoicePreview()
-  audioPreviewBtn.disabled = true
-  feedback(audioPreviewResult, 'Generating…')
-  void bridge.previewAudioVoice(audioVoiceSelect.getValue()).then(async (res) => {
-    audioPreviewBtn.disabled = false
-    if (!res.ok || !res.data) {
-      feedback(audioPreviewResult, res.error || 'Failed', 'err')
-      return
-    }
+    const res = await bridge.previewAudioVoice?.(voiceChoice.getValue())
+    if (!res?.ok || !res.data) throw new Error(res?.error || 'The voice did not load.')
     const bytes = Uint8Array.from(atob(res.data), (c) => c.charCodeAt(0))
-    voicePreviewUrl = URL.createObjectURL(new Blob([bytes], { type: res.mime || 'audio/wav' }))
-    voicePreviewAudio = new Audio(voicePreviewUrl)
-    voicePreviewAudio.onended = () => {
-      stopVoicePreview()
-      feedback(audioPreviewResult, 'Ready', 'ok')
+    const url = URL.createObjectURL(new Blob([bytes], { type: res.mime || 'audio/wav' }))
+    preview = { audio: new Audio(url), url }
+    preview.audio.onended = () => {
+      stopPreview()
+      feedback(listenResult, '')
     }
-    voicePreviewAudio.onerror = () => {
-      stopVoicePreview()
-      feedback(audioPreviewResult, 'Playback failed', 'err')
-    }
-    feedback(audioPreviewResult, 'Playing…')
-    await voicePreviewAudio.play()
-  }).catch((err) => {
-    stopVoicePreview()
-    audioPreviewBtn.disabled = false
-    feedback(audioPreviewResult, err instanceof Error ? err.message : String(err), 'err')
+    feedback(listenResult, 'Playing…')
+    await preview.audio.play()
+  } catch (error) {
+    stopPreview()
+    feedback(listenResult, error instanceof Error ? error.message : String(error), 'err')
+  } finally {
+    listenButton.disabled = false
+  }
+})
+
+const geminiTestButton = element<HTMLButtonElement>('audio-test-btn')
+geminiTestButton.addEventListener('click', () => {
+  const result = element('audio-test-result')
+  geminiTestButton.disabled = true
+  feedback(result, 'Testing…')
+  void bridge.testAudioConnection?.()?.then((res) => {
+    geminiTestButton.disabled = false
+    feedback(result, res.ok ? 'It works.' : res.error || 'It did not work.', res.ok ? 'ok' : 'err')
   })
 })
 
-audioTestBtn?.addEventListener('click', () => {
-  if (!bridge.testAudioConnection) {
-    feedback(audioTestResult, 'Not supported', 'err')
-    return
-  }
-  audioTestBtn.disabled = true
-  feedback(audioTestResult, 'Testing…')
-  void bridge.testAudioConnection?.().then((res) => {
-    audioTestBtn.disabled = false
-    feedback(audioTestResult, res.ok ? 'Voice engine ready' : res.error || 'Failed', res.ok ? 'ok' : 'err')
-  })
+/* -------------------------------------------------------------------- behavior */
+
+const autostartSwitch = addSwitch('autostart-toggle-slot', 'Open when the PC starts',
+  'Bloub is there as soon as you sign in.', (autostart) => save({ autostart }))
+const eventsSwitch = addSwitch('events-toggle-slot', 'Little moves on its own',
+  'Bloub yawns, hops or looks around now and then.', (eventsEnabled) => save({ eventsEnabled }))
+const cursorSwitch = addSwitch('global-cursor-slot', 'Eyes follow the mouse',
+  'On every screen. When off, only while the mouse is close to Bloub.', (globalCursorTracking) => save({ globalCursorTracking }))
+
+const autopilotDetails = element('autopilot-details')
+const autopilotMode = addChoice('autopilot-mode-slot', [
+  { value: 'off', label: 'Off', description: 'Bloub only acts when you ask' },
+  { value: 'silent', label: 'Without words', description: 'Moves and drawings, no messages' },
+  { value: 'visible', label: 'With messages', description: 'May also write to you' }
+], (autoPilot) => saveChat({ autoPilot }))
+const autopilotInterval = addChoice('autopilot-interval-slot', [
+  { value: '30', label: '30 seconds' },
+  { value: '60', label: '1 minute' },
+  { value: '120', label: '2 minutes' },
+  { value: '300', label: '5 minutes' }
+], (value) => saveChat({ autoPilotInterval: Number(value) }))
+const autopilotChance = addChoice('autopilot-chance-slot', [
+  { value: '100', label: 'Every time' },
+  { value: '50', label: 'Half of the time' },
+  { value: '25', label: 'A quarter of the time' }
+], (value) => saveChat({ autoPilotChance: Number(value) }))
+
+const faceSwitch = addSwitch('expr-access-slot', 'Change its face',
+  'So it fits what you talk about.', (expressionAccess) => saveChat({ expressionAccess }))
+const moveSwitch = addSwitch('anim-access-slot', 'Play animations',
+  'Bloub hops, wiggles and reacts.', (animationAccess) => saveChat({ animationAccess }))
+const lookSwitch = addSwitch('appear-access-slot', 'Change its look',
+  'Shape, color and size, when you ask for it.', (appearanceAccess) => saveChat({ appearanceAccess }))
+const drawSwitch = addSwitch('draw-access-slot', 'Draw on the screen',
+  'Bloub glides across the screen and draws, for example a heart.', (drawAccess) => saveChat({ drawAccess }))
+
+element('quit-btn').addEventListener('click', () => bridge.quit())
+
+/* ----------------------------------------------------------------- permissions */
+
+const toolsSwitch = addSwitch('chat-tools-toggle-slot', 'Let Bloub use tools',
+  'With tools it can open files, look at your screen, run commands and move. Without them it can only write.',
+  (toolsEnabled) => saveChat({ toolsEnabled }))
+
+const fileAccess = addChoice('file-access-slot', [
+  { value: 'none', label: 'Nothing', description: 'Bloub opens no files' },
+  { value: 'read', label: 'Read', description: 'Open and search files' },
+  { value: 'readwrite', label: 'Read and change', description: 'Also create and edit files' }
+], (value) => saveChat({ fileAccess: value as ChatConfig['fileAccess'] }))
+
+const driveSwitch = addSwitch('drive-toggle-slot', 'The whole C: drive',
+  'Every file on this PC, private ones too. Only turn this on if you really need it.',
+  (fullDriveAccess) => saveChat({ fullDriveAccess }))
+const terminalSwitch = addSwitch('terminal-toggle-slot', 'Run commands',
+  'Bloub may use the terminal, up to 30 seconds per command. Commands can change or delete things.',
+  (shellEnabled) => saveChat({ shellEnabled }))
+const screensSwitch = addSwitch('screenshot-all-slot', 'See all screens',
+  'When Bloub takes a look at your screen. When off, it sees only the screen it is on.',
+  (screenshotAllDisplays) => save({ screenshotAllDisplays }))
+
+const toolLimit = addNumber('max-tool-calls', 12, (maxToolCallsPerTurn) => saveChat({ maxToolCallsPerTurn }))
+const drawLimit = addNumber('max-draw-calls', 2, (maxDrawCallsPerTurn) => saveChat({ maxDrawCallsPerTurn }))
+
+element('add-folder-btn').addEventListener('click', () => {
+  void bridge.addGrant?.()?.then(showGrants)
 })
 
-document.getElementById('audio-guide-aistudio')?.addEventListener('click', () => {
-  void bridge.openExternal?.('https://aistudio.google.com/app/apikey')
-})
-document.getElementById('audio-guide-pricing')?.addEventListener('click', () => {
-  void bridge.openExternal?.('https://ai.google.dev/gemini-api/docs/pricing')
-})
+const grantList = element('grant-list')
+const noGrants = document.createElement('p')
+noGrants.className = 'list-empty reveal'
+noGrants.textContent = 'No folders yet.'
+grantList.append(noGrants)
+/** The rows on the page, by path. A row stays when its folder does, so nothing jumps. */
+const grantRows = new Map<string, { el: HTMLElement; sync(grant: Grant): void }>()
 
-/** Audio-Felder aus der frischen Config befuellen. */
-function syncAudioFields() {
-  const a = config.audio
-  if (!a) return
-  audioVoiceSwitch.setValue(!!a.voiceEnabled)
-  audioVoiceSelect.setValue(a.voice ?? 'Achird')
-  if (document.activeElement !== audioApiKeyInput) {
-    // Feld NICHT leeren — der eingegebene Wert bleibt sichtbar. Nur den
-    // Platzhalter als Hinweis setzen, ob ein Key hinterlegt ist.
-    void bridge.getAudioKeyStatus?.()?.then(({ hasKey }) => {
-      audioApiKeyInput.placeholder = hasKey ? '(saved)' : '(not set)'
-    })
+function showGrants(fresh: Grant[]) {
+  grants = fresh
+  for (const [path, row] of grantRows) {
+    if (grants.some((grant) => grant.path === path)) continue
+    grantRows.delete(path)
+    leave(row.el)
   }
-  if (document.activeElement !== audioPttInput) {
-    audioPttInput.value = a.pttHotkey ?? ''
+  for (const grant of grants) {
+    let row = grantRows.get(grant.path)
+    if (!row) {
+      row = grantRow(grant)
+      grantRows.set(grant.path, row)
+      grantList.append(row.el)
+    }
+    row.sync(grant)
   }
 }
 
-/* ---- Resize: Ziehen an Kanten und Ecken ---- */
+function grantRow({ path, isRoot }: Grant) {
+  const name = isRoot ? 'The whole C: drive' : path.split(/[\\/]/).filter(Boolean).pop() ?? path
+  const el = document.createElement('div')
+  el.className = 'grant-chip reveal'
+  const copy = document.createElement('div')
+  copy.className = 'grant-copy'
+  const title = document.createElement('strong')
+  title.className = 'grant-name'
+  title.textContent = name
+  const detail = document.createElement('span')
+  detail.className = 'grant-detail'
+  detail.textContent = detail.title = path
+  copy.append(title, detail)
+
+  const setSecrets = (allow: boolean) => void bridge.setGrantSecrets?.(path, allow)?.then(showGrants)
+  const secrets = createSwitch({ label: 'Secret files', onChange: setSecrets })
+  secrets.el.title = 'Files with passwords and keys, such as .env'
+  const removeLabel = isRoot ? 'Turn off access' : 'Remove folder'
+  const remove = document.createElement('button')
+  remove.type = 'button'
+  remove.className = 'icon-btn'
+  remove.title = removeLabel
+  remove.setAttribute('aria-label', isRoot ? removeLabel : `Remove ${name}`)
+  remove.append(uiIcon('trash'))
+  const removeGrant = () => void bridge.removeGrant?.(path)?.then(showGrants)
+  remove.addEventListener('click', removeGrant)
+  const actions = document.createElement('div')
+  actions.className = 'grant-actions'
+  actions.append(secrets.el, remove)
+  el.append(copy, actions)
+
+  let allowed = false
+  attachMenu(el, () => [
+    { label: allowed ? 'Block secret files' : 'Allow secret files', icon: 'open', run: () => setSecrets(!allowed) },
+    { label: removeLabel, icon: 'trash', danger: true, run: removeGrant }
+  ], 'Folder actions')
+  return {
+    el,
+    sync(grant: Grant) {
+      allowed = !!grant.allowSecrets
+      secrets.setValue(allowed)
+    }
+  }
+}
+
+/* ----------------------------------------------------------------------- pages */
+
+const pages = element('scroll')
+const tabs = [...document.querySelectorAll<HTMLButtonElement>('#tabs [data-tab]')]
+
+function showPage(id: string) {
+  const tab = tabs.find((candidate) => candidate.dataset.tab === id)
+  if (!tab) return
+  for (const other of tabs) {
+    other.classList.toggle('on', other === tab)
+    other.setAttribute('aria-selected', String(other === tab))
+    other.tabIndex = other === tab ? 0 : -1
+  }
+  for (const pane of document.querySelectorAll<HTMLElement>('.pane')) pane.classList.toggle('hidden', pane.id !== `pane-${id}`)
+  pages.scrollTo({ top: 0, behavior: 'instant' })
+  if (id === 'audio') void recordings.refresh()
+}
+
+/** One sentence under the heading, where the name of the page does not say it all. */
+const INTROS: Record<string, string> = {
+  connections: 'Pick the AI that answers you.',
+  access: 'You decide what Bloub may see and do on this PC.',
+  recall: 'Bloub can note what you do, so you can ask about it later. The notes stay on this PC. When you ask, the parts that match go to your AI service.'
+}
+
+for (const tab of tabs) {
+  const id = tab.dataset.tab!
+  const intro = document.createElement('div')
+  intro.className = 'pane-intro'
+  const title = document.createElement('h2')
+  title.textContent = tab.querySelector('span')!.textContent
+  intro.append(title)
+  if (INTROS[id]) {
+    const text = document.createElement('p')
+    text.textContent = INTROS[id]
+    intro.append(text)
+  }
+  element(`pane-${id}`).prepend(intro)
+}
+
+const recordings = setupRecordings(bridge)
+const search = setupSettingsSearch(showPage)
+const sidebar = setupSettingsSidebar(() => search.clear())
+
+for (const tab of tabs) {
+  tab.addEventListener('click', () => {
+    search.clear()
+    showPage(tab.dataset.tab!)
+  })
+}
+element('tabs').addEventListener('keydown', (e) => {
+  const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+  const at = tabs.indexOf(document.activeElement as HTMLButtonElement)
+  if (!step || at < 0) return
+  e.preventDefault()
+  const next = tabs[(at + step + tabs.length) % tabs.length]!
+  next.click()
+  next.focus()
+})
+
+function startSearch() {
+  sidebar.expand()
+  search.focus()
+}
+element('search-toggle').addEventListener('click', startSearch)
+
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && ['k', 'f'].includes(e.key.toLowerCase())) {
+    e.preventDefault()
+    startSearch()
+  }
+  // Esc leaves the search first, then the window.
+  if (e.key === 'Escape' && !search.clear()) closeWindow()
+})
+
+// Links in the texts open in the browser.
+document.addEventListener('click', (e) => {
+  const url = (e.target as Element).closest<HTMLElement>('[data-open]')?.dataset.open
+  if (url) void bridge.openExternal?.(url)
+})
+
+function closeWindow() {
+  // Leaving a field saves it, also when the window closes with it.
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  stopPreview()
+  element('card').classList.add('closing')
+  setTimeout(() => bridge.closeSettings(), 160)
+}
+element('close').addEventListener('click', closeWindow)
+bridge.onOpenTab?.((tab) => {
+  search.clear()
+  showPage(tab)
+})
+
+/* ------------------------------------------------------------------ window size */
 
 const MIN_W = 300
 const MIN_H = 360
@@ -1285,7 +569,7 @@ for (const handle of document.querySelectorAll<HTMLElement>('.rz')) {
         h = start.h - dy
         y = start.y + dy
       }
-      // Mindestgroesse: die gegenueberliegende Kante bleibt am Cursor haften.
+      // At the smallest size the opposite edge stays where it is.
       if (w < MIN_W) {
         if (dir.includes('w')) x -= MIN_W - w
         w = MIN_W
@@ -1305,203 +589,70 @@ for (const handle of document.querySelectorAll<HTMLElement>('.rz')) {
   })
 }
 
+/* ------------------------------------------------------------------------ sync */
+
+/** Show what is saved. A field someone is typing in stays as it is. */
+function sync() {
+  const chat = config.chat ?? {}
+  const audio = config.audio ?? {}
+  const focused = document.activeElement
+  syncLook()
+  about.showLook(config)
+
+  if (focused !== addressInput) addressInput.value = chat.baseUrl ?? ''
+  if (focused !== modelInput) modelInput.value = chat.model ?? ''
+  connectionType.setValue(chat.protocol ?? 'openai-completions')
+
+  chatHotkey.setValue(chat.chatHotkey ?? '')
+  answerLength.setValue(chat.verbosity ?? 'balanced')
+  memorySwitch.setValue(!!chat.memoryEnabled)
+
+  readAloudSwitch.setValue(!!audio.voiceEnabled || !!chat.voiceAlways)
+  voiceChoice.setValue(audio.voice ?? 'Achird')
+  holdToTalk.setValue(audio.pttHotkey ?? '')
+
+  autostartSwitch.setValue(!!config.autostart)
+  eventsSwitch.setValue(config.eventsEnabled)
+  cursorSwitch.setValue(config.globalCursorTracking !== false)
+  autopilotMode.setValue(chat.autoPilot ?? 'off')
+  autopilotInterval.setValue(String(chat.autoPilotInterval ?? 60))
+  autopilotChance.setValue(String(chat.autoPilotChance ?? 100))
+  autopilotDetails.classList.toggle('hidden', (chat.autoPilot ?? 'off') === 'off')
+  faceSwitch.setValue(chat.expressionAccess !== false)
+  moveSwitch.setValue(chat.animationAccess !== false)
+  lookSwitch.setValue(chat.appearanceAccess !== false)
+  drawSwitch.setValue(chat.drawAccess !== false)
+
+  toolsSwitch.setValue(!!chat.toolsEnabled)
+  fileAccess.setValue(chat.fileAccess ?? 'read')
+  driveSwitch.setValue(!!chat.fullDriveAccess)
+  terminalSwitch.setValue(!!chat.shellEnabled)
+  screensSwitch.setValue(config.screenshotAllDisplays !== false)
+  toolLimit.setValue(chat.maxToolCallsPerTurn)
+  drawLimit.setValue(chat.maxDrawCallsPerTurn)
+  showGrants(chat.grants ?? [])
+
+  provider.sync()
+  recall.sync()
+}
+
+const about = setupAbout(bridge)
+const recall = setupRecall(bridge, () => config)
+let provider: ReturnType<typeof setupProviderSettings>
+
 async function init() {
   config = await bridge.getConfig()
-  sizeRange.value = String(config.ballSize)
-  sizeVal.textContent = String(config.ballSize)
-  eventsSwitch.setValue(config.eventsEnabled)
-  screenshotAllSwitch.setValue(config.screenshotAllDisplays !== false)
-  globalCursorSwitch.setValue(config.globalCursorTracking !== false)
-  autostartSwitch.setValue(!!config.autostart)
-  buildPills()
-  refreshSelections()
-  syncChatFields()
-  syncRecallFields()
-  syncAudioFields()
-  providerSettings = setupProviderSettings(bridge, () => config, switchTab)
-  providerSettings.sync()
-  renderGrants(config.chat?.grants ?? [])
-  updateAboutAvatar()
-  void loadSpecs()
-  void bridge.getApiKeyStatus?.()?.then(({ hasKey }) => {
-    apiKeyInput.placeholder = hasKey ? '(saved)' : '(not set)'
+  provider = setupProviderSettings(bridge, () => config, (page) => {
+    search.clear()
+    showPage(page)
   })
+  sync()
+  // Changes come back from the app, also the ones made here.
+  bridge.onConfigChanged((fresh) => {
+    config = fresh
+    sync()
+  })
+  void bridge.getHotkeyStatus?.()?.then(({ activeHotkey }) => showHotkeyState(activeHotkey))
 }
 
 void init()
-
-/* =====================================================================
-   Zusammenklappbare Sections + Suchleiste
-   ===================================================================== */
-
-function setupCollapsible(): void {
-  for (const well of document.querySelectorAll<HTMLElement>('.well.collapsible')) {
-    const head = well.querySelector<HTMLElement>('.well-head')
-    if (!head) continue
-    // Idempotent: ein zweiter Aufruf darf denselben Header nicht doppelt
-    // verkabeln (zwei Toggles = kein sichtbarer Effekt).
-    if (head.dataset.collapsibleBound) continue
-    head.dataset.collapsibleBound = '1'
-    head.setAttribute('role', 'button')
-    head.tabIndex = 0
-    const toggle = () => {
-      const opens = !well.classList.contains('open')
-      well.classList.toggle('open', opens)
-      head.setAttribute('aria-expanded', String(opens))
-    }
-    head.setAttribute('aria-expanded', String(well.classList.contains('open')))
-    head.addEventListener('click', toggle)
-    head.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return
-      e.preventDefault()
-      toggle()
-    })
-  }
-}
-
-const searchToggleBtn = document.getElementById('search-toggle')
-const searchBar = document.getElementById('search-bar')
-const searchInput = document.getElementById('search-input') as HTMLInputElement | null
-const searchStatus = document.getElementById('search-status')
-
-/**
- * Die Einstellungen waren historisch nur eine Folge gleich aussehender
- * Akkordeons. Die Meta-Texte machen jede Seite zu einer eigenen,
- * selbsterklaerenden Konfigurationsansicht, ohne IDs oder gespeicherte Werte
- * der bestehenden Controls zu veraendern.
- */
-const PAGE_COPY: Record<string, { title: string; description?: string }> = {
-  look: {
-    title: 'Appearance'
-  },
-  connections: {
-    title: 'Connections',
-    description: 'Choose which AI answers your chats and save the keys it needs. Keys are stored encrypted on this PC.'
-  },
-  chat: {
-    title: 'Chat'
-  },
-  audio: {
-    title: 'Voice'
-  },
-  pet: {
-    title: 'Pet'
-  },
-  recall: {
-    title: 'Activity Recall'
-  },
-  about: {
-    title: 'About'
-  }
-}
-
-function decorateSettingsPages(): void {
-  for (const [tabId, copy] of Object.entries(PAGE_COPY)) {
-    const pane = document.getElementById(`pane-${tabId}`)
-    if (!pane) continue
-
-    if (!pane.querySelector('.pane-intro')) {
-      const intro = document.createElement('div')
-      intro.className = 'pane-intro'
-      const title = document.createElement('h2')
-      title.textContent = copy.title
-      intro.append(title)
-      if (copy.description) {
-        const description = document.createElement('p')
-        description.textContent = copy.description
-        intro.append(description)
-      }
-      pane.prepend(intro)
-    }
-  }
-}
-
-/** Text the search looks through: heading, labels and hints, plus the extra words in `data-search`. */
-function wellSearchText(well: HTMLElement): string {
-  const parts: string[] = [well.dataset.search ?? '']
-  const head = well.querySelector('.well-head')
-  if (head) parts.push(head.textContent ?? '')
-  // Labels (fld-Label-Text) und Hints einsammeln - ohne Kontrollwerte
-  for (const el of well.querySelectorAll<HTMLElement>('.fld, .hint, .setting-copy, .workspace-heading, .toggle-slot, .pills, #color-row, .about-desc')) {
-    parts.push(el.textContent ?? '')
-  }
-  return parts.join(' ').toLowerCase()
-}
-
-function setupSearch(): void {
-  if (!searchToggleBtn || !searchBar) return
-
-  const toggleSearch = (open: boolean) => {
-    searchOpen = open
-    if (open) {
-      sidebar.expand()
-      searchInput?.focus()
-    } else if (searchInput) {
-      searchInput.value = ''
-      searchInput.blur()
-      clearSearch()
-    }
-  }
-
-  const sidebar = setupSettingsSidebar(() => toggleSearch(false))
-  searchToggleBtn.addEventListener('click', () => toggleSearch(true))
-  searchInput?.addEventListener('focus', () => { searchOpen = true })
-
-  document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault()
-      toggleSearch(true)
-    }
-    if (e.key === 'Escape' && searchOpen) toggleSearch(false)
-  })
-
-  if (searchInput) {
-    searchInput.addEventListener('input', () => {
-      const q = searchInput.value.trim().toLowerCase()
-      if (!q) {
-        clearSearch()
-        return
-      }
-      // Alle Sections ueber ALLE Tabs hinweg durchsuchen und automatisch zum
-      // passenden Tab springen (Treffer in anderen Tabs werden sichtbar).
-      let hitCount = 0
-      let firstHitTab: string | null = null
-      for (const well of document.querySelectorAll<HTMLElement>('.well')) {
-        const hit = wellSearchText(well).includes(q)
-        well.classList.toggle('search-hit', hit)
-        well.classList.toggle('search-hidden', !hit)
-        if (hit && !well.classList.contains('open')) well.classList.add('open')
-        if (hit) {
-          hitCount++
-          if (!firstHitTab) {
-            const pane = well.closest<HTMLElement>('.pane')
-            if (pane) firstHitTab = pane.id.replace('pane-', '')
-          }
-        }
-      }
-      // Bei Treffern in einem anderen Tab automatisch dorthin wechseln
-      if (firstHitTab && firstHitTab !== currentSearchTab) {
-        switchTab(firstHitTab)
-      }
-      if (searchStatus) {
-        searchStatus.textContent = hitCount
-          ? `${hitCount} section${hitCount === 1 ? '' : 's'} found`
-          : `No settings match “${searchInput.value.trim()}”. Try a feature, model or hotkey.`
-      }
-    })
-  }
-
-  function clearSearch() {
-    for (const well of document.querySelectorAll<HTMLElement>('.well')) {
-      well.classList.remove('search-hit', 'search-hidden')
-    }
-    if (searchStatus) searchStatus.textContent = ''
-  }
-}
-
-/* Nur EINMAL aufrufen: jeder Doppelaufruf haengt jeden Header DOPPELT an
- * einen Click-Listener — die beiden Toggles heben sich gegenseitig auf und
- * die Section laesst sich nicht mehr zusammen- oder aufklappen. */
-decorateSettingsPages()
-setupCollapsible()
-setupSearch()

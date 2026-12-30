@@ -17,7 +17,7 @@ require('../electron/chat/agent.cjs').createChat = () => ({
     turns.push({ parts, chatId, emit: ev => emit({ ...ev, chatId }), resolve })
   }),
   abort: () => {},
-  isBusy: () => false, hasPendingTail: () => false, supportsVision: () => true
+  isBusy: () => false, supportsVision: () => true
 })
 require('../electron/main.cjs')
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -152,7 +152,7 @@ async function run() {
     detail: document.querySelector('.error-notice code').textContent,
     buttons: [...document.querySelectorAll('.error-notice .error-btn')].map(b => b.textContent)
   })`))
-  assert.deepEqual(err, { title: 'The API key was rejected', detail: '401 · Incorrect API key provided: sk-test', buttons: ['Retry', 'Open Connections'] })
+  assert.deepEqual(err, { title: 'The API key was rejected', detail: '401 · Incorrect API key provided: sk-test', buttons: ['Retry', 'Open settings'] })
   await shot('03-error-card')
   await evaluate('document.querySelector(".error-notice .error-btn.primary").click()')
   await waitFor(() => turns.length === 3, 'retry turn')
