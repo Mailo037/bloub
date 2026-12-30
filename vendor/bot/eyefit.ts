@@ -33,16 +33,18 @@
  * couvrir le pire cas de la derive du regard, ce qu'une version par image ne pouvait pas
  * se permettre.
  *
- * La table est une constante de module, batie a l'import a partir de donnees pures :
- * meme nature que le calendrier de clignements de `face.ts`, deterministe et sans etat,
- * donc sans effet sur la purete de `engine.sample(t)`.
+ * La table se remplit A LA DEMANDE : une entree est resolue la premiere fois qu'on la lit,
+ * puis gardee. La batir en entier a l'import coutait ~200 ms de blocage au demarrage de
+ * CHAQUE fenetre (toutes les formes x etats x expressions) pour les quelques entrees
+ * reellement lues. Chaque entree reste une fonction pure de donnees constantes, donc sans
+ * effet sur la purete de `engine.sample(t)`.
  */
 
-import { EXPRESSIONS, type BotExpression } from './expressions'
+import { EXPRESSIONS, EXPRESSION_BY_ID, type BotExpression } from './expressions'
 import { eyePoses } from './face'
 import { radiusAtAngle, toPoints, type Point } from './shape'
 import { SHAPES } from './skins'
-import { STATES, type Pose, type StateDef, type StateId } from './states'
+import { STATES, STATE_BY_ID, type Pose, type StateDef, type StateId } from './states'
 
 /** Rayon de reference du solveur. Le decalage rendu est en unites de ce rayon. */
 const R = 100
@@ -401,10 +403,9 @@ const NUL = { x: 0, y: 0 } as const
 const clef = (state: StateId, expr: string | null) => `${state}|${expr ?? ''}`
 
 /**
- * Table des decalages, batie a l'import : une entree par (forme, etat a corps de base,
- * expression). Seuls `idle` et `swirl` portent le visage de repos, donc seuls eux se
- * declinent par expression — les trois autres etats a corps de base ont un visage releve
- * sur la video et une seule entree.
+ * Table complete des decalages : une entree par (forme, etat a corps de base, expression).
+ * Seuls les etats a visage de repos (`baseFace`) se declinent par expression, les autres
+ * n'ont qu'une entree. Ne sert qu'aux tests ; le moteur passe par `decalageDesYeux`.
  *
  * Clef par REFERENCE du tableau de rayons, ce qui est deja la convention du moteur : ses
  * gardes `radii === this.shape` et `expression === this.expr` reposent sur la meme
@@ -427,7 +428,10 @@ function batir(): Map<number[], Map<string, { x: number; y: number }>> {
   )
 }
 
-const DECALAGES = batir()
+/** Entrees deja resolues, par forme. */
+const DECALAGES = new Map<number[], Map<string, { x: number; y: number }>>(
+  SHAPES.map((forme) => [forme.radii, new Map()])
+)
 
 /**
  * Decalage a appliquer aux deux yeux pour cette forme sur cet etat, en unites de rayon
@@ -446,8 +450,17 @@ export function decalageDesYeux(
   if (!radii) return NUL
   const par = DECALAGES.get(radii)
   if (!par) return NUL
+  const def = STATE_BY_ID.get(state)
+  if (!def?.baseBody) return NUL
   // un etat sans visage de repos n'a qu'une entree, quelle que soit l'expression
-  return par.get(clef(state, expr)) ?? par.get(clef(state, null)) ?? NUL
+  const expression = (def.baseFace && expr !== null && EXPRESSION_BY_ID.get(expr)) || null
+  const k = clef(state, expression?.id ?? null)
+  let decalage = par.get(k)
+  if (!decalage) {
+    decalage = decalagePour(def, radii, expression)
+    par.set(k, decalage)
+  }
+  return decalage
 }
 
 /** Pour les tests : de quoi verifier la table sans refaire la geometrie. */

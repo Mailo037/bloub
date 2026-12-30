@@ -356,6 +356,8 @@ export interface PetBridge {
   notifyCustomAnimDone?(id: string): void
   /** Globaler Cursor (alle Monitore), vom Main-Prozess gepollt. */
   onGlobalCursor?(cb: (p: GlobalCursorInfo) => void): void
+  /** Pet-Fenster ein- bzw. ausgeblendet: ausgeblendet pausiert die Zeichenschleife. */
+  onPetShown?(cb: (shown: boolean) => void): void
   /* chat window */
   sendChat?(payload: { text: string; attachmentIds: string[]; chatId?: string }): Promise<boolean>
   /** Letzten User-Turn erneut ausfuehren (Retry nach Fehler / Regenerate). */
@@ -538,6 +540,58 @@ export function el<K extends keyof SVGElementTagNameMap>(
   return node
 }
 
+type AttrCache = Record<string, string | number>
+
+/** Nur Attribute schreiben, die sich seit dem letzten Bild geaendert haben. */
+function setAttrs(node: SVGElement, last: AttrCache, attrs: AttrCache) {
+  for (const k in attrs) {
+    const v = attrs[k]!
+    if (last[k] === v) continue
+    last[k] = v
+    node.setAttribute(k, String(v))
+  }
+}
+
+interface NodeSlot {
+  tag: string
+  node: SVGElement
+  attrs: AttrCache
+  /** Kind-Elemente (Farbstopps eines Verlaufs) */
+  children?: NodeSlots
+}
+
+interface NodeSlots {
+  /** i-tes Kind auf diese Attribute bringen; angelegt wird es nur, wenn noch keins passt. */
+  put(i: number, tag: keyof SVGElementTagNameMap, attrs: AttrCache): NodeSlot
+  /** Ueberzaehlige Kinder ab `count` entfernen. */
+  trim(count: number): void
+}
+
+/**
+ * Kinder einer Gruppe von Bild zu Bild wiederverwenden. Alle Elemente pro Bild
+ * neu zu bauen kostete bei Orbit und Komet Dutzende DOM-Knoten pro Bild.
+ */
+function nodeSlots(parent: SVGElement): NodeSlots {
+  const slots: NodeSlot[] = []
+  return {
+    put(i, tag, attrs) {
+      let slot = slots[i]
+      if (!slot || slot.tag !== tag) {
+        const node = el(tag)
+        if (slot) slot.node.replaceWith(node)
+        else parent.appendChild(node)
+        slot = { tag, node, attrs: {} }
+        slots[i] = slot
+      }
+      setAttrs(slot.node, slot.attrs, attrs)
+      return slot
+    },
+    trim(count) {
+      while (slots.length > count) slots.pop()!.node.remove()
+    }
+  }
+}
+
 /**
  * Port der SVG-Struktur aus BloubBot.vue: Augen als Löcher in einer Maske,
  * Arcs mit Verlauf in zwei Hälften (hinter/vor dem Körper), Partikel davor
@@ -574,98 +628,87 @@ export function makeBotSvg(): BotDom {
 
   svg.append(defs, backArcs, dotsBehind, bodyGroup, dotsFront, notifCircle, frontArcs)
 
-  function dotNode(dot: BotFrame['dots'][number], ink: string, paper: string): SVGElement {
-    // color='paper' ist ein Sentinel fuer "Papierfarbe wie die Augen" — noetig
-    // fuer den Sprech-Mund, der als Tinte unsichtbar waere (Koerper ist Tinte).
-    const fill = dot.color === 'paper'
-      ? paper
-      : dot.color ?? (dot.depth === undefined ? ink : mixHex(paper, ink, dot.depth))
-    if (dot.d) {
-      return el('path', {
-        d: dot.d,
-        fill,
-        opacity: dot.opacity,
-        transform: `translate(${dot.x} ${dot.y}) rotate(${dot.rot ?? 0}) scale(${RAYON})`
-      })
-    }
-    return el('circle', { cx: dot.x, cy: dot.y, r: dot.r, fill, opacity: dot.opacity })
+  const eyeSlots = nodeSlots(eyesGroup)
+  const gradSlots = nodeSlots(grads)
+  const backSlots = nodeSlots(backArcs)
+  const frontSlots = nodeSlots(frontArcs)
+  const behindSlots = nodeSlots(dotsBehind)
+  const dotSlots = nodeSlots(dotsFront)
+  const bodyPathAttrs: AttrCache = {}
+  const bodyGroupAttrs: AttrCache = {}
+  const notifAttrs: AttrCache = {}
+  let notifShown = false
+
+  function updateDots(slots: NodeSlots, dots: BotFrame['dots'], ink: string, paper: string) {
+    dots.forEach((dot, i) => {
+      // color='paper' ist ein Sentinel fuer "Papierfarbe wie die Augen" — noetig
+      // fuer den Sprech-Mund, der als Tinte unsichtbar waere (Koerper ist Tinte).
+      const fill = dot.color === 'paper'
+        ? paper
+        : dot.color ?? (dot.depth === undefined ? ink : mixHex(paper, ink, dot.depth))
+      if (dot.d) {
+        slots.put(i, 'path', {
+          d: dot.d,
+          fill,
+          opacity: dot.opacity,
+          transform: `translate(${dot.x} ${dot.y}) rotate(${dot.rot ?? 0}) scale(${RAYON})`
+        })
+      } else {
+        slots.put(i, 'circle', { cx: dot.x, cy: dot.y, r: dot.r, fill, opacity: dot.opacity })
+      }
+    })
+    slots.trim(dots.length)
   }
 
   function update(frame: BotFrame, ink: string) {
     const paper = paperFor(ink)
 
     // Koerper
-    bodyPath.setAttribute('d', frame.bodyPath)
-    bodyPath.setAttribute('fill', ink)
-    bodyGroup.setAttribute('opacity', String(frame.bodyAlpha))
+    setAttrs(bodyPath, bodyPathAttrs, { d: frame.bodyPath, fill: ink })
+    setAttrs(bodyGroup, bodyGroupAttrs, { opacity: frame.bodyAlpha })
 
     // Augen direkt in passender Kontrastfarbe (paper) zeichnen
-    eyesGroup.replaceChildren(
-      ...frame.eyes.map((eye) =>
-        el('path', {
-          d: eye.d,
-          transform: eye.matrix,
-          opacity: eye.alpha,
-          fill: paper
-        })
-      )
-    )
+    frame.eyes.forEach((eye, i) => {
+      eyeSlots.put(i, 'path', { d: eye.d, transform: eye.matrix, opacity: eye.alpha, fill: paper })
+    })
+    eyeSlots.trim(frame.eyes.length)
 
     // Pastille (Notification-Badge)
     if (frame.notif) {
-      notifCircle.setAttribute('cx', String(frame.notif.x))
-      notifCircle.setAttribute('cy', String(frame.notif.y))
-      notifCircle.setAttribute('r', String(frame.notif.r))
-      notifCircle.removeAttribute('visibility')
-    } else {
-      notifCircle.setAttribute('visibility', 'hidden')
+      setAttrs(notifCircle, notifAttrs, { cx: frame.notif.x, cy: frame.notif.y, r: frame.notif.r })
+    }
+    if (!!frame.notif !== notifShown) {
+      notifShown = !!frame.notif
+      if (notifShown) notifCircle.removeAttribute('visibility')
+      else notifCircle.setAttribute('visibility', 'hidden')
     }
 
-    // Verlaeufe der Arcs
-    grads.replaceChildren(
-      ...frame.arcs.map((arc) => {
-        const grad = el('linearGradient', {
-          id: `${uid}-${arc.id}`,
-          gradientUnits: 'userSpaceOnUse',
-          x1: arc.grad.x1,
-          y1: arc.grad.y1,
-          x2: arc.grad.x2,
-          y2: arc.grad.y2
-        })
-        arc.grad.stops.forEach((c, i) => {
-          grad.appendChild(
-            el('stop', { offset: i / (arc.grad.stops.length - 1), 'stop-color': c })
-          )
-        })
-        return grad
+    // Arcs: je ein Verlauf und zwei Haelften (hinter/vor dem Koerper)
+    frame.arcs.forEach((arc, i) => {
+      const id = `${uid}-${arc.id}`
+      const grad = gradSlots.put(i, 'linearGradient', {
+        id,
+        gradientUnits: 'userSpaceOnUse',
+        x1: arc.grad.x1,
+        y1: arc.grad.y1,
+        x2: arc.grad.x2,
+        y2: arc.grad.y2
       })
-    )
+      const stops = (grad.children ??= nodeSlots(grad.node))
+      arc.grad.stops.forEach((c, k) => {
+        stops.put(k, 'stop', { offset: k / (arc.grad.stops.length - 1), 'stop-color': c })
+      })
+      stops.trim(arc.grad.stops.length)
+      const stroke = { stroke: `url(#${id})`, 'stroke-width': arc.width, opacity: arc.opacity }
+      backSlots.put(i, 'path', { d: arc.back, ...stroke })
+      frontSlots.put(i, 'path', { d: arc.front, ...stroke })
+    })
+    gradSlots.trim(frame.arcs.length)
+    backSlots.trim(frame.arcs.length)
+    frontSlots.trim(frame.arcs.length)
 
-    backArcs.replaceChildren(
-      ...frame.arcs.map((arc) =>
-        el('path', {
-          d: arc.back,
-          stroke: `url(#${uid}-${arc.id})`,
-          'stroke-width': arc.width,
-          opacity: arc.opacity
-        })
-      )
-    )
-    frontArcs.replaceChildren(
-      ...frame.arcs.map((arc) =>
-        el('path', {
-          d: arc.front,
-          stroke: `url(#${uid}-${arc.id})`,
-          'stroke-width': arc.width,
-          opacity: arc.opacity
-        })
-      )
-    )
-
-    const behind = frame.dotsBehind ? frame.dots : []
-    const frontDots = frame.dotsBehind ? [] : frame.dots
-    dotsBehind.replaceChildren(...behind.map((d) => dotNode(d, ink, paper)))
-    dotsFront.replaceChildren(...frontDots.map((d) => dotNode(d, ink, paper)))
+    updateDots(behindSlots, frame.dotsBehind ? frame.dots : [], ink, paper)
+    updateDots(dotSlots, frame.dotsBehind ? [] : frame.dots, ink, paper)
   }
 
   return { svg, update }

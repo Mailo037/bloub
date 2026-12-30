@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('bloubPet', {
   notifyCustomAnimDone: (id) => ipcRenderer.send('pet:custom-anim-done', id),
   // globaler Cursor ueber alle Monitore (Main pollt screen.getCursorScreenPoint)
   onGlobalCursor: (cb) => ipcRenderer.on('pet:global-cursor', (_e, p) => cb(p)),
+  onPetShown: (cb) => ipcRenderer.on('pet:shown', (_e, shown) => cb(shown)),
   pathForFile: (file) => {
     const { webUtils } = require('electron')
     return webUtils.getPathForFile(file)

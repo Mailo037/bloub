@@ -195,12 +195,25 @@ function restorePetOnTop() {
   setPetTaskbar(false)
 }
 
+/**
+ * Dem Pet-Renderer melden, ob sein Fenster zu sehen ist. Ausgeblendet zeichnet
+ * er nichts mehr und auch der Cursor wird nicht mehr abgefragt.
+ */
+let petShown = true
+function setPetShown(shown) {
+  if (petShown === shown) return
+  petShown = shown
+  if (win && !win.isDestroyed()) win.webContents.send('pet:shown', shown)
+  if (shown) restartCursorPolling()
+}
+
 /** Ein Watchdog-Tick: sichtbar -> on top & raus aus der Taskbar; sonst -> Taskbar. */
 function petWatchdogCheck() {
   if (!win || win.isDestroyed()) return
   let visible = false
   try {
     visible = win.isVisible()
+    setPetShown(visible && !win.isMinimized())
   } catch {
     return
   }
@@ -624,10 +637,26 @@ function createWindow() {
 
   // Bloub darf nie verloren gehen: wird er unsichtbar/minimiert, in die Taskbar
   // legen; wird er gezeigt/restored, sofort zurueck auf always-on-top.
-  petWindow.on('hide', () => setPetTaskbar(true))
-  petWindow.on('minimize', () => setPetTaskbar(true))
-  petWindow.on('show', () => restorePetOnTop())
-  petWindow.on('restore', () => restorePetOnTop())
+  petWindow.on('hide', () => {
+    setPetTaskbar(true)
+    setPetShown(false)
+  })
+  petWindow.on('minimize', () => {
+    setPetTaskbar(true)
+    setPetShown(false)
+  })
+  petWindow.on('show', () => {
+    restorePetOnTop()
+    setPetShown(true)
+  })
+  petWindow.on('restore', () => {
+    restorePetOnTop()
+    setPetShown(true)
+  })
+  // Ein (neu) geladener Renderer geht von "sichtbar" aus — sonst nachmelden.
+  petWindow.webContents.on('did-finish-load', () => {
+    if (!petShown) petWindow.webContents.send('pet:shown', false)
+  })
   petWindow.on('always-on-top-changed', (_e, isAlwaysOnTop) => {
     // Feuerwehr: verliert er den Top-Zustand (z. B. durch einen Z-Ordnungs-
     // Konflikt), sofort wieder anheben.
@@ -1126,12 +1155,28 @@ function virtualDesktopBounds() {
   return { x0, y0, width: x1 - x0, height: y1 - y0 }
 }
 
+/** Monitor-IDs von links nach rechts, dann oben nach unten; bis zur naechsten Monitor-Aenderung gecacht. */
+let displayOrder = null
+
+function displayIds() {
+  displayOrder ??= [...screen.getAllDisplays()]
+    .sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y)
+    .map((d) => d.id)
+  return displayOrder
+}
+
+function watchDisplays() {
+  const forget = () => {
+    displayOrder = null
+  }
+  screen.on('display-added', forget)
+  screen.on('display-removed', forget)
+  screen.on('display-metrics-changed', forget)
+}
+
 /** Stabile 1-basierte Monitor-Nummer (links nach rechts, dann oben nach unten). */
 function displayIndexForId(displayId) {
-  const sorted = [...screen.getAllDisplays()].sort(
-    (a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y
-  )
-  const idx = sorted.findIndex((d) => d.displayId === displayId)
+  const idx = displayIds().indexOf(displayId)
   return idx === -1 ? 1 : idx + 1
 }
 
@@ -2270,34 +2315,35 @@ ipcMain.on('pet:setIgnore', (_e, ignore) => {
 
 let cursorPollTimer = null
 let lastCursorKey = ''
+let lastCursorMoveAt = 0
 
-/** Stabile 1-basierte Monitor-Nummer (links nach rechts, dann oben nach unten). */
-function displayIndexFor(displayId) {
-  const sorted = [...screen.getAllDisplays()].sort(
-    (a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y
-  )
-  const idx = sorted.findIndex((d) => d.displayId === displayId)
-  return idx === -1 ? 1 : idx + 1
-}
+/** Abfrage-Abstand, solange sich der Cursor bewegt. */
+const CURSOR_POLL_MS = 16
+/** Cursor steht seit CURSOR_REST_AFTER_MS still: seltener nachsehen. */
+const CURSOR_REST_POLL_MS = 60
+const CURSOR_REST_AFTER_MS = 1000
+/** Pet ausgeblendet oder Tracking abgeschaltet: nur noch pruefen, ob es wieder losgeht. */
+const CURSOR_OFF_POLL_MS = 500
 
-function startCursorPolling() {
-  if (cursorPollTimer) return
-  cursorPollTimer = setInterval(() => {
-    // Opt-in-Gate: bei deaktiviertem Tracking wird einfach nichts gesendet —
-    // der Renderer faellt automatisch auf den DOM-Zeiger zurueck.
-    if (!config || config.globalCursorTracking === false) return
-    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return
-    // Waerend eines Drags steht der Pointer unter Capture; Cursor-Polling wuerde
-    // nur mit jeder Fensterbewegung neue IPC-Arbeit erzeugen und das Ziehen
-    // ausbremsen. Nach dem Loslassen wird lastCursorKey zurueckgesetzt.
-    if (petDragging) return
-    try {
-      const pt = screen.getCursorScreenPoint()
-      const bounds = win.getContentBounds()
-      // Nur senden, wenn sich wirklich etwas bewegt hat (IPC-Spam vermeiden)
-      const key = `${pt.x}:${pt.y}:${bounds.x}:${bounds.y}`
-      if (key === lastCursorKey) return
+/** Einmal nachsehen, ob sich der Cursor bewegt hat; liefert den Abstand bis zur naechsten Abfrage. */
+function pollCursor() {
+  // Opt-in-Gate: bei deaktiviertem Tracking wird einfach nichts gesendet —
+  // der Renderer faellt automatisch auf den DOM-Zeiger zurueck.
+  if (!config || config.globalCursorTracking === false || !petShown) return CURSOR_OFF_POLL_MS
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return CURSOR_OFF_POLL_MS
+  // Waerend eines Drags steht der Pointer unter Capture; Cursor-Polling wuerde
+  // nur mit jeder Fensterbewegung neue IPC-Arbeit erzeugen und das Ziehen
+  // ausbremsen. Nach dem Loslassen wird lastCursorKey zurueckgesetzt.
+  if (petDragging) return CURSOR_POLL_MS
+  const now = Date.now()
+  try {
+    const pt = screen.getCursorScreenPoint()
+    const bounds = win.getContentBounds()
+    // Nur senden, wenn sich wirklich etwas bewegt hat (IPC-Spam vermeiden)
+    const key = `${pt.x}:${pt.y}:${bounds.x}:${bounds.y}`
+    if (key !== lastCursorKey) {
       lastCursorKey = key
+      lastCursorMoveAt = now
       const disp = screen.getDisplayNearestPoint(pt)
       win.webContents.send('pet:global-cursor', {
         // Position relativ zum Pet-Fenster (auch ausserhalb des Fensters)
@@ -2310,20 +2356,36 @@ function startCursorPolling() {
         wx: bounds.x,
         wy: bounds.y,
         // Monitor-Kennung fuer das kleine ID-Tag
-        display: disp ? displayIndexFor(disp.displayId) : 1,
-        displayCount: screen.getAllDisplays().length
+        display: disp ? displayIndexForId(disp.id) : 1,
+        displayCount: displayIds().length
       })
-    } catch {
-      /* best effort */
     }
-  }, 16)
+  } catch {
+    /* best effort */
+  }
+  return now - lastCursorMoveAt < CURSOR_REST_AFTER_MS ? CURSOR_POLL_MS : CURSOR_REST_POLL_MS
+}
+
+function startCursorPolling() {
+  if (cursorPollTimer) return
+  const next = () => {
+    cursorPollTimer = setTimeout(next, pollCursor())
+  }
+  cursorPollTimer = setTimeout(next, CURSOR_POLL_MS)
 }
 
 function stopCursorPolling() {
   if (cursorPollTimer) {
-    clearInterval(cursorPollTimer)
+    clearTimeout(cursorPollTimer)
     cursorPollTimer = null
   }
+}
+
+/** Laufendes Polling sofort wieder aufnehmen (Pet wurde eingeblendet). */
+function restartCursorPolling() {
+  if (!cursorPollTimer) return
+  stopCursorPolling()
+  startCursorPolling()
 }
 
 ipcMain.on('ui:toggle-settings', () => {
@@ -3027,6 +3089,7 @@ app.whenReady().then(() => {
 
   // Update-Status an das Pet-Fenster senden (Edit-Button-Typ)
   broadcastUpdateStateToPet()
+  watchDisplays()
   startCursorPolling()
   createTray()
   registerHotkeys()
