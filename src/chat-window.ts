@@ -6,7 +6,7 @@
 import { initDictation } from './dictation'
 import { initModelSelector } from './model-selector'
 import { getBridge, createSvgIcon, frozenPreview, type AttachChip, type ChatEvent, type ChatRecord, type ChatSummary } from './shared'
-import { renderMarkdownLite } from './markdown-lite'
+import { createMarkdownStream, type MarkdownStream } from './markdown-lite'
 import { activityLabel, formatBytes, friendlyError, isSystemNote, userMessageView } from './chat-format'
 import { confirmDialog } from './ui/kit'
 
@@ -19,6 +19,11 @@ const SUGGESTIONS: Array<{ label: string; prompt: string; send: boolean }> = [
   { label: 'Summarize a text', prompt: 'Summarize this in a few short bullet points:\n\n', send: false },
   { label: 'Surprise me with a new look', prompt: 'Surprise me: give yourself a new shape and color that fits my mood today!', send: true }
 ]
+
+/** Abstand, in dem ein verstecktes Fenster eine laufende Antwort nachzieht. */
+const HIDDEN_RENDER_MS = 250
+/** Kurze Tipp-Pause abwarten, bevor die Chat-Suche alle Nachrichten durchgeht. */
+const SEARCH_DELAY_MS = 120
 
 interface RunState {
   generating: boolean
@@ -34,6 +39,7 @@ interface RunState {
 interface LiveRow {
   row: HTMLElement
   content: HTMLElement
+  markdown: MarkdownStream
   activity: HTMLDetailsElement
 }
 
@@ -97,6 +103,7 @@ function initStandaloneChat(): void {
   let pending: PendingAttachment[] = []
   let stickToBottom = true
   let renderQueued = false
+  let hiddenRenderTimer: ReturnType<typeof setTimeout> | undefined
   let switchSerial = 0
   let dialogOpen = false
 
@@ -158,7 +165,11 @@ function initStandaloneChat(): void {
   $('close-history-btn').addEventListener('click', closeDrawer)
   drawerScrim.addEventListener('click', closeDrawer)
   $('btn-show-all-chats').addEventListener('click', () => openDrawer())
-  historySearchInput.addEventListener('input', () => void refreshHistory(historySearchInput.value))
+  let searchTimer: ReturnType<typeof setTimeout> | undefined
+  historySearchInput.addEventListener('input', () => {
+    clearTimeout(searchTimer)
+    searchTimer = setTimeout(() => void refreshHistory(historySearchInput.value), SEARCH_DELAY_MS)
+  })
   historySearchInput.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.stopPropagation()
@@ -556,7 +567,11 @@ function initStandaloneChat(): void {
     const activity = buildActivity(steps, !!opts.running)
     const content = document.createElement('div')
     content.className = 'assistant-content'
-    if (text) content.append(renderMarkdownLite(text))
+    const markdown = createMarkdownStream()
+    if (text) {
+      markdown.update(text)
+      content.append(markdown.root)
+    }
     row.append(activity, content)
     if (opts.truncated) appendStopped(row)
     const actions = document.createElement('div')
@@ -565,7 +580,7 @@ function initStandaloneChat(): void {
     row.append(actions)
     row.classList.toggle('is-empty', !text)
     messagesContainer.append(row)
-    return { row, content, activity }
+    return { row, content, markdown, activity }
   }
 
   function appendStopped(row: HTMLElement) {
@@ -794,6 +809,9 @@ function initStandaloneChat(): void {
     const allChats = await bridge.listChats()
     const items = query && bridge.searchChats ? await bridge.searchChats(query) : allChats
     if (serial !== historyRefreshSerial) return
+    renderRecents(allChats)
+    // Zugeklappt sieht niemand die Liste; openDrawer() laedt sie frisch.
+    if (!drawerOpen()) return
 
     const nodes: HTMLElement[] = []
     if (items.length === 0) {
@@ -817,7 +835,6 @@ function initStandaloneChat(): void {
       nodes.push(historyItem(chat.id, chat.title, snippet || '', ts))
     }
     historyList.replaceChildren(...nodes)
-    renderRecents(allChats)
   }
 
   function historyItem(id: string, title: string, snippet: string, ts: number): HTMLElement {
@@ -994,8 +1011,10 @@ function initStandaloneChat(): void {
     const r = run()
     const visible = !!r?.generating && !!r.working
     workingIndicator.classList.toggle('hidden', !visible)
-    workingText.textContent = r?.status || r?.steps[r.steps.length - 1]?.replace(/^⚠\s*/, '') || 'Thinking…'
-    messagesContainer.append(workingIndicator)
+    const label = r?.status || r?.steps[r.steps.length - 1]?.replace(/^⚠\s*/, '') || 'Thinking…'
+    // Laeuft bei jedem Token mit: nur anfassen, was sich wirklich aendert.
+    if (workingText.textContent !== label) workingText.textContent = label
+    if (messagesContainer.lastElementChild !== workingIndicator) messagesContainer.append(workingIndicator)
     if (visible) {
       showConversation(true)
       scrollToBottom()
@@ -1012,19 +1031,35 @@ function initStandaloneChat(): void {
     updateComposerHint()
   }
 
+  /** Laufende Antwort auf den Stand von `text` bringen. */
+  function setLiveText(row: LiveRow, text: string) {
+    if (!text) {
+      row.content.replaceChildren()
+      return
+    }
+    if (row.markdown.root.parentNode !== row.content) row.content.replaceChildren(row.markdown.root)
+    row.markdown.update(text)
+  }
+
   function renderLiveText() {
     renderQueued = false
+    clearTimeout(hiddenRenderTimer)
+    hiddenRenderTimer = undefined
     const r = run()
     if (!live || !r) return
-    live.content.replaceChildren(renderMarkdownLite(r.text))
+    setLiveText(live, r.text)
     live.row.classList.toggle('is-empty', !r.text)
     scrollToBottom()
   }
 
   function scheduleLiveRender() {
-    // Erstes Token sofort zeigen; versteckte Fenster bekommen keine
-    // Animation-Frames — auch dort direkt rendern.
-    if (document.visibilityState === 'hidden' || !live?.content.childElementCount) return renderLiveText()
+    // Erstes Token sofort zeigen.
+    if (!live?.content.childElementCount) return renderLiveText()
+    if (document.visibilityState === 'hidden') {
+      // Versteckte Fenster bekommen keine Animation-Frames: ab und zu per Timer nachziehen.
+      hiddenRenderTimer ??= setTimeout(renderLiveText, HIDDEN_RENDER_MS)
+      return
+    }
     if (renderQueued) return
     renderQueued = true
     requestAnimationFrame(renderLiveText)
@@ -1033,7 +1068,7 @@ function initStandaloneChat(): void {
   function finishLiveRow(opts: { truncated?: boolean; error?: string }) {
     if (!live) return
     const r = run()
-    if (r) live.content.replaceChildren(...(r.text ? [renderMarkdownLite(r.text)] : []))
+    if (r) setLiveText(live, r.text)
     live.row.classList.toggle('is-empty', !live.content.textContent?.trim())
     updateActivitySummary(live.activity, false)
     live.activity.open = false

@@ -6,7 +6,7 @@ import { initLiveVoice } from './live-voice'
  */
 import { getBridge, createSvgIcon, type ChatEvent, type AttachChip, type Grant } from './shared'
 import { COLOR_BY_ID, DEFAULT_COLOR } from '../vendor/bot/skins'
-import { renderMarkdownLite } from './markdown-lite'
+import { createMarkdownStream } from './markdown-lite'
 import { friendlyError } from './chat-format'
 
 export interface MountChatCallbacks {
@@ -318,12 +318,22 @@ function renderChips() {
   replyScroll.addEventListener('scroll', updateReplyScrollGradients, { passive: true })
   new ResizeObserver(updateReplyScrollGradients).observe(replyScroll)
 
+  const replyMarkdown = createMarkdownStream({ codeClass: 'code-block' })
+
+  /** Antwort auf den Stand von `buffer` bringen. */
+  function renderReply() {
+    if (replyBody.childNodes.length !== 1 || replyBody.firstChild !== replyMarkdown.root) {
+      replyBody.replaceChildren(replyMarkdown.root)
+    }
+    replyMarkdown.update(buffer)
+  }
+
   function scheduleStreamRender() {
     if (rafPending) return
     rafPending = true
     requestAnimationFrame(() => {
       rafPending = false
-      replyBody.replaceChildren(renderMarkdownLite(buffer, { codeClass: 'code-block' }))
+      renderReply()
       scrollReply(false)
     })
   }
@@ -579,7 +589,7 @@ function renderChips() {
         if (replyBody.classList.contains('error')) {
           // Fehler bleibt sichtbar
         } else if (buffer) {
-          replyBody.replaceChildren(renderMarkdownLite(buffer, { codeClass: 'code-block' }))
+          renderReply()
           if (ev.truncated) {
             const note = document.createElement('span')
             note.className = 'truncated-note'
