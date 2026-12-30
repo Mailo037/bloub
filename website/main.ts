@@ -2,6 +2,7 @@ import { BotEngine, type Look } from '../vendor/bot/engine'
 import { EXPRESSION_BY_ID, DEFAULT_EXPRESSION } from '../vendor/bot/expressions'
 import { SHAPES, COLORS, SHAPE_BY_ID, COLOR_BY_ID } from '../vendor/bot/skins'
 import { STATE_BY_ID, type StateId } from '../vendor/bot/states'
+import { EXTRA_STATES } from '../vendor/bot/states-extra'
 import { RAYON } from '../vendor/bot/repere'
 import { clamp, r2 } from '../vendor/bot/math'
 import { YAW_MAX, PITCH_MAX, PITCH } from '../vendor/ui/gaze'
@@ -29,6 +30,8 @@ interface Avatar {
   engine: BotEngine
   bot: ReturnType<typeof makeBotSvg>
   hoverT: number
+  /** Ende eines Moves; danach zurueck auf 'idle'. 0 = keiner laeuft. */
+  moveUntil: number
   look: 'aim' | 'still' | 'free'
 }
 
@@ -49,7 +52,7 @@ function mountAvatar(host: SVGSVGElement): Avatar {
   const group = document.createElementNS(SVG_NS, 'g')
   while (bot.svg.firstChild) group.appendChild(bot.svg.firstChild)
   host.appendChild(group)
-  return { host, group, engine, bot, hoverT: 0, look: 'free' }
+  return { host, group, engine, bot, hoverT: 0, moveUntil: 0, look: 'free' }
 }
 
 const hero = mountAvatar(byId('hero-bot').querySelector('svg')!)
@@ -94,6 +97,14 @@ function bounceTransform(t: number): string {
   return `translate(0 ${r2((1 - sy) * RAYON)}) scale(${sx.toFixed(4)} ${sy.toFixed(4)})`
 }
 
+/** Spielt einen Move wie im Pet: einmal ganz, dann zurueck zur Ruhe. */
+function play(a: Avatar, id: StateId) {
+  const def = STATE_BY_ID.get(id)
+  if (!def) return
+  a.engine.setState(id, clock)
+  a.moveUntil = clock + Math.max(def.duration, def.minDuration ?? 0)
+}
+
 function tick(ms: number) {
   requestAnimationFrame(tick)
   const dt = lastMs ? Math.min((ms - lastMs) / 1000, 0.064) : 0
@@ -105,6 +116,11 @@ function tick(ms: number) {
   const recent = performance.now() - lastPointerMove < 3500
 
   for (const a of avatars) {
+    if (a.moveUntil && clock >= a.moveUntil) {
+      a.moveUntil = 0
+      a.engine.setState('idle', clock)
+      if (a === studio) markMove(null)
+    }
     const rect = a.host.getBoundingClientRect()
     // ausserhalb des Viewports nichts zeichnen (und kein 0/0 in den Blick)
     if (!rect.width || rect.bottom < 0 || rect.top > window.innerHeight) continue
@@ -124,8 +140,11 @@ window.addEventListener(
   { passive: true }
 )
 
+/** Antippen zeigt der Reihe nach, was Bloub kann. */
+const HERO_MOVES: StateId[] = ['wave', 'bounce', 'love', 'spin', 'laugh', 'celebrate', 'dance']
+let heroTaps = 0
 byId('hero-bot').addEventListener('click', () => {
-  bounceAt = clock
+  play(hero, HERO_MOVES[heroTaps++ % HERO_MOVES.length]!)
 })
 
 /* ---------------------------------------------------------- customize */
@@ -159,7 +178,7 @@ function pickColor(id: string) {
 for (const shape of SHAPES) {
   const btn = document.createElement('button')
   btn.type = 'button'
-  btn.className = 'shape-btn'
+  btn.className = 'option'
   btn.dataset.id = shape.id
   btn.textContent = SHAPE_LABELS[shape.id] ?? shape.id
   btn.addEventListener('click', () => pickShape(shape.id))
@@ -179,6 +198,25 @@ for (const color of COLORS) {
   colorList.append(btn)
 }
 
+const moveList = byId('move-list')
+
+function markMove(id: StateId | null) {
+  for (const btn of moveList.querySelectorAll<HTMLButtonElement>('button')) btn.classList.toggle('is-playing', btn.dataset.id === id)
+}
+
+for (const move of EXTRA_STATES) {
+  const btn = document.createElement('button')
+  btn.type = 'button'
+  btn.className = 'option'
+  btn.dataset.id = move.id
+  btn.textContent = move.id
+  btn.addEventListener('click', () => {
+    play(studio, move.id)
+    markMove(move.id)
+  })
+  moveList.append(btn)
+}
+
 // Anzahl direkt aus skins.ts, damit die Ueberschrift nie veraltet
 for (const el of document.querySelectorAll<HTMLElement>('[data-count="shapes"]')) el.textContent = String(SHAPES.length)
 for (const el of document.querySelectorAll<HTMLElement>('[data-count="colors"]')) el.textContent = String(COLORS.length)
@@ -191,7 +229,7 @@ const toolRows = [...byId('tool-list').querySelectorAll<HTMLButtonElement>('[rol
 
 function syncToolCount() {
   const on = toolRows.filter((row) => row.getAttribute('aria-checked') === 'true').length
-  byId('tool-count').textContent = `${on} of ${toolRows.length} tools enabled — tap to toggle`
+  byId('tool-count').textContent = `${on} of ${toolRows.length} tools enabled`
 }
 
 for (const row of toolRows) {
@@ -204,10 +242,10 @@ syncToolCount()
 
 /* --------------------------------------------------------- dock demo */
 
-const DESK: Array<[string, string]> = [
-  ['Rename these screenshots by date?', 'Done — 23 files renamed to YYYY-MM-DD. Want me to sort them into folders too?'],
-  ['What did I name the API test file?', 'It’s api/tests/smoke.test.ts — last edited this morning.'],
-  ['Remind me what Ctrl+K does here', 'It opens the chat list. Ctrl+N starts a new chat.']
+const DESK: Array<[prompt: string, reply: string, move: StateId]> = [
+  ['Rename these screenshots by date?', 'Done — 23 files renamed to YYYY-MM-DD. Want me to sort them into folders too?', 'celebrate'],
+  ['What did I name the API test file?', 'It’s api/tests/smoke.test.ts — last edited this morning.', 'wink'],
+  ['Remind me what Ctrl+K does here', 'It opens the chat list. Ctrl+N starts a new chat.', 'bounce']
 ]
 
 const deskPrompt = byId('desk-prompt')
@@ -215,16 +253,18 @@ const deskReply = byId('desk-reply')
 const deskThinking = byId('desk-thinking')
 
 function deskState(id: StateId) {
+  desk.moveUntil = 0
   desk.engine.setState(id, clock)
 }
 
 /**
- * Wie im Pet: denken -> 'thinking', Antwort streamt -> 'talk', danach 'idle'.
+ * Wie im Pet: denken -> 'thinking', Antwort streamt -> 'talk', danach eine
+ * kurze Reaktion und zurueck auf 'idle'.
  * Bei reduzierter Bewegung steht die Demo still (fertige Antwort, 'idle') und
  * laeuft erst weiter, wenn die Einstellung wieder aus ist.
  */
 function runDesk(i: number) {
-  const [prompt, reply] = DESK[i % DESK.length]!
+  const [prompt, reply, move] = DESK[i % DESK.length]!
   deskPrompt.textContent = prompt
   if (reducedMotion.matches) {
     deskReply.textContent = reply
@@ -246,7 +286,7 @@ function runDesk(i: number) {
       if (n < reply.length) {
         window.setTimeout(step, 28)
       } else {
-        deskState('idle')
+        play(desk, move)
         window.setTimeout(() => runDesk(i + 1), 3200)
       }
     }
@@ -318,5 +358,6 @@ async function loadRelease() {
 
 for (const a of avatars) a.bot.update(a.engine.sample(0), COLOR_BY_ID.get(colorId)?.hex ?? '#3b93f0')
 requestAnimationFrame(tick)
+if (!reducedMotion.matches) play(hero, 'wave')
 runDesk(0)
 void loadRelease()
