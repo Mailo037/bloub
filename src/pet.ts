@@ -157,7 +157,14 @@ const IDLE_POOL: Array<[StateId, number]> = [
   ['stare', 0.8],
   ['scan', 1],
   ['dizzy', 0.8],
-  ['peek', 1.4]
+  ['peek', 1.4],
+  ['bounce', 1.6],
+  ['spin', 1.2],
+  ['dance', 1.6],
+  ['juggle', 1.4],
+  ['sneeze', 1],
+  ['laugh', 0.8],
+  ['melt', 0.8]
 ]
 
 /**
@@ -186,7 +193,54 @@ function playRandomIdle() {
   playOnce('thinking')
 }
 
-const CLICK_REACTIONS: StateId[] = ['wink', 'exclaim', 'notify', 'wide']
+const CLICK_REACTIONS: StateId[] = ['wink', 'exclaim', 'notify', 'wide', 'bounce', 'spin', 'laugh']
+
+/** After an answer: mostly a wink, now and then something livelier. */
+const DONE_REACTIONS: StateId[] = ['wink', 'wink', 'nod', 'bounce']
+
+const pick = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)]!
+
+/* ------------------------------------------------------- touch feedback */
+
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+
+/** Quick wobble like a poked jelly. Runs on the compositor, so the avatar state is untouched. */
+function jelly(strength = 1) {
+  // a running custom animation owns this transform
+  if (reducedMotion.matches || activeCustomAnim) return
+  const at = (k: number) => `scale(${1 + 0.13 * k * strength}, ${1 - 0.13 * k * strength})`
+  hostSvg.animate(
+    [at(0), at(1), at(-0.62), at(0.36), at(-0.18), at(0.07), at(0)].map((transform) => ({ transform })),
+    { duration: 620, easing: 'ease-out' }
+  )
+}
+
+/** Rubbing over Bloub without a button pressed counts as petting. */
+const PET_COOLDOWN = 20
+let petted = 0
+let pettedAt = 0
+let petFrom: { x: number; y: number } | null = null
+let nextPetAt = 0
+
+function trackPetting(x: number, y: number) {
+  const geo = ballGeometry()
+  if (dragging || !geo || Math.hypot(x - geo.cx, y - geo.cy) > geo.r) {
+    petFrom = null
+    petted = 0
+    return
+  }
+  if (petFrom) {
+    // the distance fades within about a second: passing by never adds up
+    petted = petted * Math.exp(-(clock - pettedAt)) + Math.min(80, Math.hypot(x - petFrom.x, y - petFrom.y))
+  }
+  petFrom = { x, y }
+  pettedAt = clock
+  if (petted > geo.r * 6 && clock >= nextPetAt && engine.state === 'idle') {
+    nextPetAt = clock + PET_COOLDOWN
+    petted = 0
+    playOnce('love')
+  }
+}
 
 /* ------------------------------------------------------ custom anims */
 
@@ -655,6 +709,7 @@ window.addEventListener('pointermove', (e) => {
     lastActivityAt = clock
     if (engine.state === 'sleep') playOnce('wake')
   }
+  if (engine) trackPetting(e.clientX, e.clientY)
   const target = e.target as Element | null
   const overUi = !!target?.closest?.('.ui')
 
@@ -703,6 +758,8 @@ function finishDrag(pointerId?: number) {
     // loesen nichts.
     if (wildness > 0.85 && dragMovedTotal > 150) {
       playOnce('dizzy')
+    } else if (dragMovedTotal > 40) {
+      jelly()
     }
 }
 
@@ -720,7 +777,8 @@ hostSvg.addEventListener('click', (e) => {
     playOnce('burst')
     bridge.toggleChat?.()
   } else {
-    playOnce(CLICK_REACTIONS[Math.floor(Math.random() * CLICK_REACTIONS.length)]!)
+    jelly(0.6)
+    playOnce(pick(CLICK_REACTIONS))
   }
 })
 
@@ -804,15 +862,17 @@ function showPetMenu(clientX: number, clientY: number) {
   // Menues gemessen werden kann. So bleibt es auch bei kuenftigen Eintraegen
   // vollstaendig innerhalb der Stage.
   petMenu.classList.remove('hidden')
-  const menuRect = petMenu.getBoundingClientRect()
+  // offsetWidth/offsetHeight: das Menue blendet noch ein und bewegt sich dabei.
+  const menuWidth = petMenu.offsetWidth
+  const menuHeight = petMenu.offsetHeight
 
   // Gewuenschte Stage-relative Position aus der Cursorposition
   const rawLeft = clientX - stageRect.left
   const rawTop = clientY - stageRect.top
 
   // Menue immer sicher innerhalb des 620x620 Stage-Containers halten (funktioniert auf jedem Monitor)
-  const left = clamp(rawLeft, 8, Math.max(8, (stageRect.width || 620) - menuRect.width - 8))
-  const top = clamp(rawTop, 8, Math.max(8, (stageRect.height || 620) - menuRect.height - 8))
+  const left = clamp(rawLeft, 8, Math.max(8, (stageRect.width || 620) - menuWidth - 8))
+  const top = clamp(rawTop, 8, Math.max(8, (stageRect.height || 620) - menuHeight - 8))
 
   petMenu.style.left = `${left}px`
   petMenu.style.top = `${top}px`
@@ -967,14 +1027,14 @@ mountChat(chatDock, {
     lastActivityAt = clock
     isAiThinking = false
     isAiStreaming = false
-    if (success) playOnce('wink')
+    if (success) playOnce(pick(DONE_REACTIONS))
     else engine.setState('idle', clock)
   },
   onReact: (kind) => {
-    // Gesichts-Reaktion aus dem Text ("aha" / "oh nein") — haelt den
+    // Reaktion aus dem Text ("aha" / "oh nein" / "haha") — haelt den
     // Streaming-Zustand intakt; der tick kehrt danach zum Reden zurueck.
     lastActivityAt = clock
-    playReaction(kind === 'ohno' ? 'ohno' : 'aha')
+    playReaction(kind)
   },
   onListeningChange: (active) => {
     // Mikrofon an/aus (PTT oder Klick auf den Mic-Knopf): beim Zuhören
@@ -1036,6 +1096,7 @@ function updateDragExpression(dt: number) {
 
 let raf = 0
 let lastMs = 0
+let yawned = false
 
 function tick(ms: number) {
   raf = requestAnimationFrame(tick)
@@ -1095,6 +1156,14 @@ function tick(ms: number) {
     scheduleNextEvent()
   }
 
+  // One yawn on the way from awake to sleepy
+  if (inactiveDuration < TIME_TO_SLEEPY) {
+    yawned = false
+  } else if (!yawned && engine.state === 'idle' && !animHold && !settingsOpen && !isAiStreaming && !isListening) {
+    yawned = true
+    playOnce('yawn')
+  }
+
   updateDragExpression(dt)
   tickGaze(dt)
   tickDragFollow(dt)
@@ -1139,7 +1208,7 @@ async function init() {
   scheduleNextEvent(4, 9)
 
   ballWrap.classList.add('spawn-in')
-  playOnce('wink')
+  playOnce('wave')
 
   bot.update(engine.sample(0), ink())
   raf = requestAnimationFrame(tick)

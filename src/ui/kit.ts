@@ -1,10 +1,10 @@
-import { chevron } from './icons'
+import { chevron, uiIcon } from './icons'
+import { leave } from './motion'
 /**
  * UI-Kit: Template-Objekte zum Mitnehmen. Jede Fabrik baut ein in sich
  * geschlossenes DOM-Stueck — kein natives <select>, kein confirm(), kein
  * Browser-Chrome. Kopierfaehig in jedes Fenster des Hauses.
  */
-import './kit.css'
 
 /* ------------------------------------------------------------ select */
 
@@ -82,7 +82,7 @@ export function createSelect(cfg: {
         }
         const check = document.createElement('span')
         check.className = 'k-option-check'
-        check.textContent = o.value === value ? '✓' : ''
+        if (o.value === value) check.append(uiIcon('check'))
         check.setAttribute('aria-hidden', 'true')
         li.append(copy, check)
         li.tabIndex = -1
@@ -113,31 +113,16 @@ export function createSelect(cfg: {
     }
   }
 
-  /** Dropdown nie ueber den sichtbaren Bereich hinaus: bei Platzmangel nach
-   *  oben oeffnen und die Hoehe begrenzen. */
+  /** Keep the menu inside the window: open upwards when there is no room below. */
   function clampMenuToViewport() {
-    const rect = menu.getBoundingClientRect()
-    const viewH = window.innerHeight
-    const viewW = window.innerWidth
-    // Maximalhoehe: Platz nach unten bzw. oben
-    const spaceBelow = viewH - rect.top - 8
-    const spaceAbove = rect.bottom - rect.height - 8
-    menu.style.maxHeight = `${Math.max(120, Math.min(280, Math.max(spaceBelow, spaceAbove)))}px`
-    menu.style.overflowY = 'auto'
-    // Wenn unten kein Platz ist, oeffne nach oben
-    if (rect.bottom > viewH - 8 && spaceAbove > spaceBelow) {
-      menu.style.top = 'auto'
-      menu.style.bottom = 'calc(100% + 4px)'
-    } else {
-      menu.style.top = 'calc(100% + 4px)'
-      menu.style.bottom = 'auto'
-    }
-    // Horizontal nie ueber den rechten Rand
-    const after = menu.getBoundingClientRect()
-    if (after.right > viewW - 8) {
-      menu.style.left = `${Math.max(0, viewW - 8 - after.width)}px`
-      menu.style.right = 'auto'
-    }
+    // Measured from the trigger: the menu itself is still moving while it fades in.
+    const rect = trigger.getBoundingClientRect()
+    const spaceBelow = window.innerHeight - rect.bottom - 14
+    const spaceAbove = rect.top - 14
+    menu.style.maxHeight = '280px'
+    const up = menu.offsetHeight > spaceBelow && spaceAbove > spaceBelow
+    menu.classList.toggle('up', up)
+    menu.style.maxHeight = `${Math.max(120, Math.min(280, up ? spaceAbove : spaceBelow))}px`
   }
 
   trigger.addEventListener('click', (e) => {
@@ -345,7 +330,7 @@ export function confirmDialog(cfg: {
     overlay.appendChild(box)
 
     const done = (result: boolean) => {
-      overlay.remove()
+      leave(overlay)
       document.removeEventListener('keydown', onKey, true)
       resolve(result)
     }

@@ -5,6 +5,7 @@
  * wird NIE als HTML geparst. Kern arbeitet auf Strings (testbar), nur die
  * Montage beruehrt das DOM.
  */
+import { uiIcon } from './ui/icons'
 
 export interface CodeBlock {
   kind: 'code'
@@ -418,7 +419,7 @@ function renderList(list: ListBlock, opts: MarkdownRenderOpts): HTMLElement {
       const box = document.createElement('span')
       box.className = 'md-task-box'
       box.setAttribute('aria-hidden', 'true')
-      box.textContent = item.checked ? '✓' : ''
+      if (item.checked) box.append(uiIcon('check', 10))
       li.appendChild(box)
     }
     appendInline(li, item.text, opts)

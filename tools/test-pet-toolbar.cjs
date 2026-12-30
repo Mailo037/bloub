@@ -107,7 +107,7 @@ async function run() {
   })()`)
   chat.setSize(832, 680)
   const empty = await pillState()
-  assert.equal(empty.radius, '20px')
+  assert.equal(empty.radius, '12px', 'composer uses the shared --radius')
   assert.equal(empty.tall, false)
   assert.equal(empty.singleRow, true)
   await chat.webContents.executeJavaScript(`(() => {
@@ -196,7 +196,7 @@ async function run() {
     console.log(`PASS typing/deleting 100 characters at ${width}px; stack boundary ${boundary}`)
   }
   cw.debugger.detach()
-  console.log('PASS pill grows only past the tool row, radius 20px')
+  console.log('PASS pill grows only past the tool row, radius 12px')
   await chat.webContents.executeJavaScript(`(() => {
     const input = document.querySelector('#standalone-input');
     input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true }));

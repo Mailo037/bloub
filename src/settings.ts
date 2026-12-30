@@ -369,31 +369,9 @@ sizeRange.addEventListener('input', () => {
 
 const scrollContainer = document.getElementById('scroll')
 
-function updateScrollGradients() {
-  if (!scrollContainer) return
-  const canScrollUp = scrollContainer.scrollTop > 4
-  const canScrollDown = scrollContainer.scrollTop + scrollContainer.clientHeight < scrollContainer.scrollHeight - 4
-  scrollContainer.classList.toggle('can-scroll-top', canScrollUp)
-  scrollContainer.classList.toggle('can-scroll-bottom', canScrollDown)
-}
-
-scrollContainer?.addEventListener('scroll', updateScrollGradients, { passive: true })
-if (scrollContainer) {
-  new ResizeObserver(updateScrollGradients).observe(scrollContainer)
-}
-
 /** Aktiver Tab fuer die Suchenavigation (Modul-Ebene). */
 let currentSearchTab = 'look'
 let searchOpen = false
-
-/** Die aktive Unterstreichung folgt dem Tab, statt beim Wechsel zu springen. */
-function updateTabIndicator(): void {
-  const tabs = document.getElementById('tabs')
-  const active = tabs?.querySelector<HTMLElement>('[data-tab].on')
-  if (!tabs || !active) return
-  tabs.style.setProperty('--active-tab-left', `${active.offsetLeft}px`)
-  tabs.style.setProperty('--active-tab-width', `${active.offsetWidth}px`)
-}
 
 /** Auf einen Tab umschalten (Tab-Button und Pane sichtbar machen). */
 function switchTab(tabId: string) {
@@ -407,9 +385,7 @@ function switchTab(tabId: string) {
   for (const pane of document.querySelectorAll<HTMLElement>('.pane')) {
     pane.classList.toggle('hidden', pane.id !== `pane-${tabId}`)
   }
-  updateTabIndicator()
   scrollContainer?.scrollTo({ top: 0, behavior: 'instant' })
-  requestAnimationFrame(updateScrollGradients)
 }
 
 for (const btn of document.querySelectorAll<HTMLButtonElement>('#tabs [data-tab]')) {
@@ -576,7 +552,7 @@ function renderGrants(grants: Grant[]) {
         })
       })
       const remove = document.createElement('button')
-      remove.className = 'grant-action'
+      remove.className = 'grant-action danger'
       remove.textContent = g.isRoot ? 'Remove C:\\ access' : 'Remove folder'
       remove.title = g.isRoot ? 'Remove all C:\\ drive access' : `Remove access to ${g.path}`
       remove.addEventListener('click', () => {
@@ -646,11 +622,19 @@ hotkeyInput.addEventListener('input', () => {
   })
 })
 
+/** Result text next to a button. The colour says how it went, not a glyph in the text. */
+function feedback(el: HTMLElement, text: string, state?: 'ok' | 'err') {
+  el.textContent = text
+  el.classList.add('test-feedback')
+  el.classList.toggle('ok', state === 'ok')
+  el.classList.toggle('err', state === 'err')
+}
+
 function updateHotkeyStatus(active: string | null) {
   const wanted = hotkeyInput.value.trim() || 'Super+Alt+X'
-  if (!active) hotkeyStatus.textContent = '✗ no combo registered'
-  else if (active !== wanted) hotkeyStatus.textContent = `fallback active: ${active}`
-  else hotkeyStatus.textContent = `active: ${active}`
+  if (!active) feedback(hotkeyStatus, 'No hotkey registered', 'err')
+  else if (active !== wanted) feedback(hotkeyStatus, `Fallback active: ${active}`)
+  else feedback(hotkeyStatus, `Active: ${active}`)
 }
 
 hotkeyTestBtn.addEventListener('click', () => {
@@ -661,16 +645,13 @@ hotkeyTestBtn.addEventListener('click', () => {
 
 testBtn.addEventListener('click', () => {
   testBtn.disabled = true
-  testResult.textContent = 'testing …'
-  testResult.className = ''
+  feedback(testResult, 'Testing…')
   void bridge.testProvider?.()?.then((res) => {
     testBtn.disabled = false
     if (res.ok) {
-      testResult.textContent = '✓ connected'
-      testResult.className = 'ok'
+      feedback(testResult, 'Connected', 'ok')
     } else {
-      testResult.textContent = `✗ ${res.error ?? 'failed'}`
-      testResult.className = 'err'
+      feedback(testResult, res.error ?? 'Failed', 'err')
       testResult.title = res.error ?? ''
     }
   })
@@ -683,12 +664,11 @@ clearMemoryBtn.addEventListener('click', () => {
   void confirmDialog({
     title: 'Archive the current chat?',
     message: 'Bloub forgets this conversation and starts a fresh chat. The archived chat stays on this PC — nothing is deleted. Saved facts in Memory are kept.',
-    okLabel: 'Archive & start fresh',
-    danger: true
+    okLabel: 'Archive and start fresh'
   }).then((yes) => {
     if (!yes) return
     void bridge.clearMemory?.()?.then(() => {
-      clearMemoryBtn.textContent = 'Archived ✓'
+      clearMemoryBtn.textContent = 'Archived'
       setTimeout(() => {
         clearMemoryBtn.textContent = 'Archive current chat'
       }, 2000)
@@ -982,17 +962,17 @@ shellInstallBtn.addEventListener('click', () => {
     const okCount = results.filter((r) => r.changed).length
     const err = results.find((r) => r.error)
     recallShellStatus.textContent = err
-      ? `✗ ${err.error}`
+      ? err.error ?? 'Failed'
       : okCount > 0
-        ? '✓ profile hooks installed — open a new terminal'
-        : 'already installed'
+        ? 'Profile hooks installed. Open a new terminal.'
+        : 'Already installed'
     void refreshRecallStatus()
   })
 })
 
 shellRemoveBtn.addEventListener('click', () => {
   void bridge.recallShellRemove?.()?.then(() => {
-    recallShellStatus.textContent = 'profile hooks removed'
+    recallShellStatus.textContent = 'Profile hooks removed'
     void refreshRecallStatus()
   })
 })
@@ -1014,14 +994,13 @@ function syncBrowserHint(mode: string) {
 const extBtn = document.getElementById('recall-ext-btn') as HTMLButtonElement
 extBtn?.addEventListener('click', () => {
   const statusEl = document.getElementById('recall-ext-status')
-  if (statusEl) statusEl.textContent = 'copying…'
+  if (statusEl) feedback(statusEl, 'Copying…')
   void bridge.recallExtensionFolder?.()?.then((res) => {
     if (!statusEl) return
     if (res.ok) {
-      statusEl.textContent =
-        `✓ ${res.folder}` + (res.port ? ` · listening on port ${res.port}` : ' · enable the toggle first')
+      feedback(statusEl, res.folder + (res.port ? ` · listening on port ${res.port}` : ' · enable the toggle first'), 'ok')
     } else {
-      statusEl.textContent = `✗ ${res.error}`
+      feedback(statusEl, res.error ?? 'Failed', 'err')
     }
   })
 })
@@ -1037,7 +1016,7 @@ retentionInput.addEventListener('change', () => {
   const days = Math.min(365, Math.max(1, Math.round(Number(retentionInput.value) || 14)))
   retentionInput.value = String(days)
   void bridge.recallSetConfig?.({ retentionDays: days })
-  storageMsg.textContent = `retention set to ${days} days`
+  storageMsg.textContent = `Activity is kept for ${days} days.`
 })
 
 const storageMsg = document.getElementById('recall-storage-line')!
@@ -1047,7 +1026,7 @@ const storageOldestEl = document.getElementById('recall-storage-oldest')!
 
 document.getElementById('recall-index-now-btn')?.addEventListener('click', () => {
   void bridge.recallIndexNow?.()?.then((r) => {
-    storageMsg.textContent = `indexing… ${r.indexed} new events folded in`
+    storageMsg.textContent = `${r.indexed} new events indexed.`
     setTimeout(() => void refreshRecallStatus(), 800)
   })
 })
@@ -1061,7 +1040,7 @@ document.getElementById('recall-purge-btn')?.addEventListener('click', () => {
   }).then((ok) => {
     if (!ok) return
     void bridge.recallPurge?.()?.then(({ freed }) => {
-      storageMsg.textContent = `purged (~${Math.max(1, Math.round(freed / 1024))} KB freed)`
+      storageMsg.textContent = `Purged, ${Math.max(1, Math.round(freed / 1024))} KB freed.`
       void refreshRecallStatus()
     })
   })
@@ -1124,7 +1103,6 @@ async function refreshRecallStatus() {
   storageOldestEl.textContent = oldestTs
     ? new Date(oldestTs).toLocaleDateString('en-US')
     : '—'
-  storageMsg.textContent = `Retention: ${config.recall?.retentionDays ?? 14} days`
 }
 
 /** Felder aus der frischen Config befuellen (ohne Fokus-Override). */
@@ -1199,16 +1177,16 @@ function stopVoicePreview() {
 
 audioPreviewBtn?.addEventListener('click', () => {
   if (!bridge.previewAudioVoice) {
-    audioPreviewResult.textContent = 'not supported'
+    feedback(audioPreviewResult, 'Not supported', 'err')
     return
   }
   stopVoicePreview()
   audioPreviewBtn.disabled = true
-  audioPreviewResult.textContent = 'Generating…'
+  feedback(audioPreviewResult, 'Generating…')
   void bridge.previewAudioVoice(audioVoiceSelect.getValue()).then(async (res) => {
     audioPreviewBtn.disabled = false
     if (!res.ok || !res.data) {
-      audioPreviewResult.textContent = `✗ ${res.error || 'failed'}`
+      feedback(audioPreviewResult, res.error || 'Failed', 'err')
       return
     }
     const bytes = Uint8Array.from(atob(res.data), (c) => c.charCodeAt(0))
@@ -1216,31 +1194,31 @@ audioPreviewBtn?.addEventListener('click', () => {
     voicePreviewAudio = new Audio(voicePreviewUrl)
     voicePreviewAudio.onended = () => {
       stopVoicePreview()
-      audioPreviewResult.textContent = '✓ ready'
+      feedback(audioPreviewResult, 'Ready', 'ok')
     }
     voicePreviewAudio.onerror = () => {
       stopVoicePreview()
-      audioPreviewResult.textContent = '✗ playback failed'
+      feedback(audioPreviewResult, 'Playback failed', 'err')
     }
-    audioPreviewResult.textContent = 'Playing…'
+    feedback(audioPreviewResult, 'Playing…')
     await voicePreviewAudio.play()
   }).catch((err) => {
     stopVoicePreview()
     audioPreviewBtn.disabled = false
-    audioPreviewResult.textContent = `✗ ${err instanceof Error ? err.message : String(err)}`
+    feedback(audioPreviewResult, err instanceof Error ? err.message : String(err), 'err')
   })
 })
 
 audioTestBtn?.addEventListener('click', () => {
   if (!bridge.testAudioConnection) {
-    audioTestResult.textContent = 'not supported'
+    feedback(audioTestResult, 'Not supported', 'err')
     return
   }
   audioTestBtn.disabled = true
-  audioTestResult.textContent = 'Testing…'
+  feedback(audioTestResult, 'Testing…')
   void bridge.testAudioConnection?.().then((res) => {
     audioTestBtn.disabled = false
-    audioTestResult.textContent = res.ok ? '✓ voice engine ready' : `✗ ${res.error || 'failed'}`
+    feedback(audioTestResult, res.ok ? 'Voice engine ready' : res.error || 'Failed', res.ok ? 'ok' : 'err')
   })
 })
 
@@ -1386,34 +1364,28 @@ const searchStatus = document.getElementById('search-status')
  * selbsterklaerenden Konfigurationsansicht, ohne IDs oder gespeicherte Werte
  * der bestehenden Controls zu veraendern.
  */
-const PAGE_COPY: Record<string, { title: string; description: string }> = {
+const PAGE_COPY: Record<string, { title: string; description?: string }> = {
   look: {
-    title: 'Appearance',
-    description: 'Make the pet feel like yours. Every change is applied immediately.'
+    title: 'Appearance'
   },
   connections: {
     title: 'Connections',
     description: 'Choose which AI answers your chats and save the keys it needs. Keys are stored encrypted on this PC.'
   },
   chat: {
-    title: 'Chat',
-    description: 'Choose how to open the chat and how Bloub answers.'
+    title: 'Chat'
   },
   audio: {
-    title: 'Voice',
-    description: 'Choose how Bloub listens to you and how it speaks back.'
+    title: 'Voice'
   },
   pet: {
-    title: 'Pet',
-    description: 'Control startup, autonomy and the permissions you want to grant.'
+    title: 'Pet'
   },
   recall: {
-    title: 'Recall',
-    description: 'Choose what stays on this PC and how long it remains available.'
+    title: 'Activity Recall'
   },
   about: {
-    title: 'About',
-    description: 'Check the app, updates and the runtime behind this installation.'
+    title: 'About'
   }
 }
 
@@ -1467,9 +1439,12 @@ function decorateSettingsPages(): void {
       intro.className = 'pane-intro'
       const title = document.createElement('h2')
       title.textContent = copy.title
-      const description = document.createElement('p')
-      description.textContent = copy.description
-      intro.append(title, description)
+      intro.append(title)
+      if (copy.description) {
+        const description = document.createElement('p')
+        description.textContent = copy.description
+        intro.append(description)
+      }
       pane.prepend(intro)
     }
 
@@ -1559,7 +1534,7 @@ function setupSearch(): void {
       }
       if (searchStatus) {
         searchStatus.textContent = hitCount
-          ? `${hitCount} section${hitCount === 1 ? '' : 's'} found — matching sections are expanded.`
+          ? `${hitCount} section${hitCount === 1 ? '' : 's'} found`
           : `No settings match “${searchInput.value.trim()}”. Try a feature, model or hotkey.`
       }
     })
@@ -1569,7 +1544,7 @@ function setupSearch(): void {
     for (const well of document.querySelectorAll<HTMLElement>('.well.collapsible')) {
       well.classList.remove('search-hit', 'search-hidden')
     }
-    if (searchStatus) searchStatus.textContent = 'Search every setting, guide and hotkey.'
+    if (searchStatus) searchStatus.textContent = ''
   }
 }
 
@@ -1579,7 +1554,3 @@ function setupSearch(): void {
 decorateSettingsPages()
 setupCollapsible()
 setupSearch()
-updateTabIndicator()
-window.addEventListener('resize', updateTabIndicator)
-
-

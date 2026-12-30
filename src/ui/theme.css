@@ -1,33 +1,57 @@
 /*
- * Bloub Theme-Tokens. Die Oberflaeche bleibt bewusst neutral: Schwarz,
- * Graustufen und Weiss. Regel: neue UI-Farben nur hier ableiten.
+ * Design tokens for every Bloub window. This is the only file that may hold a
+ * raw colour, radius or duration. Values and reasons are listed in DESIGN.md.
  */
 :root {
-  /* Flaechen */
-  --color-bg: #000000;
-  --color-surface: #0a0a0a;
-  --color-surface-raised: #171717;
-  --color-input: #111111;
+  color-scheme: dark;
 
-  /* Linien */
-  --color-border: #2a2a2a;
-  --color-border-strong: #454545;
+  /* Surfaces, darkest to lightest */
+  --bg: #181818;
+  --surface: #212121;
+  --raised: #2a2a2a;
+  --hover: #343434;
+  --active: #404040;
 
-  /* Text */
-  --color-text: #fafafa;
-  --color-text-dim: #a1a1aa;
+  /* The one line colour, only where a fill cannot separate two things */
+  --line: rgb(255 255 255 / 0.08);
 
-  --color-accent: #fafafa;
-  --color-accent-muted: #262626;
-  --color-accent-strong: #525252;
-  --color-on-accent: #000000;
+  /* One text colour at four strengths */
+  --text: #eeeeee;
+  --text-2: rgb(238 238 238 / 0.72);
+  --text-3: rgb(238 238 238 / 0.56);
+  --text-4: rgb(238 238 238 / 0.36);
 
-  /* Status */
-  --color-danger: #d4d4d4;
+  /* The one accent. Every other blue is derived from it. */
+  --accent: #2563eb;
+  --accent-hover: color-mix(in oklab, var(--accent), black 14%);
+  --accent-soft: color-mix(in oklab, var(--accent), white 48%);
+  --accent-tint: color-mix(in srgb, var(--accent) 18%, transparent);
+  --accent-bubble: color-mix(in oklab, var(--accent), var(--bg) 52%);
+  --on-accent: #ffffff;
 
-  /* Radien */
-  --radius-pill: 999px;
-  --radius-lg: 22px;
-  --radius-md: 12px;
-  --radius-sm: 8px;
+  /* Status. Danger is for destructive actions and errors only. */
+  --danger: #ef4444;
+  --danger-hover: color-mix(in oklab, var(--danger), black 14%);
+  --danger-soft: color-mix(in oklab, var(--danger), white 38%);
+  --danger-tint: color-mix(in srgb, var(--danger) 16%, transparent);
+  --ok: #3fa37c;
+  --warn: #cf9a48;
+
+  /* One corner radius, one smaller step for things nested inside it */
+  --radius: 12px;
+  --radius-sm: 6px;
+
+  /* Floating surfaces (menus, dialogs) */
+  --shadow: 0 8px 28px rgb(0 0 0 / 0.36);
+  --scrim: rgb(0 0 0 / 0.5);
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --t-fast: 120ms;
+  --t-fade: 180ms;
+  --t-move: 260ms;
+
+  /* Type */
+  --font: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --mono: Consolas, 'Cascadia Mono', 'Cascadia Code', monospace;
 }

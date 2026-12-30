@@ -5,16 +5,17 @@ import { initLiveVoice } from './live-voice'
  * pet.ts gemountet; Sichtbarkeit steuert main.cjs ueber chat:visibility.
  */
 import { getBridge, createSvgIcon, type ChatEvent, type AttachChip, type Grant } from './shared'
-import { COLOR_BY_ID, DEFAULT_COLOR } from '../vendor/bot/skins'
 import { renderMarkdownLite } from './markdown-lite'
 import { friendlyError } from './chat-format'
+
+export type ChatReaction = 'aha' | 'ohno' | 'laugh' | 'celebrate'
 
 export interface MountChatCallbacks {
   onThinkingStart?: () => void
   onStreamingStart?: () => void
   onTurnEnd?: (success: boolean) => void
-  /** Gesichts-Reaktion aus dem Antwort-Text: "aha" (jetzt hab ichs) / "ohno" (Kopfschuetteln). */
-  onReact?: (kind: 'aha' | 'ohno') => void
+  /** Reaction read from the answer text: got it, went wrong, a joke, or something to celebrate. */
+  onReact?: (kind: ChatReaction) => void
   /** Mikrofon-Aufnahme gestartet/beendet (PTT oder Klick) — fuer die Bloub-Animation. */
   onListeningChange?: (active: boolean) => void
 }
@@ -34,7 +35,7 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
           <path d="M18.5 5.5a9 9 0 0 1 0 13"></path>
         </svg>
       </button>
-      <button id="reply-close" aria-label="Hide answer" title="Hide answer">✕</button>
+      <button id="reply-close" aria-label="Hide answer" title="Hide answer"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       <div id="reply-scroll"><div id="reply-body"></div></div>
     </div>
     <div id="input-row">
@@ -146,20 +147,6 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
    * UNTER dem Ball begrenzt (#chat-dock max-height). Ueberschüssige Antwort
    * laeuft stattdessen im Scroll-Frame (#reply-scroll) — der Dock wächst
    * nie wieder nach oben in den Bloub hinein. */
-
-  /* --------------------------------------------- send-knopf in bloub-farbe */
-
-  function applyBloubColor(colorId: string | undefined) {
-    const hex = COLOR_BY_ID.get(colorId ?? '')?.hex ?? COLOR_BY_ID.get(DEFAULT_COLOR)?.hex
-    if (hex) {
-      sendBtn.style.background = hex
-      // Icon-Kontrast wie beim Ball: heller Koerper -> dunkles Papier
-      const v = parseInt(hex.slice(1), 16)
-      const bright = (0.299 * ((v >> 16) & 255) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255
-      sendBtn.style.color = bright > 0.6 ? '#101014' : '#f4f2ec'
-      sendBtn.style.borderColor = 'rgba(255,255,255,0.12)'
-    }
-  }
 
   /* ---------------------------------------------------- antwort ausfaden */
 
@@ -303,20 +290,9 @@ function renderChips() {
     }, 350)
   }
 
-  function updateReplyScrollGradients() {
-    const canScrollUp = replyScroll.scrollTop > 3
-    const canScrollDown = replyScroll.scrollTop + replyScroll.clientHeight < replyScroll.scrollHeight - 3
-    replyScroll.classList.toggle('can-scroll-top', canScrollUp)
-    replyScroll.classList.toggle('can-scroll-bottom', canScrollDown)
-  }
-
   function scrollReply(force: boolean) {
     if (force || !userScrolledUp) replyScroll.scrollTop = replyScroll.scrollHeight
-    updateReplyScrollGradients()
   }
-
-  replyScroll.addEventListener('scroll', updateReplyScrollGradients, { passive: true })
-  new ResizeObserver(updateReplyScrollGradients).observe(replyScroll)
 
   function scheduleStreamRender() {
     if (rafPending) return
@@ -336,7 +312,15 @@ function renderChips() {
    * Fehler"-Phrasen schuettelt er den Kopf. Mit Cooldown, damit Code-Blöcke
    * oder Aufzählungen ihn nicht in Dauerschleife versetzen.
    */
-  const REACT_RULES: Array<{ re: RegExp; kind: 'aha' | 'ohno' }> = [
+  const REACT_RULES: Array<{ re: RegExp; kind: ChatReaction }> = [
+    {
+      re: /glückwunsch|gratulier|congrat|hooray|🎉|🥳/i,
+      kind: 'celebrate'
+    },
+    {
+      re: /\bhaha|\bhehe|😂|🤣/i,
+      kind: 'laugh'
+    },
     {
       re: /jetzt hab ich('?s| es)|ich hab'?s|ich habe es (gefunden|geschafft)|\baha\b|got it|found it|es klappt|hat geklappt|hat funktioniert|geschafft|solved it|erledigt/i,
       kind: 'aha'
@@ -681,7 +665,6 @@ function renderChips() {
     const cfg = await bridge.getConfig?.()
     grants = cfg?.chat?.grants ?? []
     voiceEnabled = !!(cfg?.audio?.voiceEnabled || cfg?.chat?.voiceAlways)
-    applyBloubColor(cfg?.color)
     renderChips()
     autosizeInput()
   }
@@ -852,11 +835,11 @@ function renderChips() {
     if (root.classList.contains('voice-active')) return
     if (micActive || micStarting) return
     if (transcribing) {
-      flashMicStatus('still transcribing…')
+      flashMicStatus('Still transcribing…')
       return
     }
     if (streaming) {
-      flashMicStatus('wait for the reply, then talk')
+      flashMicStatus('Wait for the reply, then talk')
       return
     }
     stopRequested = false
@@ -1066,11 +1049,11 @@ function renderChips() {
         void send()
       } else {
         transcribing = false
-        flashMicStatus(res?.error ? `✗ ${res.error}` : 'not heard — try again', 4200)
+        flashMicStatus(res?.error || 'Not heard. Try again.', 4200)
       }
     } catch (err) {
       transcribing = false
-      flashMicStatus(`✗ ${err instanceof Error ? err.message : String(err)}`, 4200)
+      flashMicStatus(err instanceof Error ? err.message : String(err), 4200)
     }
   }
 

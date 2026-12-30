@@ -31,7 +31,8 @@ app.whenReady().then(async () => {
     await win.loadFile(path.join(root, 'src/settings.html'))
     await evaluate(fixture)
   }
-  const state = () => evaluate(`({
+  // The width and the labels move, so look at the state they arrive at.
+  const state = () => evaluate(`(document.getAnimations().filter(a => a instanceof CSSTransition).forEach(a => a.finish()), {
     width: document.getElementById('sidebar').getBoundingClientRect().width,
     expanded: document.getElementById('sidebar-toggle').getAttribute('aria-expanded'),
     label: document.getElementById('sidebar-toggle').getAttribute('aria-label'),

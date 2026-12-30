@@ -1,0 +1,136 @@
+/*
+ * Nothing in Bloub pops. Elements toggled with `.hidden` fade in through
+ * @starting-style and fade out because `display` itself waits for the fade.
+ * No script involved: `classList.toggle('hidden')` is enough.
+ *
+ * Only opacity, translate, scale and filter move, so every fade stays on the
+ * compositor. Exceptions: the sidebar width and the opening of a section.
+ */
+
+/* ------------------------------------------------------ things that come and go */
+
+.menu,
+.k-select-menu,
+.model-popover,
+.dictation-menu,
+#pet-menu,
+.history-drawer,
+.drawer-scrim,
+.drop-overlay,
+.toast,
+.jump-latest,
+.attachment-tray,
+.setup-callout,
+.recent-chats-box,
+.update-card,
+.update-progress-wrap,
+.k-overlay,
+.k-dialog {
+  --from: 0 0;
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity var(--t-fade) var(--ease),
+    translate var(--t-fade) var(--ease),
+    display var(--t-fade) allow-discrete;
+}
+
+.menu, .k-select-menu, .dictation-menu, #pet-menu { --from: 0 -6px; }
+.k-select-menu.up, .menu.up, .model-popover, .toast, .jump-latest, .attachment-tray { --from: 0 6px; }
+.k-dialog { --from: 0 10px; }
+.history-drawer { --from: -20px 0; }
+
+:is(
+  .menu, .k-select-menu, .model-popover, .dictation-menu, #pet-menu, .history-drawer, .drawer-scrim, .drop-overlay,
+  .toast, .jump-latest, .attachment-tray, .setup-callout, .recent-chats-box, .update-card, .update-progress-wrap
+).hidden,
+.leaving,
+.leaving .k-dialog {
+  opacity: 0;
+  translate: var(--from);
+  pointer-events: none;
+}
+
+@starting-style {
+  .menu,
+  .k-select-menu,
+  .model-popover,
+  .dictation-menu,
+  #pet-menu,
+  .history-drawer,
+  .drawer-scrim,
+  .drop-overlay,
+  .toast,
+  .jump-latest,
+  .attachment-tray,
+  .setup-callout,
+  .recent-chats-box,
+  .update-card,
+  .update-progress-wrap,
+  .k-overlay,
+  .k-dialog {
+    opacity: 0;
+    translate: var(--from);
+  }
+}
+
+/* --------------------------------------------------- views that replace each other */
+
+/* Only the new view fades. Two views fading at once would share the space and
+   make the layout jump. */
+.pane,
+.empty-state,
+.messages-container,
+#mic-row,
+.chat-title,
+.rename-input,
+.history-rename,
+.dictation-panel {
+  opacity: 1;
+  transition: opacity var(--t-fade) var(--ease);
+}
+.pane, .empty-state { translate: 0 0; transition: opacity var(--t-move) var(--ease), translate var(--t-move) var(--ease); }
+
+@starting-style {
+  .pane,
+  .empty-state,
+  .messages-container,
+  #mic-row,
+  .chat-title,
+  .rename-input,
+  .history-rename,
+  .dictation-panel { opacity: 0; }
+  .pane, .empty-state { translate: 0 8px; }
+}
+
+/* ---------------------------------------------------------------- icon swaps */
+
+/* Two icons on the same spot: the old one blurs out while the new one blurs in. */
+.icon-swap { display: grid; place-items: center; }
+.icon-swap > * {
+  grid-area: 1 / 1;
+  opacity: 1;
+  scale: 1;
+  filter: blur(0);
+  transition:
+    opacity var(--t-fade) var(--ease),
+    scale var(--t-fade) var(--ease),
+    filter var(--t-fade) var(--ease),
+    display var(--t-fade) allow-discrete;
+}
+.icon-swap > .hidden { opacity: 0; scale: 0.6; filter: blur(4px); }
+
+@starting-style {
+  .icon-swap > * { opacity: 0; scale: 0.6; filter: blur(4px); }
+}
+
+/* ------------------------------------------------------------- reduced motion */
+
+/* Keep a quick fade, drop everything that travels, spins or pulses. */
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fade: 100ms; --t-move: 100ms; }
+  .menu, .k-select-menu, .model-popover, .dictation-menu, #pet-menu, .history-drawer, .toast, .jump-latest,
+  .attachment-tray, .k-dialog { --from: 0 0; }
+  .pane, .empty-state { transition: opacity var(--t-fade) var(--ease); }
+  .icon-swap > *, .icon-swap > .hidden { scale: 1; filter: none; }
+}

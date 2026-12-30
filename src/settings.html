@@ -13,7 +13,6 @@
       <div class="sidebar-head">
         <div class="sidebar-title-row">
           <h1>Settings</h1>
-          <span class="shortcut-badge" aria-hidden="true">Ctrl K</span>
           <button type="button" id="sidebar-toggle" class="sidebar-icon-btn no-drag" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebar">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path class="sidebar-chevron" d="m16 9-3 3 3 3"/></svg>
           </button>
@@ -28,7 +27,8 @@
             <circle cx="11" cy="11" r="8"></circle>
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
-          <input type="text" id="search-input" spellcheck="false" placeholder="Search settings…" />
+          <input type="text" id="search-input" spellcheck="false" placeholder="Search" aria-label="Search settings" />
+          <span class="shortcut-badge" aria-hidden="true">Ctrl K</span>
         </div>
         <p id="search-status" class="search-status" aria-live="polite"></p>
       </div>
@@ -52,7 +52,7 @@
           <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
           </svg>
-          <span>Chat &amp; Summon</span>
+          <span>Chat</span>
         </button>
         <button type="button" data-tab="audio" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-audio">
           <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -69,7 +69,7 @@
             <line x1="8" y1="21" x2="16" y2="21"></line>
             <line x1="12" y1="17" x2="12" y2="21"></line>
           </svg>
-          <span>Pet &amp; System</span>
+          <span>Pet</span>
         </button>
         <button type="button" data-tab="recall" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-recall">
           <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -93,7 +93,7 @@
     <div class="content-container">
       <header class="titlebar-header">
         <div class="titlebar-drag-area"></div>
-        <button id="close" class="close-btn no-drag" title="Close" aria-label="Close settings">×</button>
+        <button id="close" class="close-btn no-drag" title="Close" aria-label="Close settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </header>
 
       <main id="scroll" class="main-content">
@@ -153,7 +153,7 @@
               </div>
               <div class="preference-row">
                 <div class="setting-copy"><span>Start fresh</span><p>Bloub forgets the current conversation. The chat is archived, not deleted.</p></div>
-                <button type="button" id="clear-memory-btn" class="k-action-btn danger">Archive current chat</button>
+                <button type="button" id="clear-memory-btn" class="k-action-btn">Archive current chat</button>
               </div>
             </div>
           </section>
@@ -162,35 +162,28 @@
         <!-- APPEARANCE PANE -->
         <div id="pane-look" class="pane hidden" role="tabpanel">
           <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Avatar</span></h2>
             <div class="well-body">
               <div class="setting-block">
                 <div class="setting-copy">
                   <h3>Expression</h3>
-                  <p>How Bloub reacts while on your desktop.</p>
                 </div>
                 <div class="pills" id="expr-pills"></div>
               </div>
               <div class="setting-block">
                 <div class="setting-copy">
                   <h3>Shape</h3>
-                  <p>Pick the outline that feels most like your companion.</p>
                 </div>
                 <div class="pills" id="shape-pills"></div>
               </div>
               <div class="setting-block">
                 <div class="setting-copy">
                   <h3>Color</h3>
-                  <p>Only the pet changes color; the interface stays neutral.</p>
                 </div>
                 <div id="color-row"></div>
               </div>
               <div class="setting-block setting-size-block">
                 <div class="setting-copy setting-copy-inline">
-                  <div>
-                    <h3>Size</h3>
-                    <p>Adjust the footprint of the pet.</p>
-                  </div>
+                  <h3>Size</h3>
                   <output id="size-val" class="size-val">200</output>
                 </div>
                 <input type="range" id="size-range" min="150" max="280" step="10" />
@@ -202,13 +195,13 @@
         <!-- CHAT & SUMMON PANE -->
         <div id="pane-chat" class="pane hidden" role="tabpanel">
           <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Summon &amp; Shortcut</span></h2>
+            <h2 class="well-head"><span class="well-title">Shortcut</span></h2>
             <div class="well-body">
               <div class="preference-row"><div class="setting-copy"><label for="chat-hotkey">Hotkey</label><p>Open chat from anywhere.</p><span id="hotkey-status"></span></div><div class="preference-controls"><input type="text" id="chat-hotkey" spellcheck="false" /><button type="button" id="hotkey-test-btn" class="k-action-btn">Test hotkey</button></div></div>
             </div>
           </section>
           <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Behavior &amp; Workspace</span></h2>
+            <h2 class="well-head"><span class="well-title">Behavior and workspace</span></h2>
             <div class="well-body">
               <div id="chat-tools-toggle-slot" class="toggle-slot"></div>
               <div id="chat-voice-toggle-slot" class="toggle-slot"></div>
@@ -269,8 +262,8 @@
               <ol class="guide-list">
                 <li>Open <button type="button" class="k-link-btn" id="audio-guide-aistudio">Google AI Studio</button> and sign in with a Google account.</li>
                 <li>Open the <button type="button" class="k-link-btn" id="audio-guide-pricing">Gemini API pricing page</button> and check the free tier limits.</li>
-                <li>In AI Studio → <b>Get API key</b> → <b>Create API key</b> — copy the key.</li>
-                <li>Paste it in Connections → Provider keys (choose Gemini).</li>
+                <li>In AI Studio, choose <b>Get API key</b>, then <b>Create API key</b>, and copy the key.</li>
+                <li>Paste it in Connections under Provider keys (choose Gemini).</li>
               </ol>
             </div>
           </section>
@@ -279,7 +272,7 @@
         <!-- PET PANE -->
         <div id="pane-pet" class="pane hidden" role="tabpanel">
           <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Startup &amp; Life</span></h2>
+            <h2 class="well-head"><span class="well-title">Startup and idle life</span></h2>
             <div class="well-body">
               <div id="autostart-toggle-slot" class="toggle-slot"></div>
               <div id="events-toggle-slot" class="toggle-slot"></div>
@@ -301,7 +294,7 @@
             </div>
           </section>
           <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Pet Actions &amp; Budgets</span></h2>
+            <h2 class="well-head"><span class="well-title">Pet actions and limits</span></h2>
             <div class="well-body">
               <div id="expr-access-slot" class="toggle-slot"></div>
               <div id="anim-access-slot" class="toggle-slot"></div>
@@ -316,7 +309,7 @@
             </div>
           </section>
           <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">File &amp; Terminal Access</span></h2>
+            <h2 class="well-head"><span class="well-title">Files and terminal</span></h2>
             <div class="well-body">
               <div id="file-access-slot" class="toggle-slot"></div>
               <div class="setting-group">
@@ -326,14 +319,14 @@
             </div>
           </section>
           <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Screens &amp; Vision</span></h2>
+            <h2 class="well-head"><span class="well-title">Screens and vision</span></h2>
             <div class="well-body">
               <div id="screenshot-all-slot" class="toggle-slot"></div>
               <div id="global-cursor-slot" class="toggle-slot"></div>
             </div>
           </section>
           <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Full Drive Access</span></h2>
+            <h2 class="well-head"><span class="well-title">Full drive access</span></h2>
             <div class="well-body">
               <div class="access-callout">
                 <div class="setting-copy">
@@ -348,10 +341,9 @@
               </div>
             </div>
           </section>
-          <section class="well danger-well collapsible open">
-            <h2 class="well-head"><span class="well-title">Leave</span></h2>
+          <section class="well quit-well open">
             <div class="well-body">
-              <button type="button" id="quit-btn" class="k-action-btn danger">Quit pet</button>
+              <button type="button" id="quit-btn" class="k-action-btn">Quit pet</button>
             </div>
           </section>
         </div>
@@ -359,7 +351,7 @@
         <!-- RECALL PANE -->
         <div id="pane-recall" class="pane hidden" role="tabpanel">
           <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Activity Recall</span></h2>
+            <h2 class="well-head"><span class="well-title">Recording</span></h2>
             <div class="well-body">
               <div class="setting-group">
                 <div id="recall-master-slot" class="toggle-slot"></div>
@@ -375,7 +367,7 @@
             </div>
           </section>
           <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Terminal Capture</span></h2>
+            <h2 class="well-head"><span class="well-title">Terminal capture</span></h2>
             <div class="well-body">
               <div id="recall-shell-slot" class="toggle-slot"></div>
               <div class="recall-status-row">
@@ -389,7 +381,7 @@
             </div>
           </section>
           <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Browser Link</span></h2>
+            <h2 class="well-head"><span class="well-title">Browser link</span></h2>
             <div class="well-body">
               <div class="setting-group">
                 <div class="preference-row">
@@ -402,7 +394,7 @@
                 <span id="recall-ext-status"></span>
                 <span class="recall-btn-row">
                   <button type="button" id="recall-ext-btn" class="k-action-btn">Prepare extension folder</button>
-                  <button type="button" id="recall-ext-github-btn" class="k-action-btn">bloub-link (ZIP) ↗</button>
+                  <button type="button" id="recall-ext-github-btn" class="k-action-btn">Download bloub-link (ZIP)</button>
                 </span>
               </div>
             </div>
@@ -448,22 +440,20 @@
         <!-- ABOUT PANE -->
         <div id="pane-about" class="pane hidden" role="tabpanel">
           <section class="well about-hero-well collapsible open">
-            <h2 class="well-head"><span class="well-title">About</span></h2>
             <div class="well-body">
               <div class="about-hero">
                 <div id="about-avatar-preview"></div>
                 <div class="about-hero-text">
                   <div class="about-title-row">
                     <h2 id="about-app-name">Bloub Pet</h2>
-                    <span class="version-tag" id="about-app-version">v1.1.2</span>
+                    <span class="version-tag" id="about-app-version"></span>
                   </div>
-                  <p class="about-desc">Interactive AI desktop pet companion powered by the Bloub avatar engine.</p>
                 </div>
               </div>
             </div>
           </section>
           <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Software Updates</span></h2>
+            <h2 class="well-head"><span class="well-title">Updates</span></h2>
             <div class="well-body">
               <div class="update-box">
                 <div class="update-mode-line" id="update-mode-line">—</div>
@@ -497,22 +487,22 @@
             </div>
           </section>
           <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">System &amp; Specifications</span></h2>
+            <h2 class="well-head"><span class="well-title">System</span></h2>
             <div class="well-body">
               <div class="specs-grid" id="specs-grid">
-                <div class="spec-row"><span class="spec-key">Run Mode</span><span class="spec-val" id="spec-run-mode">—</span></div>
-                <div class="spec-row"><span class="spec-key">Operating System</span><span class="spec-val" id="spec-os">—</span></div>
+                <div class="spec-row"><span class="spec-key">Run mode</span><span class="spec-val" id="spec-run-mode">—</span></div>
+                <div class="spec-row"><span class="spec-key">Operating system</span><span class="spec-val" id="spec-os">—</span></div>
                 <div class="spec-row"><span class="spec-key">Architecture</span><span class="spec-val" id="spec-arch">—</span></div>
                 <div class="spec-row"><span class="spec-key">Electron</span><span class="spec-val" id="spec-electron">—</span></div>
                 <div class="spec-row"><span class="spec-key">Chromium</span><span class="spec-val" id="spec-chrome">—</span></div>
                 <div class="spec-row"><span class="spec-key">Node.js</span><span class="spec-val" id="spec-node">—</span></div>
-                <div class="spec-row"><span class="spec-key">V8 Engine</span><span class="spec-val" id="spec-v8">—</span></div>
+                <div class="spec-row"><span class="spec-key">V8 engine</span><span class="spec-val" id="spec-v8">—</span></div>
                 <div class="spec-row"><span class="spec-key">Memory</span><span class="spec-val" id="spec-mem">—</span></div>
               </div>
             </div>
           </section>
           <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Resources &amp; Links</span></h2>
+            <h2 class="well-head"><span class="well-title">Links</span></h2>
             <div class="well-body">
               <div class="links-row">
                 <button type="button" class="resource-link" id="link-github"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.87c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.64-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.03A9.6 9.6 0 0 1 12 6.82c.85 0 1.71.11 2.51.34 1.91-1.3 2.75-1.03 2.75-1.03.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.84-2.34 4.69-4.58 4.94.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg><span class="resource-copy"><span>GitHub</span><small>Source code and project</small></span><svg class="resource-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
