@@ -7,6 +7,7 @@ import { clamp } from '../vendor/bot/math'
 import { YAW_MAX, PITCH_MAX, PITCH, SPIN } from '../vendor/ui/gaze'
 import { getBridge, makeBotSvg, type PetConfig, type CustomAnimSpec, type CustomAnimKeyframe, type GlobalCursorInfo } from './shared'
 import { BotEngine } from '../vendor/bot/engine'
+import { liveliness } from '../vendor/bot/face'
 import { mountChat } from './chat'
 import { createFramePacer, type FramePace } from './frame-pacer'
 
@@ -1081,9 +1082,14 @@ function updateDragExpression(dt: number) {
 
 let lastMs = 0
 
+/** Blinzelt er gerade oder gleich? Ein Blinzeln dauert nur 0,18 s und wirkt im Ruhetakt abgehackt. */
+function blinking(): boolean {
+  return liveliness(clock).lid < 1 || liveliness(clock + 0.05).lid < 1
+}
+
 /**
- * Tempo bis zum naechsten Bild. Ruhig ist der Bloub nur, wenn er blinzelt,
- * atmet und den Blick treiben laesst; alles andere bleibt fluessig.
+ * Tempo bis zum naechsten Bild. Ruhig ist der Bloub nur, solange er atmet und
+ * den Blick treiben laesst; alles andere bleibt fluessig.
  */
 function framePace(): FramePace {
   if (dragging || dragInertiaT > 0.001) return 'full'
@@ -1094,7 +1100,7 @@ function framePace(): FramePace {
   const resting = engine.state === 'idle' || engine.state === 'sleep'
   const gazeFading = hoverT > 0.001 && hoverT < 0.999
   const springing = dragVisualX !== 0 || dragVisualY !== 0 || dragVisualRot !== 0
-  if (!resting || gazeFading || springing || activeCustomAnim || clock < livelyUntil) return 'smooth'
+  if (!resting || gazeFading || springing || activeCustomAnim || clock < livelyUntil || blinking()) return 'smooth'
   return 'calm'
 }
 
