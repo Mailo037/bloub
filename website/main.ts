@@ -5,8 +5,10 @@ import { STATE_BY_ID, type StateId } from '../vendor/bot/states'
 import { EXTRA_STATES } from '../vendor/bot/states-extra'
 import { RAYON } from '../vendor/bot/repere'
 import { clamp, r2 } from '../vendor/bot/math'
+import { recoil, ramp } from '../vendor/bot/motion'
 import { YAW_MAX, PITCH_MAX, PITCH } from '../vendor/ui/gaze'
-import { makeBotSvg, paperFor, SVG_NS, SHAPE_LABELS, COLOR_LABELS } from '../src/shared'
+import { GazeFollower } from '../src/gaze-follow'
+import { makeBotSvg, markOn, SVG_NS, SHAPE_LABELS, COLOR_LABELS } from '../src/shared'
 import { iconStack, uiIcon } from '../src/ui/icons'
 import { fetchRelease, isRelease, releaseView, type Release, type ReleaseState } from './release'
 
@@ -30,10 +32,9 @@ interface Avatar {
   group: SVGGElement
   engine: BotEngine
   bot: ReturnType<typeof makeBotSvg>
-  hoverT: number
-  /** Ende eines Moves; danach zurueck auf 'idle'. 0 = keiner laeuft. */
+  gaze: GazeFollower
+  /** End of a move, then back to 'idle'. 0 = none is playing. */
   moveUntil: number
-  look: 'aim' | 'still' | 'free'
 }
 
 let shapeId = START_SHAPE
@@ -53,7 +54,7 @@ function mountAvatar(host: SVGSVGElement): Avatar {
   const group = document.createElementNS(SVG_NS, 'g')
   while (bot.svg.firstChild) group.appendChild(bot.svg.firstChild)
   host.appendChild(group)
-  return { host, group, engine, bot, hoverT: 0, moveUntil: 0, look: 'free' }
+  return { host, group, engine, bot, gaze: new GazeFollower(), moveUntil: 0 }
 }
 
 const hero = mountAvatar(byId('hero-bot').querySelector('svg')!)
@@ -64,35 +65,23 @@ const avatars = [hero, desk, studio]
 /** Ohne Bewegung: Blick der Pose, keine Drift. */
 const STILL: Look = { yaw: 0, pitch: 0, mix: 0, spin: 0, wander: 0 }
 
-/** Blickregel aus pet.ts (tickGaze), auf den Viewport statt aufs Pet-Fenster bezogen. */
+/** The gaze rule of pet.ts, for the page instead of the pet's window. */
 function aim(a: Avatar, rect: DOMRect, dt: number, recent: boolean) {
-  const def = STATE_BY_ID.get(a.engine.state)
-  let nx = 0
-  let ny = 0
-  if (pointer) {
-    nx = clamp((pointer.x - (rect.left + rect.width / 2)) / Math.max(1, window.innerWidth / 2), -1, 1)
-    ny = clamp((pointer.y - (rect.top + rect.height / 2)) / Math.max(1, window.innerHeight / 2), -1, 1)
+  let target: { yaw: number; pitch: number } | null = null
+  if (FOLLOW_CURSOR && pointer && recent && STATE_BY_ID.get(a.engine.state)?.baseFace) {
+    const nx = clamp((pointer.x - (rect.left + rect.width / 2)) / Math.max(1, window.innerWidth / 2), -1, 1)
+    const ny = clamp((pointer.y - (rect.top + rect.height / 2)) / Math.max(1, window.innerHeight / 2), -1, 1)
+    target = { yaw: nx * YAW_MAX, pitch: PITCH - ny * PITCH_MAX }
   }
-  const active = FOLLOW_CURSOR && !!pointer && recent && (def?.baseFace ?? false)
-  a.hoverT = clamp(a.hoverT + (active ? dt / 0.5 : -dt / 0.9))
-
-  if (a.hoverT > 0.001) {
-    const wander = active || reducedMotion.matches ? 0 : 1
-    a.engine.setLook({ yaw: nx * YAW_MAX, pitch: PITCH - ny * PITCH_MAX, mix: a.hoverT, spin: 0, wander }, clock)
-    a.look = 'aim'
-    return
-  }
-  const rest = reducedMotion.matches ? 'still' : 'free'
-  if (a.look !== rest) {
-    a.engine.setLook(rest === 'still' ? STILL : null, clock, 0.9)
-    a.look = rest
-  }
+  const look = a.gaze.step(dt, target)
+  if (reducedMotion.matches) a.engine.setLook(look ? { ...look, wander: 0, leanX: 0, leanY: 0 } : STILL, clock, 0)
+  else a.engine.setLook(look, clock, 0)
 }
 
-/** Huepfer aus dem Handoff: b = sin(14t)·e^(−4.5t)·0.14, unten bleibt am Boden. */
-function bounceTransform(t: number): string {
-  if (reducedMotion.matches || t < 0 || t >= 1.2) return ''
-  const b = Math.sin(t * 14) * Math.exp(-t * 4.5) * 0.14
+/** Wobble of a new shape. Starts softly, dies away, and the feet stay on the ground. */
+function wobble(t: number): string {
+  if (reducedMotion.matches || t < 0 || t >= 1.4) return ''
+  const b = recoil(t, 0, 2.2, 4.2) * ramp(t, 0, 0.12) * 0.14
   const sy = 1 - b
   const sx = 1 + b * 0.7
   return `translate(0 ${r2((1 - sy) * RAYON)}) scale(${sx.toFixed(4)} ${sy.toFixed(4)})`
@@ -113,7 +102,7 @@ function tick(ms: number) {
   clock += dt
 
   const ink = COLOR_BY_ID.get(colorId)?.hex ?? '#3b93f0'
-  const squash = bounceTransform(clock - bounceAt)
+  const squash = wobble(clock - bounceAt)
   const recent = performance.now() - lastPointerMove < 3500
 
   for (const a of avatars) {
@@ -195,7 +184,7 @@ for (const color of COLORS) {
   btn.title = label
   btn.setAttribute('aria-label', label)
   btn.style.background = color.hex
-  btn.style.color = paperFor(color.hex)
+  btn.style.color = markOn(color.hex)
   btn.append(uiIcon('check', 14))
   btn.addEventListener('click', () => pickColor(color.id))
   colorList.append(btn)
