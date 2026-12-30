@@ -109,6 +109,8 @@ function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 're
       '- If the user asks you to stop animating or calm down, call `pet_stop_animation` (or `pet_animate` with "stop").',
       '- REACTION animations live in `pet_animate` too: the moment you figure something out or find what you were looking for, call `aha` (joyful hop with wide eyes). ' +
         'Whenever something fails or goes wrong, call `ohno` (worried head shake). Use them spontaneously — they run alongside your answer.',
+      '- Moods with a ready-made animation: `celebrate` (a real success), `love` (someone is kind to you), `laugh` (a good joke), `cry` (sad news), ' +
+        '`wave` (hello or goodbye), `dance`, `juggle`, `spin`, `bounce` (just for fun), `melt` (too hot, overwhelmed or embarrassed).',
       '- `pet_custom_animate` lets you design your own animation with keyframes: choose kind=body, kind=expression, or kind=both. ' +
         'With kind=both the body and expression tracks play in parallel and you wait until both are finished.',
       '',
