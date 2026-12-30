@@ -5,6 +5,8 @@ reacts to what happens and answers when you talk to it.
 
 [Website](https://mailo037.github.io/bloub/) · [Download](https://github.com/Mailo037/bloub/releases/latest)
 
+![Bloub's moves: bounce, spin, wave, dance, juggle, love, laugh, cry, celebrate, yawn, sneeze and melt](docs/images/moves.gif)
+
 ## What it does
 
 - **Lives on your desktop.** Drag it across monitors, write to it in the small chat underneath, double-click it for the chat window, right-click it for the menu.
@@ -14,6 +16,11 @@ reacts to what happens and answers when you talk to it.
 - **Has a full chat window.** Search your chats, follow each work step, attach files and images, copy code, retry with one click.
 - **Listens and speaks.** Dictate a message or talk to it live.
 - **Helps on your PC.** It can read and edit files in folders you grant, search them, look at your screen and remember things. Terminal access is off until you allow it.
+
+<p>
+  <img src="docs/images/chat.png" alt="Chat window with an answer, a list and a table" height="420">
+  <img src="docs/images/appearance.png" alt="Appearance settings with expressions and shapes" height="420">
+</p>
 
 ## Install
 
