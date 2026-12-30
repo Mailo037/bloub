@@ -42,11 +42,13 @@ Each test is one file and exits with an error code when it fails.
 Plain Node:
 
 ```bash
-node tools/test-animations.cjs            # every avatar state, and that the AI's list matches
+node tools/test-animations.cjs            # every avatar state and every change between two: no jumps, no standstill
+node tools/test-turns.cjs                 # stopping, queuing and restarting an answer
 node tools/test-persistent-chats.cjs
 node tools/test-live-voice.cjs
 node tools/test-backend-credentials.cjs
 node tools/test-transcription.cjs
+node tools/test-recall-pause.cjs          # nothing is recorded while it is off or paused
 node tools/test-chat-tools.cjs            # expects Windows paths
 ```
 
@@ -59,7 +61,10 @@ pnpm exec electron tools/test-chat-activity.cjs
 pnpm exec electron tools/test-pet-controls.cjs     # the bar under Bloub, every state
 pnpm exec electron tools/test-pet-toolbar.cjs      # opens the chat window, chat composer
 pnpm exec electron tools/test-pet-composer-repro.cjs
-pnpm exec electron tools/test-settings-layout.cjs
+pnpm exec electron tools/test-check-in.cjs         # check-ins, drawings and dropped drives across the windows
+pnpm exec electron tools/test-settings-layout.cjs      # plain texts, nothing cut off, no lines
+pnpm exec electron tools/test-settings-search.cjs      # every setting can be found
+pnpm exec electron tools/test-settings-controls.cjs    # shortcuts, folders, recordings, keys
 pnpm exec electron tools/test-settings-sidebar.cjs
 pnpm exec electron tools/test-settings-credentials.cjs   # needs the system's encryption
 ```

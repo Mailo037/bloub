@@ -6,13 +6,14 @@ and this one disagree, ask which one is right, then fix the other.
 ## Design language
 
 - **Feel**: a quiet dark room with one lively character in it. The app steps back, Bloub does the acting.
-- **Surface**: things stand out by a lighter grey fill. No outlines: no borders around cards, buttons, inputs, menus or dialogs, and no rings around what is selected.
-- **Shape**: one radius, 12 px. 6 px for things nested in a rounded box. Fully round only for dots, knobs and swatches.
+- **Surface**: things stand out by a lighter grey fill. No outlines and no lines: no borders around cards, buttons, inputs, menus or dialogs, no rings around what is selected, no rules between rows.
+- **Shape**: round, like Bloub. Whatever is one line high is a pill or a circle: buttons, inputs, tabs, menu entries, chips. Cards, menus and dialogs have 22 px corners, blocks inside them 16 px.
 - **Colour**: neutral greys, one text colour at four strengths, one blue accent for the main action and the "on" state. Red only for destructive actions and errors.
 - **Type**: Segoe UI, 13 px in the windows, 14 px for chat text. Weights 400 to 650. Sentence case, never all caps.
-- **Motion**: 120 to 260 ms, one ease-out curve. Everything fades in and out, buttons give a little when pressed.
+- **Motion**: like something with weight. Hover and fades are quick, whatever moves lands on a soft spring. Nothing is linear, nothing jumps, buttons give a little when pressed.
+- **Words**: short and plain, as if said to a friend. The person never needs to know a technical term.
 - **Signature**: Bloub itself. It waves on start, laughs at jokes, throws confetti and yawns before it sleeps. The windows never compete with it.
-- **Never**: pills, outlines, gradients, glows, all caps, taglines and helper lines that repeat the title.
+- **Never**: outlines, lines, square corners, gradients, glows, all caps, taglines and helper lines that repeat the title.
 
 ## Tokens
 
@@ -23,7 +24,6 @@ and this one disagree, ask which one is right, then fix the other.
 | | `--raised` | `#2a2a2a` | menus, buttons, inputs on a card |
 | | `--hover` | `#343434` | hover |
 | | `--active` | `#404040` | selected, switched off track |
-| | `--line` | white 8 % | table rows |
 | Text | `--text` | `#eeeeee` | main text |
 | | `--text-2` / `-3` / `-4` | 72 / 56 / 36 % | labels / hints / disabled, scrollbar |
 | Accent | `--accent` | `#2563eb` | main action, switch on |
@@ -31,10 +31,15 @@ and this one disagree, ask which one is right, then fix the other.
 | Status | `--danger` | `#ef4444` | destructive actions, errors |
 | | `--danger-hover`, `-soft`, `-tint` | derived | hover, red text, tinted fill |
 | | `--ok`, `--warn` | `#3fa37c`, `#cf9a48` | saved or connected, partial problem |
-| Radius | `--radius`, `--radius-sm` | 12 px, 6 px | everything, nested things |
+| Radius | `--round` | 999 px | everything one line high, circles |
+| | `--radius`, `--radius-sm` | 22 px, 16 px | cards, menus, dialogs / blocks and rows inside them |
 | Floating | `--shadow`, `--scrim` | | menus and dialogs, dimmed page behind a dialog |
-| Motion | `--t-fast`, `--t-fade`, `--t-move` | 120, 180, 260 ms | hover, fade, things that move |
-| | `--ease` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | all of them |
+| Motion | `--t-fast`, `--t-fade`, `--t-move` | 120, 180, 260 ms | hover, fade, leaving |
+| | `--t-spring` | 420 ms | everything that arrives or changes its size |
+| | `--ease` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | hover and fades |
+| | `--spring` | 4 % past the goal | surfaces: bar, menus, cards, dialogs |
+| | `--bounce` | 16 % past the goal | small round things: switch knob, buttons, swatches |
+| | `--ease-loop` | slow at both ends | things that repeat |
 | Type | `--font`, `--mono` | Segoe UI, Consolas | text, code |
 
 Components use tokens only. `src/style.css` adds one for the pet window, because
@@ -70,8 +75,29 @@ the answer appear below it.
   field is empty, send when there is text, stop while Bloub answers.
 - Recording and live voice replace the row inside the bar, not the bar.
 - Esc goes one step back: end the talk, stop the answer, hide the answer, shrink.
+- A click that comes just after Stop has turned into Talk was meant for Stop and does nothing.
+- A recording can be thrown away with the X on its left, with Esc too.
+- Read aloud and hide sit below the answer, so they never cover its text.
+- One note at a time says what Bloub is doing. It makes room when there is an answer and a
+  draft, and the rows below follow with a curve.
 - With the mouse away it shrinks to a grip, but not while Bloub answers, a draft is
   being written or a fresh answer has not had time to be read. It never disappears.
+- Beside the bar the desktop gets the clicks. A new part goes into `DOCK_PARTS` in `src/pet.ts`.
+
+**Settings.** Everybody has to find their way without help.
+
+- Eight pages, named after what people look for: AI model, Appearance, Chat, Voice,
+  Behavior, Permissions, Activity, About. Nothing is folded away.
+- One child of `.well-body` is one setting: name on the left, one sentence on what it
+  does, the control on the right (`.preference-row`). No sentence if the name says it all.
+- Name a switch after what happens when it is on ("Read answers aloud").
+- No technical words. If one can't be avoided, the sentence explains it.
+- The search looks through every row of every page (`src/settings-search.ts`): names,
+  sentences, options and `data-search`. Put other words people may type into `data-search`,
+  in English and German. `tools/test-settings-search.cjs` fails for a setting that can't be found.
+  The down arrow leads into the results. Enter changes nothing, so nobody flips a switch by accident.
+- Changes save by themselves. Only keys and new models have a button.
+- Shortcuts are recorded by pressing them (`createHotkey`), never typed.
 
 ## Motion
 
@@ -79,6 +105,10 @@ the answer appear below it.
   float fade both ways; add new ones to its first list. Blocks inside a page only
   fade in, because two fading at once would push each other around; give them the
   class `reveal`.
+- What arrives or changes its size uses `--spring` or `--bounce` with `--t-spring`, what
+  leaves uses `--t-fade`. `linear` is only for things that turn or fill at a steady pace.
+- Things that follow the mouse use a spring from `src/spring.ts`, so they keep their
+  speed when the target changes and never restart.
 - To remove an element, call `leave(el)`. It adds `.leaving`, waits for the fade and
   then removes the node.
 - An icon that changes its meaning uses `iconSwap()`: the old one blurs out while
@@ -89,7 +119,17 @@ the answer appear below it.
 ### Bloub's animations
 
 The states from the reference video are in `vendor/bot/states.ts`, our own moves in
-`vendor/bot/states-extra.ts`. The rules for a pose are at the top of that file.
+`vendor/bot/states-extra.ts`. The rules for a pose are at the top of that file, the
+curves in `vendor/bot/motion.ts`.
+
+- **Never linear.** Weight goes up slower and falls faster, and it swings out at the end.
+- **Never still.** Bloub breathes and glances around, also while it listens or thinks.
+- **Never a jump.** Eyes and extras travel from one place to the next on a curve. Between
+  two moves the engine carries on with the speed the body already has.
+- **Everything follows something.** Eyes first, then the body, then what it carries.
+
+`tools/test-animations.cjs` measures this for every move and every change between two
+moves: the largest step per frame, sudden changes of speed, and whether the eyes stay inside the body.
 
 | Trigger | Animation |
 |---|---|
@@ -112,8 +152,8 @@ The states from the reference video are in `vendor/bot/states.ts`, our own moves
 | Focus ring after Tab | Without a mouse there is no other way to see where you are. Clicks, Esc and scripts never show it. |
 | Solid red button | Only the last confirm button in a dialog. Everywhere else red is text or a tint. |
 | Round voice orb | It is a level meter that grows with the sound, not a button. |
-| Lines between table rows | Fills cannot separate rows that sit this close. |
-| The sidebar, settings sections, the activity list and the pet dock animate their size | The only layout animations, all on small trees. |
+| Lines in Windows contrast themes | Such a theme replaces every fill, so without lines nothing could be told apart. One block in `src/ui/kit.css`, no other theme shows them. |
+| The settings sidebar, the activity list and the bar under Bloub animate their size | The only layout animations, all on small trees. |
 | Tray menu is native | The operating system draws it. |
 | `accentColor` on the chat and settings window | Windows 11 draws a line around every window. In the background colour it cannot be seen. |
 | `title` tooltips are native | The windows are small, a custom tooltip would be cut off at the edge. |

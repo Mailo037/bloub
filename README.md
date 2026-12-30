@@ -12,6 +12,7 @@ reacts to what happens and answers when you talk to it.
 - **Lives on your desktop.** Drag it across monitors, write to it in the small chat underneath, double-click it for the chat window, right-click it for the menu.
 - **Has a character.** It waves hello, dances, juggles, laughs at jokes, throws confetti when something works out and yawns before it falls asleep. Stroke it with the mouse and it shows you a heart.
 - **Looks how you like.** 19 shapes, 22 colors, many expressions and an adjustable size.
+- **Easy to set up.** Every setting is explained in one plain sentence, and the search finds it, in English or German.
 - **Uses the model you choose.** OpenAI, Claude, OpenRouter, or local models through Ollama and LM Studio.
 - **Has a full chat window.** Search your chats, follow each work step, attach files and images, copy code, retry with one click.
 - **Listens and speaks.** Dictate a message or talk to it live.
@@ -30,7 +31,7 @@ Get the latest version from the [releases page](https://github.com/Mailo037/blou
 - **Portable**: one file, starts without installing.
 - **Portable ZIP**: unpack and run.
 
-Then open Settings → Connections and add your model.
+Then open Settings → AI model and add your key.
 
 ## License
 
