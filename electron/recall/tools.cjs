@@ -53,7 +53,7 @@ const TIMELINE_SEARCH = {
   description:
     'Full-text search over the recorded activity history (terminal commands, app focus switches, browser actions). ' +
     'Time filters accept ms epoch OR ISO strings OR relative like "-2h". Newest first. ' +
-    'Requires the user to have Activity Recall enabled in Pad settings.',
+    'Requires "Record my activity" to be on in Settings → Activity.',
   parameters: {
     type: 'object',
     properties: {

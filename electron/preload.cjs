@@ -29,7 +29,6 @@ contextBridge.exposeInMainWorld('bloubPet', {
   attachData: (payload) => ipcRenderer.invoke('chat:attach-data', payload),
   onPlayState: (cb) => ipcRenderer.on('pet:play-state', (_e, id, duration) => cb(id, duration)),
   onAnimationHold: (cb) => ipcRenderer.on('pet:anim-hold', (_e, hold) => cb(hold)),
-  onChatVisibility: (cb) => ipcRenderer.on('ui:chat-visibility', (_e, visible) => cb(visible)),
   onCustomAnim: (cb) => ipcRenderer.on('pet:custom-anim', (_e, spec) => cb(spec)),
   notifyCustomAnimDone: (id) => ipcRenderer.send('pet:custom-anim-done', id),
   // globaler Cursor ueber alle Monitore (Main pollt screen.getCursorScreenPoint)
@@ -41,18 +40,17 @@ contextBridge.exposeInMainWorld('bloubPet', {
   // chat window & multi-chat
   sendChat: (payload) => ipcRenderer.invoke('chat:send', payload),
   retryChat: (chatId) => ipcRenderer.invoke('chat:retry', { chatId }),
-  showChat: () => ipcRenderer.send('ui:show-chat'),
   abortChat: (chatId) => ipcRenderer.send('chat:abort', chatId),
-  hideChat: () => ipcRenderer.send('ui:hide-chat'),
   onChatEvent: (cb) => ipcRenderer.on('chat:event', (_e, ev) => cb(ev)),
   testProvider: () => ipcRenderer.invoke('chat:test-provider'),
   clearMemory: () => ipcRenderer.invoke('chat:clear-memory'),
   getApiKeyStatus: () => ipcRenderer.invoke('chat:get-api-key-status'),
   setApiKey: (key) => ipcRenderer.invoke('chat:set-api-key', key),
   setHotkey: (combo) => ipcRenderer.invoke('hotkey:set', combo),
-  testHotkey: (combo) => ipcRenderer.invoke('hotkey:test', combo),
+  getHotkeyStatus: () => ipcRenderer.invoke('hotkey:status'),
   setGrantSecrets: (path, allowSecrets) => ipcRenderer.invoke('grants:set-secrets', path, allowSecrets),
   removeGrant: (path) => ipcRenderer.invoke('grants:remove', path),
+  addGrant: () => ipcRenderer.invoke('grants:add'),
 
   // Multi-chat management
   listChats: () => ipcRenderer.invoke('chat:list'),
@@ -68,6 +66,7 @@ contextBridge.exposeInMainWorld('bloubPet', {
 
   // Compact separate chat window controls
   openChatWindow: () => ipcRenderer.send('ui:open-chat-window'),
+  chatReady: () => ipcRenderer.send('chat:ready'),
   closeChatWindow: () => ipcRenderer.send('ui:close-chat-window'),
   minimizeChatWindow: () => ipcRenderer.send('ui:minimize-chat-window'),
   maximizeChatWindow: () => ipcRenderer.send('ui:maximize-chat-window'),

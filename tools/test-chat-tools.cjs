@@ -72,6 +72,18 @@ async function main() {
   const envSearch = await tools.executeTool('fs_search', JSON.stringify({ path: grantPath, pattern: 'SECRET' }), grants)
   check('search skips secrets', !envSearch.content.includes('.env'))
 
+  // Folders inside each other: the closest one decides, no matter which was added first
+  const inner = path.join(grantPath, 'src')
+  fs.writeFileSync(path.join(inner, '.env'), 'INNER_TOKEN=1')
+  for (const [outerOpen, innerOpen] of [[true, false], [false, true]]) {
+    const both = [{ path: grantPath, allowSecrets: outerOpen }, { path: inner, allowSecrets: innerOpen }]
+    for (const order of [both, [...both].reverse()]) {
+      const read = async (p) => (await tools.executeTool('fs_read', JSON.stringify({ path: path.join(grantPath, p) }), order)).ok
+      check('closest folder decides about secret files', await read('.env') === outerOpen && await read('src/.env') === innerOpen)
+    }
+  }
+  fs.rmSync(path.join(inner, '.env'))
+
   // Validierung vor execute
   const badArgs = await tools.executeTool('fs_read', JSON.stringify({ path: 'src/main.js', extra: 1 }), grants)
   check('unexpected property rejected', badArgs.isError === true && badArgs.content.includes('unexpected property'))
@@ -171,7 +183,7 @@ async function main() {
   check('fs_edit old not found', editMissing.isError === true && editMissing.content.includes('not found'))
 
   const writeDenied = await tools.executeTool('fs_write', JSON.stringify({ path: 'src/new.txt', content: 'x' }), { grants, fileAccess: 'read' })
-  check('fs_write denied with read', writeDenied.isError === true && writeDenied.content.includes('write access disabled'))
+  check('fs_write denied with read', writeDenied.isError === true && writeDenied.content.includes('write access is off'))
 
   const writeNone = await tools.executeTool('fs_write', JSON.stringify({ path: 'src/new.txt', content: 'x' }), { grants, fileAccess: 'none' })
   check('fs_write denied with none', writeNone.isError === true)
@@ -201,7 +213,7 @@ async function main() {
   check('screenshot mentions image', shotOk.content.includes('Screenshot'))
 
   const shellNoPerm = await tools.executeTool('shell_exec', JSON.stringify({ command: 'echo hi' }), { grants })
-  check('shell_exec denied without shellEnabled', shellNoPerm.isError === true && shellNoPerm.content.includes('Terminal access is disabled'))
+  check('shell_exec denied without shellEnabled', shellNoPerm.isError === true && shellNoPerm.content.includes('Terminal commands are off'))
 
   const shellOkTest = await tools.executeTool('shell_exec', JSON.stringify({ command: process.platform === 'win32' ? 'echo hi' : 'echo hi' }), { grants, shellEnabled: true })
   if (shellOkTest.ok) {
@@ -215,7 +227,7 @@ async function main() {
   const memPath = path.join(root, 'memory.json')
   const memCtx = { grants, memoryFilePath: memPath }
   const memDenied = await tools.executeTool('memory_write', JSON.stringify({ key: 'a', value: 'b' }), { grants })
-  check('memory_write disabled without memoryFilePath', memDenied.isError === true && memDenied.content.includes('memory disabled'))
+  check('memory_write disabled without memoryFilePath', memDenied.isError === true && memDenied.content.includes('memory is off'))
 
   const memWrite = await tools.executeTool('memory_write', JSON.stringify({ key: 'user.name', value: 'Alex' }), memCtx)
   check('memory_write ok', memWrite.ok && memWrite.content.includes('user.name'))

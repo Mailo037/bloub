@@ -149,13 +149,13 @@ async function run() {
       memoryFilePath: memFile,
       memoryEnabled: false
     })
-    check('memory_write denied when memoryEnabled: false', disabledWrite.isError === true && disabledWrite.content.includes('disabled'))
+    check('memory_write denied when memoryEnabled: false', disabledWrite.isError === true && disabledWrite.content.includes('memory is off'))
 
     const disabledGet = await tools.executeTool('memory_get', JSON.stringify({ key: 'test' }), {
       memoryFilePath: memFile,
       memoryEnabled: false
     })
-    check('memory_get denied when memoryEnabled: false', disabledGet.isError === true && disabledGet.content.includes('disabled'))
+    check('memory_get denied when memoryEnabled: false', disabledGet.isError === true && disabledGet.content.includes('memory is off'))
 
     // Test write with memoryEnabled: true
     const enabledWrite = await tools.executeTool('memory_write', JSON.stringify({ key: 'project', value: 'Bloub Pet' }), {

@@ -159,19 +159,19 @@ function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 're
     shellEnabled
       ? '- `shell_exec` lets you run terminal commands on the user\'s machine (user has opted in). ' +
         'Be careful, helpful and explicit: only run commands that are safe and relevant, never destructive ones without asking.'
-      : '- Terminal commands are disabled — the user has not enabled "Terminal access" in Pad settings yet.',
+      : '- Terminal commands are disabled. The user can turn on "Run commands" in Settings → Permissions.',
     memoryEnabled
       ? '- You have a persistent MEMORY that survives across chat sessions: use `memory_write` to save stable facts ' +
         'about the user (name, preferences, projects, important dates) and `memory_get` to recall them. ' +
         'At the start of a conversation, check memory to remember who you are talking to; save new important facts as you learn them.'
-      : '- Persistent memory is disabled — the user has not enabled "Memory" in Pad settings yet.',
+      : '- Persistent memory is disabled. The user can turn on "Remember things about me" in Settings → Chat.',
     recallEnabled
       ? '- ACTIVITY RECALL is enabled: `timeline_search` (full-text over recorded activity), `terminal_history` (executed ' +
         'commands with cwd + exit code — ideal for "what did I run / how do I undo it"), `browser_actions` (web posts/forms ' +
         'the user submitted) and `timeline_context` (compact "what was I doing" digest). All timestamps in tool results are ' +
         'LOCAL time. Use these tools whenever the user asks what they did, ran or posted. If recall answers come back empty, ' +
         'say so plainly — never invent history.'
-      : '- Activity recall is disabled — the user has not enabled "Recall" in Pad settings yet.',
+      : '- Activity recall is disabled. The user can turn on "Record my activity" in Settings → Activity.',
     fileAccess === 'none'
       ? 'File access is disabled — no filesystem tools are available.'
       : (grants && grants.length > 0)
@@ -180,7 +180,7 @@ function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 're
             'Use fs_write to create or replace a file, and fs_edit to replace a unique text fragment. ' +
             'Be careful — write changes are permanent.'
           : 'Granted workspace folders give you READ access: you can list, read and search files inside them. ' +
-            'Write operations are disabled. Ask the user to enable "read/write" in Pad settings if you need to edit files.')
+            'Write operations are disabled. Ask the user to set "File access" to "Read and change" in Settings → Permissions if you need to edit files.')
         : 'Granted workspace folders are needed to access files. The user can drop a folder onto the bloub to grant access.'
   )
 
@@ -233,11 +233,27 @@ function chatDefaults() {
  * - memoryFilePath: Pfad der persistenten Memory-Datei (aus userData)
  * - onDrawPath({ points, color }) bewegt den Bloub ueber den Bildschirm und malt eine Linie
  */
+/** Why a check-in was cut off: a real message came in. */
+const REPLACED = Symbol('replaced')
+const STOPPED = { ok: false, content: '(stopped by the user)', isError: true }
+
+/** The result of a tool, or `STOPPED` as soon as the person presses Stop: nobody waits for a slow command. */
+function untilStopped(work, signal) {
+  if (signal.aborted) return Promise.resolve(STOPPED)
+  return new Promise((resolve, reject) => {
+    const stop = () => resolve(STOPPED)
+    signal.addEventListener('abort', stop, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
+  })
+}
+
 function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFilePath, onDrawPath }) {
   const activeRuns = new Map()
+  /** The newest run of each chat, also after it ended. An older one has nothing left to say. */
+  const latestRuns = new Map()
+  /** Per chat a promise that resolves once its newest run has written down everything. */
+  const endings = new Map()
   let autopilotAbort = null
-  /** Nicht abgeschlossener Text des letzten Laufs je Chat — fuer "..." beim naechsten Summon. */
-  const pendingTailByChat = new Map()
   /** Screenshots aus desktop_screenshot je Chat: verhindert Cross-Chat Kontext-Leakage. */
   const pendingScreenshotsByChat = new Map()
 
@@ -349,8 +365,9 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
   }
 
   /** Tool-Kontext fuer executeTool — von User-Turns und Autopilot-Ticks geteilt. */
-  function buildToolCtx(cfgChat, targetChatId, sendWithChatId) {
+  function buildToolCtx(cfgChat, targetChatId, sendWithChatId, signal) {
     return {
+      signal,
       grants: cfgChat.grants,
       fileAccess: cfgChat.fileAccess || 'read',
       shellEnabled: !!cfgChat.shellEnabled,
@@ -366,7 +383,8 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
       takeScreenshot: typeof takeScreenshot === 'function'
         ? async () => {
             const shot = await takeScreenshot()
-            if (shot.ok && targetChatId) {
+            // Stopped in the meantime: the picture must not go out with the next message.
+            if (shot.ok && targetChatId && !signal?.aborted) {
               const list = pendingScreenshotsByChat.get(targetChatId) || []
               list.push(shot)
               pendingScreenshotsByChat.set(targetChatId, list)
@@ -392,12 +410,29 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
     if (activeRuns.has(targetChatId)) {
       activeRuns.get(targetChatId).abort()
     }
+    // The person comes first: a check-in on Bloub's own initiative makes way without a word.
+    if (autopilotAbort) {
+      autopilotAbort.abort(REPLACED)
+      autopilotAbort = null
+    }
     const ac = new AbortController()
     activeRuns.set(targetChatId, ac)
+    latestRuns.set(targetChatId, ac)
 
+    // A run that was replaced may take a while to notice, for example inside a tool.
+    // Its events carry the same chat id, so they would land in the answer after it.
     const sendWithChatId = (ev) => {
-      send({ ...ev, chatId: targetChatId })
+      if (latestRuns.get(targetChatId) === ac) send({ ...ev, chatId: targetChatId })
     }
+
+    // The run before this one writes down its last results first. In between, a question
+    // would tear a tool call and its result apart, and AI services refuse such a chat.
+    const before = endings.get(targetChatId)
+    let ended
+    const ending = new Promise((resolve) => { ended = resolve })
+    endings.set(targetChatId, ending)
+    if (before) await Promise.race([before, new Promise((resolve) => setTimeout(resolve, 3000))])
+    pendingScreenshotsByChat.delete(targetChatId)
 
     const cfgChat = getCfg().chat
     // Budgets gelten pro Turn ueber alle Hops hinweg
@@ -449,7 +484,6 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
               case 'token':
                 assistantText += ev.text
                 hadTextSegment = true
-                pendingTailByChat.set(targetChatId, true)
                 sendWithChatId({ type: 'token', text: ev.text })
                 break
               case 'tool_call':
@@ -510,14 +544,14 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
           const serial = runnable.filter((tc) => SERIAL_TOOLS.has(tc.name))
           const parallel = runnable.filter((tc) => !SERIAL_TOOLS.has(tc.name))
 
-          const toolCtx = buildToolCtx(cfgChat, targetChatId, sendWithChatId)
+          const toolCtx = buildToolCtx(cfgChat, targetChatId, sendWithChatId, ac.signal)
 
           // Ergebnisse rueckfuehren an die Original-Reihenfolge der Calls
           const results = new Array(toolCalls.length)
           for (const [idx, res] of skipped) results[idx] = res
           const runOne = async (tc, idx) => {
-            const result = await toolsMod.executeTool(tc.name, tc.argsJson, toolCtx)
-            if (!result.ok) {
+            const result = await untilStopped(toolsMod.executeTool(tc.name, tc.argsJson, toolCtx), ac.signal)
+            if (!result.ok && !ac.signal.aborted) {
               sendWithChatId({ type: 'note', text: `⚠ ${(result.content || '').slice(0, 80)}` })
             }
             results[idx] = result
@@ -529,13 +563,14 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
           }
           // Serial-Batch: nacheinander, damit kein Zustand kollidiert
           for (const tc of serial) {
+            if (ac.signal.aborted) break
             await runOne(tc, toolCalls.indexOf(tc))
           }
 
           // Tool-Ergebnisse in Original-Reihenfolge persistieren
           for (let i = 0; i < toolCalls.length; i++) {
             const tc = toolCalls[i]
-            const result = results[i] || { ok: false, content: '(tool not executed)', isError: true }
+            const result = results[i] || (ac.signal.aborted ? STOPPED : { ok: false, content: '(tool not executed)', isError: true })
             history.appendRecord(userData, {
               role: 'tool',
               toolCallId: tc.id,
@@ -543,6 +578,11 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
               content: result.content ?? '',
               isError: result.isError
             }, targetChatId)
+          }
+          if (ac.signal.aborted) {
+            history.appendRecord(userData, { role: 'assistant', content: '', truncated: true }, targetChatId)
+            sendWithChatId({ type: 'done', truncated: true })
+            return
           }
           if (++hop >= MAX_TOOL_HOPS) {
             history.appendRecord(userData, { role: 'user', parts: [{ type: 'text', text: '(system note: tool budget exhausted — answer now)' }] }, targetChatId)
@@ -557,7 +597,6 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
           content: assistantText,
           truncated: truncated || undefined
         }, targetChatId)
-        pendingTailByChat.set(targetChatId, truncated)
         sendWithChatId({ type: 'done', truncated, usage: undefined })
         return
       }
@@ -565,6 +604,8 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
       if (activeRuns.get(targetChatId) === ac) {
         activeRuns.delete(targetChatId)
       }
+      ended()
+      if (endings.get(targetChatId) === ending) endings.delete(targetChatId)
     }
   }
 
@@ -573,6 +614,10 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
       if (activeRuns.has(chatId)) {
         activeRuns.get(chatId).abort()
         activeRuns.delete(chatId)
+      } else if (autopilotAbort) {
+        // Nothing of its own runs in this chat, so what the person sees and stops is a check-in.
+        autopilotAbort.abort()
+        autopilotAbort = null
       }
     } else {
       for (const ac of activeRuns.values()) ac.abort()
@@ -599,10 +644,12 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
    * silent=true: keinerlei Text-Events gehen an den Renderer, nur Tool-
    * Aktionen (Animationen, Zeichnen ...) sind sichtbar.
    */
-  async function runAutopilot(send, { silent = false } = {}) {
+  async function runAutopilot(emit, { silent = false } = {}) {
     if (activeRuns.size > 0 || autopilotAbort) return
     const ac = new AbortController()
     autopilotAbort = ac
+    const replaced = () => ac.signal.reason === REPLACED
+    const send = (ev) => { if (!replaced()) emit(ev) }
     try {
       const cfgChat = getCfg().chat
       const base = buildNormalizedRequest(budgetedRecords(cfgChat.maxHistoryTurns), !!cfgChat.toolsEnabled)
@@ -643,7 +690,12 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
             }
           }
         )
-        if (hadError || ac.signal.aborted) return
+        if (hadError) return
+        // Stopped by the person: whoever shows this turn has to hear that it is over.
+        if (ac.signal.aborted) {
+          if (!silent) send({ type: 'done', truncated: true })
+          return
+        }
         if (toolCalls.length === 0 || ++hop >= 3) {
           if (!silent) send({ type: 'done', truncated: false })
           return
@@ -651,14 +703,14 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
         if (!silent) send({ type: 'tools' })
         // Budgets auch im Autopilot anwenden
         const { runnable, skipped } = budgetBatch(toolCalls, budgetState)
-        const toolCtx = buildToolCtx(cfgChat, 'default', send)
+        const toolCtx = buildToolCtx(cfgChat, 'default', send, ac.signal)
         const results = await Promise.all(
-          runnable.map((tc) => toolsMod.executeTool(tc.name, tc.argsJson, toolCtx))
+          runnable.map((tc) => untilStopped(toolsMod.executeTool(tc.name, tc.argsJson, toolCtx), ac.signal))
         )
         messages.push({ role: 'assistant', content: assistantText, toolCalls })
         for (let i = 0; i < toolCalls.length; i++) {
           const result = skipped.get(i) || (results[runnable.indexOf(toolCalls[i])] || { ok: false, content: '(tool not executed)', isError: true })
-          if (!result.ok && !silent) {
+          if (!result.ok && !silent && !ac.signal.aborted) {
             send({ type: 'note', text: `⚠ ${(result.content || '').slice(0, 80)}` })
           }
           messages.push({
@@ -675,13 +727,7 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
     }
   }
 
-  /** "..." falls waehrend Verstecken noch etwas kam. */
-  function hasPendingTail(chatId) {
-    const targetId = chatId || history.getActiveChatId(userData) || 'default'
-    return !!pendingTailByChat.get(targetId)
-  }
-
-  return { runTurn, runAutopilot, abort, isBusy, hasPendingTail, supportsVision }
+  return { runTurn, runAutopilot, abort, isBusy, supportsVision }
 }
 
 module.exports = { createChat, chatDefaults, supportsVision, MAX_TOOL_HOPS }

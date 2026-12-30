@@ -242,7 +242,7 @@ async function streamSpeechChunk({ apiKey, baseUrl, text, voice, signal, onChunk
 }
 
 async function streamTextToSpeech({ apiKey, baseUrl, text, voice = 'Achird', signal, onChunk }) {
-  if (!apiKey) return { ok: false, error: 'Gemini API key not set (Audio tab)' }
+  if (!apiKey) return { ok: false, error: 'There is no Gemini key yet. Add one in Settings → AI model.' }
   if (!text) return { ok: false, error: 'empty text' }
   const chunks = splitSpeechText(text)
   let totalChunks = 0
@@ -262,7 +262,7 @@ async function streamTextToSpeech({ apiKey, baseUrl, text, voice = 'Achird', sig
 
 /** TTS: Text -> Audio via generateContent + speechConfig (Prebuilt-Voice). */
 async function textToSpeech({ apiKey, baseUrl, text, voice = 'Kore' }) {
-  if (!apiKey) return { ok: false, error: 'Gemini API key not set (Audio tab)' }
+  if (!apiKey) return { ok: false, error: 'There is no Gemini key yet. Add one in Settings → AI model.' }
   if (!text) return { ok: false, error: 'empty text' }
   const url = `${(baseUrl || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '')}/models/${TTS_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`
   const body = speechRequestBody(text, voice)
@@ -295,7 +295,7 @@ async function textToSpeech({ apiKey, baseUrl, text, voice = 'Kore' }) {
 
 /** STT: Audio -> Text via generateContent mit einem multimodalen Flash-Modell. */
 async function transcribe({ apiKey, baseUrl, audioBuffer, mime }) {
-  if (!apiKey) return { ok: false, error: 'Gemini API key not set (Audio tab)' }
+  if (!apiKey) return { ok: false, error: 'There is no Gemini key yet. Add one in Settings → AI model.' }
   const url = `${(baseUrl || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '')}/models/${STT_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`
   const body = {
     contents: [{
