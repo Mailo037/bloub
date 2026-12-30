@@ -43,7 +43,7 @@ async function run() {
 
   const shots = fs.mkdtempSync(path.join(os.tmpdir(), 'bloub-toolbar-shots-'))
   fs.writeFileSync(path.join(shots, 'chat.png'), (await chat.webContents.capturePage()).toPNG())
-  await chat.webContents.executeJavaScript('document.querySelector("#close-history-btn").click()')
+  await chat.webContents.executeJavaScript('document.querySelector("#toggle-history-btn").click()')
   await waitFor(() => chat.webContents.executeJavaScript('!!document.querySelector(".effort-trigger-label")'), 'model label loaded')
   for (const width of [380, 460, 832]) {
     chat.setSize(width, 680)

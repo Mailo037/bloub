@@ -7,11 +7,11 @@ import { initDictation } from './dictation'
 import { initModelSelector } from './model-selector'
 import { getBridge, createSvgIcon, frozenPreview, type AttachChip, type ChatEvent, type ChatRecord, type ChatSummary } from './shared'
 import { renderMarkdownLite } from './markdown-lite'
-import { activityLabel, formatBytes, friendlyError, isSystemNote, userMessageView } from './chat-format'
+import { activityLabel, formatBytes, friendlyError, isSystemNote, userMessageView, workedFor } from './chat-format'
 import { confirmDialog } from './ui/kit'
 import { iconSwap, uiIcon } from './ui/icons'
 import { attachMenu, closeMenu, openMenu, type MenuItem } from './ui/context-menu'
-import { faded, leave } from './ui/motion'
+import { faded, leave, resize } from './ui/motion'
 import './ui/keyboard'
 
 /** Prompt, mit dem main.cjs einen Datei-Drop auf den Bloub selbst ausloest. */
@@ -31,6 +31,9 @@ interface RunState {
   text: string
   status: string
   steps: string[]
+  startedAt: number
+  /** The answer began before this window was there. What came before is only in the stored chat. */
+  joined: boolean
   /** Sent in this window, and the main process has not confirmed it yet. */
   selfSent: boolean
 }
@@ -93,6 +96,8 @@ function initStandaloneChat(): void {
   let stickToBottom = true
   let renderQueued = false
   let switchSerial = 0
+  /** How many answers have ended, to notice one that ends while its chat is being loaded. */
+  let ended = 0
   let dialogOpen = false
 
   const workingIndicator = document.createElement('div')
@@ -109,7 +114,7 @@ function initStandaloneChat(): void {
   function ensureRun(chatId: string): RunState {
     let r = runs.get(chatId)
     if (!r) {
-      r = { generating: false, working: false, text: '', status: '', steps: [], selfSent: false }
+      r = { generating: false, working: false, text: '', status: '', steps: [], startedAt: Date.now(), joined: false, selfSent: false }
       runs.set(chatId, r)
     }
     return r
@@ -134,23 +139,28 @@ function initStandaloneChat(): void {
   $('win-close').addEventListener('click', () => bridge.closeChatWindow?.())
   $('setup-open-settings').addEventListener('click', () => bridge.openSettingsTab?.('connections'))
 
-  /* ------------------------------------------------------------ drawer */
+  /* --------------------------------------------------------- chat list, open and close */
 
   const drawerOpen = () => !historyDrawer.classList.contains('hidden')
-  function openDrawer(focusSearch = true) {
+  const listIcon = iconSwap('menu', 'close', 18)
+  toggleHistoryBtn.append(listIcon.el)
+  function openDrawer() {
+    listIcon.show(true)
     historyDrawer.classList.remove('hidden')
     drawerScrim.classList.remove('hidden')
     toggleHistoryBtn.setAttribute('aria-expanded', 'true')
     void refreshHistory(historySearchInput.value)
-    if (focusSearch) historySearchInput.focus()
+    historySearchInput.focus()
   }
   function closeDrawer() {
+    // However the list was closed, one goes on writing.
+    input.focus()
+    listIcon.show(false)
     historyDrawer.classList.add('hidden')
     drawerScrim.classList.add('hidden')
     toggleHistoryBtn.setAttribute('aria-expanded', 'false')
   }
   toggleHistoryBtn.addEventListener('click', () => (drawerOpen() ? closeDrawer() : openDrawer()))
-  $('close-history-btn').addEventListener('click', closeDrawer)
   drawerScrim.addEventListener('click', closeDrawer)
   $('btn-show-all-chats').addEventListener('click', () => openDrawer())
   historySearchInput.addEventListener('input', () => void refreshHistory(historySearchInput.value))
@@ -164,6 +174,9 @@ function initStandaloneChat(): void {
     } else if (e.key === 'ArrowDown') {
       e.preventDefault()
       historyList.querySelector<HTMLElement>('.history-item-content')?.focus()
+    } else if (e.key === 'Enter' && !e.isComposing && historySearchInput.value.trim()) {
+      e.preventDefault()
+      historyList.querySelector<HTMLElement>('.history-item-content')?.click()
     }
   })
 
@@ -518,7 +531,7 @@ function initStandaloneChat(): void {
     return row
   }
 
-  function buildActivity(steps: string[], open: boolean): HTMLDetailsElement {
+  function buildActivity(steps: string[], open: boolean, time?: number): HTMLDetailsElement {
     const details = document.createElement('details')
     details.className = 'activity'
     details.open = open
@@ -531,7 +544,7 @@ function initStandaloneChat(): void {
     list.className = 'activity-list'
     details.append(summary, list)
     for (const step of steps) appendStep(details, step)
-    updateActivitySummary(details, open)
+    updateActivitySummary(details, open, time)
     return details
   }
 
@@ -543,19 +556,20 @@ function initStandaloneChat(): void {
     details.classList.remove('hidden')
   }
 
-  function updateActivitySummary(details: HTMLDetailsElement, running: boolean) {
+  /** `time` is how long the answer took, once it is there. */
+  function updateActivitySummary(details: HTMLDetailsElement, running: boolean, time?: number) {
     const n = details.querySelectorAll('.activity-list li').length
     details.classList.toggle('hidden', n === 0)
     details.classList.toggle('running', running)
     details.querySelector('.activity-summary')!.textContent = running
       ? 'Working on it…'
-      : `${n} ${n === 1 ? 'step' : 'steps'}`
+      : time === undefined ? 'What Bloub did' : workedFor(time)
   }
 
-  function appendAssistantRow(text: string, steps: string[], opts: { running?: boolean; truncated?: boolean; actions?: boolean } = {}): LiveRow {
+  function appendAssistantRow(text: string, steps: string[], opts: { running?: boolean; truncated?: boolean; time?: number } = {}): LiveRow {
     const row = document.createElement('div')
     row.className = 'message-row assistant'
-    const activity = buildActivity(steps, !!opts.running)
+    const activity = buildActivity(steps, !!opts.running, opts.time)
     const content = document.createElement('div')
     content.className = 'assistant-content'
     if (text) content.append(renderMarkdownLite(text))
@@ -680,16 +694,19 @@ function initStandaloneChat(): void {
     }
     let turn: ChatRecord[] = []
     let open = false
+    let askedAt = 0
     const flushTurn = (isLast: boolean) => {
       if (!open) return
       const final = turn.find((r) => r.role === 'assistant' && !r.toolCalls?.length)
       const steps = stepsFromRecords(turn, toolErrors)
+      const answeredAt = turn.at(-1)?.ts
+      const time = askedAt && answeredAt ? answeredAt - askedAt : undefined
       if (isLast && liveTail?.generating) {
-        live = appendAssistantRow(liveTail.text, liveTail.steps.length ? liveTail.steps : steps, { running: true })
+        live = appendAssistantRow(liveTail.text, liveTail.steps.length && !liveTail.joined ? liveTail.steps : steps, { running: true })
       } else if (final && (final.content?.trim() || final.truncated)) {
-        appendAssistantRow(final.content ?? '', steps, { truncated: !!final.truncated })
+        appendAssistantRow(final.content ?? '', steps, { truncated: !!final.truncated, time })
       } else {
-        const row = appendAssistantRow('', steps)
+        const row = appendAssistantRow('', steps, { time })
         const missing = document.createElement('div')
         missing.className = 'message-missing'
         missing.textContent = final ? 'Bloub finished without writing an answer.' : 'No answer was received for this message.'
@@ -710,6 +727,7 @@ function initStandaloneChat(): void {
           label: dropped ? 'Dropped onto Bloub' : undefined
         })
         open = true
+        askedAt = rec.ts ?? 0
       } else if (open) {
         turn.push(rec)
       }
@@ -723,8 +741,13 @@ function initStandaloneChat(): void {
     const serial = ++switchSerial
     activeChatId = chatId
     await bridge.selectChat?.(chatId)
+    const endedBefore = ended
     const chat = await bridge.getChat?.(chatId)
     if (serial !== switchSerial) return
+    if (chat?.busy && ended === endedBefore && (!isGenerating(chatId) || run(chatId)?.joined)) {
+      const question = chat.records.filter((r) => r.role === 'user' && !isSystemNote(r)).at(-1)
+      Object.assign(ensureRun(chatId), { generating: true, working: true, joined: true, startedAt: question?.ts ?? Date.now() })
+    }
     currentChatTitleText.textContent = chat?.title || 'New chat'
     cancelRename()
     live = null
@@ -802,9 +825,18 @@ function initStandaloneChat(): void {
     return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
   }
 
+  const timeOfDay = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+
+  /** A chat without a title goes by what it began with. */
+  function chatName(chat: { title: string; firstMessage?: string }): string {
+    if (chat.title !== 'New Chat' || !chat.firstMessage) return chat.title
+    const line = chat.firstMessage.replace(/\s+/g, ' ')
+    return line.length > 60 ? `${line.slice(0, 59)}…` : line
+  }
+
   function shortDate(ts: number): string {
     const group = dateGroup(ts)
-    if (group === 'Today') return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    if (group === 'Today') return timeOfDay(ts)
     if (group === 'Yesterday') return 'Yesterday'
     return new Date(ts).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })
   }
@@ -836,16 +868,22 @@ function initStandaloneChat(): void {
         h.textContent = g
         nodes.push(h)
       }
-      const snippet = 'snippet' in chat ? (chat as { snippet?: string }).snippet : (chat as ChatSummary).lastSnippet
-      nodes.push(historyItem(chat.id, chat.title, snippet || '', ts))
+      const name = chatName(chat)
+      // Where the words were found, unless the name shows them. A row has room for about 28 letters.
+      const line = ('snippet' in chat && chat.snippet) || ''
+      const at = name.toLowerCase().indexOf(query.toLowerCase())
+      const inName = at >= 0 && (at + query.length <= 28 || line.startsWith('Title: '))
+      nodes.push(historyItem(chat.id, name, inName ? '' : line.replace(/^Title: /, ''), g === 'Yesterday' ? timeOfDay(ts) : shortDate(ts)))
     }
     // An open menu belongs to a row that is about to go.
     closeMenu()
-    historyList.replaceChildren(...nodes)
+    resize(historyDrawer, () => historyList.replaceChildren(...nodes))
     renderRecents(allChats)
+    const current = allChats.find((c) => c.id === activeChatId)
+    if (current && currentChatTitleText.textContent !== chatName(current)) currentChatTitleText.textContent = chatName(current)
   }
 
-  function historyItem(id: string, title: string, snippet: string, ts: number): HTMLElement {
+  function historyItem(id: string, title: string, found: string, when: string): HTMLElement {
     const item = document.createElement('div')
     item.className = `history-item${id === activeChatId ? ' active' : ''}`
     const content = document.createElement('div')
@@ -856,17 +894,20 @@ function initStandaloneChat(): void {
     const titleEl = document.createElement('span')
     titleEl.className = 'history-item-title'
     titleEl.textContent = title
-    const meta = document.createElement('span')
-    meta.className = 'history-item-meta'
-    meta.textContent = snippet ? snippet.replace(/\s+/g, ' ') : shortDate(ts)
-    content.append(titleEl, meta)
+    content.append(titleEl)
+    if (found) {
+      const meta = document.createElement('span')
+      meta.className = 'history-item-meta'
+      meta.textContent = found.replace(/\s+/g, ' ')
+      content.append(meta)
+    }
     const open = () => {
       void switchToChat(id)
       closeDrawer()
     }
     // Ganze Zeile klickbar — ausser Menue und Umbenennen-Feld
     item.addEventListener('click', (e) => {
-      if (!(e.target as Element).closest('.history-item-actions, .history-rename')) open()
+      if (!(e.target as Element).closest('.more, .history-rename')) open()
     })
     content.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open() }
@@ -879,8 +920,11 @@ function initStandaloneChat(): void {
       }
     })
 
-    const actions = document.createElement('div')
-    actions.className = 'history-item-actions'
+    const side = document.createElement('div')
+    side.className = 'history-item-side'
+    const time = document.createElement('span')
+    time.className = 'history-item-time'
+    time.textContent = when
     const more = document.createElement('button')
     more.type = 'button'
     more.className = 'item-action-btn more'
@@ -895,8 +939,8 @@ function initStandaloneChat(): void {
       openMenu(items(), more, 'Chat')
     })
     attachMenu(item, (hit) => (hit.closest('.history-rename') ? null : items()), 'Chat')
-    actions.append(more)
-    item.append(content, actions)
+    side.append(time, more)
+    item.append(content, side)
     return item
   }
 
@@ -989,7 +1033,7 @@ function initStandaloneChat(): void {
         chip.className = 'recent-chat-chip'
         const title = document.createElement('div')
         title.className = 'recent-chat-chip-title'
-        title.textContent = c.title
+        title.textContent = chatName(c)
         const date = document.createElement('span')
         date.className = 'recent-chat-chip-date'
         date.textContent = shortDate(c.updatedAt || c.createdAt || 0)
@@ -997,7 +1041,7 @@ function initStandaloneChat(): void {
         const open = () => void switchToChat(c.id)
         chip.addEventListener('click', open)
         const rename = () => void switchToChat(c.id).then(beginRename)
-        attachMenu(chip, () => chatMenu(c.id, c.title, { open, rename }), 'Chat')
+        attachMenu(chip, () => chatMenu(c.id, chatName(c), { open, rename }), 'Chat')
         return chip
       })
     )
@@ -1051,16 +1095,16 @@ function initStandaloneChat(): void {
     const r = run()
     if (r) live.content.replaceChildren(...(r.text ? [renderMarkdownLite(r.text)] : []))
     live.row.classList.toggle('is-empty', !live.content.textContent?.trim())
-    updateActivitySummary(live.activity, false)
+    updateActivitySummary(live.activity, false, r && Date.now() - r.startedAt)
     live.activity.open = false
     if (opts.truncated) appendStopped(live.row)
     if (opts.error !== undefined) live.row.querySelector('.message-actions')?.before(errorCard(opts.error, true))
     live = null
   }
 
-  function startLiveTurn(chatId: string, selfSent: boolean) {
+  function startLiveTurn(chatId: string, selfSent: boolean, joined = false) {
     const r = ensureRun(chatId)
-    Object.assign(r, { generating: true, working: true, text: '', status: '', steps: [], selfSent })
+    Object.assign(r, { generating: true, working: true, text: '', status: '', steps: [], startedAt: Date.now(), joined, selfSent })
     if (chatId === activeChatId) {
       live = appendAssistantRow('', [], { running: true })
       showConversation(true)
@@ -1130,6 +1174,7 @@ function initStandaloneChat(): void {
   function handleError(chatId: string, message: string) {
     const r = ensureRun(chatId)
     r.generating = false
+    ended++
     r.selfSent = false
     if (chatId !== activeChatId) return
     if (!live) live = appendAssistantRow('', [], { running: false })
@@ -1165,7 +1210,6 @@ function initStandaloneChat(): void {
       if ((e.target as Element | null)?.closest?.('.model-selector, .history-rename, #rename-chat-input')) return
       if (drawerOpen()) {
         closeDrawer()
-        toggleHistoryBtn.focus()
       } else if (isGenerating()) {
         stopGenerating()
       }
@@ -1202,7 +1246,7 @@ function initStandaloneChat(): void {
       case 'status':
       case 'tools': {
         const r = ensureRun(chatId)
-        if (!r.generating) startLiveTurn(chatId, false)
+        if (!r.generating) startLiveTurn(chatId, false, true)
         r.working = true
         r.status = ev.type === 'status' ? ev.text : ''
         if (active) setGenerating(true)
@@ -1234,7 +1278,7 @@ function initStandaloneChat(): void {
       }
       case 'token': {
         const r = ensureRun(chatId)
-        if (!r.generating) startLiveTurn(chatId, false)
+        if (!r.generating) startLiveTurn(chatId, false, true)
         r.working = false
         r.status = ''
         r.text += ev.text
@@ -1257,14 +1301,22 @@ function initStandaloneChat(): void {
         const wasGenerating = r.generating
         r.generating = false
         r.selfSent = false
-        if (active) {
-          if (wasGenerating) finishLiveRow({ truncated: ev.truncated })
-          setGenerating(false)
-          refreshLastTurnActions()
-          scrollToBottom()
-          void refreshHistory(historySearchInput.value)
+        ended++
+        const finish = () => {
+          if (chatId === activeChatId) {
+            if (wasGenerating) finishLiveRow({ truncated: ev.truncated })
+            setGenerating(false)
+            refreshLastTurnActions()
+            scrollToBottom()
+            void refreshHistory(historySearchInput.value)
+          }
+          runs.delete(chatId)
         }
-        runs.delete(chatId)
+        if (active && r.joined && bridge.getChat) {
+          void bridge.getChat(chatId).then((chat) => {
+            r.text = chat?.records.at(-1)?.content || r.text
+          }).finally(finish)
+        } else finish()
         break
       }
       case 'error':

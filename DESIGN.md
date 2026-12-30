@@ -84,6 +84,16 @@ the answer appear below it.
   being written or a fresh answer has not had time to be read. It never disappears.
 - Beside the bar the desktop gets the clicks. A new part goes into `DOCK_PARTS` in `src/pet.ts`.
 
+**The chat list.** A card that grows out of its button, like a menu. It is as tall as its
+chats, stays above the message field and dims nothing. The button turns into an X.
+
+- One line per chat: its name, and when it was used. On hover the time makes room for "...".
+- A chat without a title goes by its first message. A search adds the line it found.
+- Typing filters, Enter opens the first hit, the arrows walk, Esc closes.
+
+**Answers.** The line above an answer says how long Bloub worked ("Worked for 2 min") and
+opens the steps.
+
 **Settings.** Everybody has to find their way without help.
 
 - Eight pages, named after what people look for: AI model, Appearance, Chat, Voice,
@@ -153,7 +163,7 @@ moves: the largest step per frame, sudden changes of speed, and whether the eyes
 | Solid red button | Only the last confirm button in a dialog. Everywhere else red is text or a tint. |
 | Round voice orb | It is a level meter that grows with the sound, not a button. |
 | Lines in Windows contrast themes | Such a theme replaces every fill, so without lines nothing could be told apart. One block in `src/ui/kit.css`, no other theme shows them. |
-| The settings sidebar, the activity list and the bar under Bloub animate their size | The only layout animations, all on small trees. |
+| The settings sidebar, the activity list, the chat list and the bar under Bloub animate their size | The only layout animations, all on small trees. Heights use `--t-move` with `--ease`, because a spring would cut off the last row for a moment. |
 | Tray menu is native | The operating system draws it. |
 | `accentColor` on the chat and settings window | Windows 11 draws a line around every window. In the background colour it cannot be seen. |
 | `title` tooltips are native | The windows are small, a custom tooltip would be cut off at the edge. |

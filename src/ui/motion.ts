@@ -4,6 +4,25 @@ export async function faded(el: HTMLElement): Promise<void> {
   await Promise.allSettled(el.getAnimations().map((animation) => animation.finished))
 }
 
+/** Change what is inside `el` and let its height follow with a curve instead of a jump. */
+export function resize(el: HTMLElement, change: () => void): void {
+  const from = el.offsetHeight
+  change()
+  for (const animation of el.getAnimations()) if (animation.id === 'resize') animation.cancel()
+  el.classList.remove('resizing')
+  const to = el.offsetHeight
+  if (!from || from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const tokens = getComputedStyle(document.documentElement)
+  // The build shortens 260ms to .26s
+  const time = tokens.getPropertyValue('--t-move').trim()
+  el.classList.add('resizing')
+  el.animate({ height: [`${from}px`, `${to}px`] }, {
+    id: 'resize',
+    duration: parseFloat(time) * (time.endsWith('ms') ? 1 : 1000),
+    easing: tokens.getPropertyValue('--ease').trim()
+  }).finished.then(() => el.classList.remove('resizing'), () => {})
+}
+
 /** Fade an element out through its `.leaving` style, then take it out of the page. */
 export function leave(el: HTMLElement): void {
   if (el.classList.contains('leaving')) return

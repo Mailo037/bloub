@@ -159,6 +159,15 @@ export function userMessageView(rec: ChatRecord): UserMessageView {
   return view
 }
 
+/** How long an answer took, in words. */
+export function workedFor(ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000))
+  if (seconds < 60) return `Worked for ${seconds} sec`
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `Worked for ${minutes} min`
+  return `Worked for ${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`
+}
+
 export function formatBytes(n: number | undefined): string {
   if (!n || n < 0) return ''
   if (n < 1024) return `${n} B`

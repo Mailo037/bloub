@@ -194,7 +194,7 @@
 /* A contrast theme replaces every fill, and fills are all Bloub uses to separate things.
    This is the one place with lines. They only show up in such a theme, over all other rules. */
 @media (forced-colors: active) {
-  button:not(.swatch, .k-link-btn), input:not([type='range']), textarea, .k-track, .k-dialog, .menu, .k-select-menu, .well-body, .composer-pill { border: 1px solid ButtonBorder !important; }
+  button:not(.swatch, .k-link-btn), input:not([type='range']), textarea, .k-track, .k-dialog, .menu, .k-select-menu, .history-drawer, .well-body, .composer-pill { border: 1px solid ButtonBorder !important; }
   .k-track, .k-knob, .swatch, .pill svg, #bot svg, .recall-status-dot, .update-indicator, input[type='range'], input[type='range']::-webkit-slider-thumb { forced-color-adjust: none; }
   .k-track, input[type='range'] { background: ButtonFace !important; }
   .k-knob, input[type='range']::-webkit-slider-thumb { background: ButtonText !important; }

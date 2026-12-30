@@ -95,7 +95,7 @@ async function run() {
   await inChat(rightClick('.history-item'))
   await fadesIn(inChat, `document.querySelector('.menu .delete').click();`, '.k-dialog', 'dialog')
   await fadesOut(inChat, `document.querySelector('.k-dialog .k-btn').click();`, '.k-overlay', 'dialog')
-  await fadesOut(inChat, `document.querySelector('#close-history-btn').click();`, '#history-drawer', 'chat list')
+  await fadesOut(inChat, `document.querySelector('#toggle-history-btn').click();`, '#history-drawer', 'chat list')
   assert.equal(await inChat('document.querySelectorAll(".history-item").length'), 2, 'Cancel deletes nothing')
   await inChat(rightClick('.message-row.assistant .assistant-content'))
   assert.deepEqual(await labels(), ['Copy message', 'Regenerate'])

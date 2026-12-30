@@ -15,7 +15,6 @@
 .model-popover,
 #pet-menu,
 .history-drawer,
-.drawer-scrim,
 .drop-overlay,
 .toast,
 .jump-latest,
@@ -35,13 +34,12 @@
     display var(--t-fade) allow-discrete;
 }
 
-.menu, .k-select-menu, #pet-menu { --from: 0 -6px; }
+.menu, .k-select-menu, #pet-menu, .history-drawer { --from: 0 -6px; }
 .k-select-menu.up, .menu.up, .model-popover, .toast, .jump-latest, .attachment-tray { --from: 0 6px; }
 .k-dialog { --from: 0 10px; }
-.history-drawer { --from: -20px 0; }
 
 :is(
-  .menu, .k-select-menu, .model-popover, #pet-menu, .history-drawer, .drawer-scrim, .drop-overlay,
+  .menu, .k-select-menu, .model-popover, #pet-menu, .history-drawer, .drop-overlay,
   .toast, .jump-latest, .attachment-tray, .setup-callout, .recent-chats-box, .update-card, .update-progress-wrap
 ).hidden,
 .leaving,
@@ -57,7 +55,6 @@
   .model-popover,
   #pet-menu,
   .history-drawer,
-  .drawer-scrim,
   .drop-overlay,
   .toast,
   .jump-latest,
@@ -72,6 +69,19 @@
     translate: var(--from);
   }
 }
+
+/* The chat list grows out of its button. */
+.history-drawer {
+  scale: 1;
+  transform-origin: 16px 0;
+  transition:
+    opacity var(--t-fade) var(--ease),
+    translate var(--t-spring) var(--spring),
+    scale var(--t-spring) var(--spring),
+    display var(--t-fade) allow-discrete;
+}
+.history-drawer.hidden { scale: 0.92; transition-duration: var(--t-fade); transition-timing-function: var(--ease); }
+@starting-style { .history-drawer { scale: 0.92; } }
 
 /* --------------------------------------------------- views that replace each other */
 
@@ -136,5 +146,6 @@
   .menu, .k-select-menu, .model-popover, #pet-menu, .history-drawer, .toast, .jump-latest,
   .attachment-tray, .k-dialog { --from: 0 0; }
   .pane, .empty-state { transition: opacity var(--t-fade) var(--ease); }
+  .history-drawer, .history-drawer.hidden { scale: 1; }
   .icon-swap > *, .icon-swap > .hidden { scale: 1; filter: none; }
 }

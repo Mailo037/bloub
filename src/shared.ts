@@ -216,12 +216,15 @@ export interface ChatSummary {
   /** Letzter Datensatz gekürzt auf 100 Zeichen. */
   lastMessage?: string
   lastSnippet?: string
+  /** What the person wrote first */
+  firstMessage?: string
 }
 
 /** Treffer der Chat-Suche (chat:search, history.searchChats). */
 export interface ChatSearchResult {
   id: string
   title: string
+  firstMessage?: string
   snippet?: string
   createdAt?: number
   updatedAt?: number
@@ -244,6 +247,8 @@ export interface ChatRecord {
 
 export interface ChatDetail extends ChatSummary {
   records: ChatRecord[]
+  /** Bloub is working on an answer in this chat. */
+  busy?: boolean
 }
 
 /** Normalisierte Events des Agent-Loops, per IPC an chatWin/petWin. */

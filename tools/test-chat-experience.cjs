@@ -131,7 +131,9 @@ async function run() {
     open: document.querySelector('.activity').open,
     regen: !!document.querySelector('.message-row.assistant .message-retry')
   })`))
-  assert.deepEqual(md, { h: true, ol: 3, nested: true, table: 2, quote: true, code: 'js', link: 'https://example.com/guide', steps: 2, warn: 1, summary: '2 steps', open: false, regen: true })
+  assert.match(md.summary, /^Worked for \d+ sec$/)
+  delete md.summary
+  assert.deepEqual(md, { h: true, ol: 3, nested: true, table: 2, quote: true, code: 'js', link: 'https://example.com/guide', steps: 2, warn: 1, open: false, regen: true })
   await shot('02-markdown-answer')
   console.log('PASS rich markdown, collapsed activity steps and regenerate action')
 
@@ -171,8 +173,19 @@ async function run() {
   await evaluate(`document.querySelector('#toggle-history-btn').click()`)
   await waitFor(() => evaluate('document.querySelectorAll(".history-item").length >= 1'), 'history items')
   assert.equal(await evaluate('document.querySelector(".history-group").textContent'), 'Today')
+  // No title yet, so the list shows how the chat began.
+  assert.equal(await evaluate('document.querySelector(".history-item-title").textContent'), 'Explain markdown please')
+  const search = (words) => evaluate(`(() => { const i = document.querySelector('#history-search-input'); i.value = '${words}'; i.dispatchEvent(new Event('input')) })()`)
+  await search('keep it short')
+  await waitFor(() => evaluate('document.querySelector(".history-item-meta")?.textContent.includes("Tip: keep it short.")'), 'the line it found')
+  await search('')
+  await waitFor(() => evaluate('document.querySelectorAll(".history-item").length >= 1 && !document.querySelector(".history-item-meta")'), 'all chats again')
   await shot('04-chat-list')
-  await evaluate('document.querySelector(".history-item-content").click()')
+  await search('markdown')
+  await waitFor(() => evaluate('document.querySelector(".history-group").textContent === "Results"'), 'results')
+  await evaluate(`document.querySelector('#history-search-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`)
+  assert.deepEqual(await evaluate(`[document.querySelector('#history-drawer').classList.contains('hidden'), document.activeElement.id]`), [true, 'standalone-input'], 'Enter opens the first hit, and one can go on writing')
+  await search('')
   await waitFor(() => evaluate('document.querySelectorAll(".message-row.assistant").length === 2'), 'replayed rows')
   assert.equal(await evaluate('!!document.querySelector(".message-row.user .user-image")'), true, 'image thumbnail from history')
   console.log('PASS chat list grouping and history replay with image thumbnails')

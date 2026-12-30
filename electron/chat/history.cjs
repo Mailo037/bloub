@@ -295,7 +295,8 @@ function listChats(userData, options = {}) {
         archived: !!chat.archived,
         messageCount: Array.isArray(chat.records) ? chat.records.length : 0,
         lastMessage,
-        lastSnippet: lastMessage
+        lastSnippet: lastMessage,
+        firstMessage: firstMessage(chat)
       })
     }
   } catch (err) {
@@ -304,6 +305,19 @@ function listChats(userData, options = {}) {
 
   list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
   return list
+}
+
+/** Texts in a message of the user that main.cjs wrote. */
+const NOT_TYPED = /^\s*(\[attached (file|image): |The user just dropped these files onto you\.|\(empty message\))/
+
+/** What the chat began with. Names a chat in the list as long as it has no title. */
+function firstMessage(chat) {
+  for (const r of chat.records) {
+    if (r.role !== 'user' || isSystemNote(r)) continue
+    const text = r.parts?.find((p) => p.type === 'text' && p.text?.trim() && !NOT_TYPED.test(p.text))?.text
+    if (text) return text.trim().slice(0, 100)
+  }
+  return ''
 }
 
 /**
@@ -494,7 +508,7 @@ function searchChats(userData, query) {
           matches++
           if (!snippet) {
             const idx = text.toLowerCase().indexOf(q)
-            const start = Math.max(0, idx - 30)
+            const start = Math.max(0, idx - 12)
             const end = Math.min(text.length, idx + q.length + 50)
             snippet = (start > 0 ? '…' : '') + text.slice(start, end).trim() + (end < text.length ? '…' : '')
           }
@@ -506,6 +520,7 @@ function searchChats(userData, query) {
       results.push({
         id: chat.id,
         title: chat.title,
+        firstMessage: firstMessage(chat),
         updatedAt: chat.updatedAt || chat.createdAt,
         createdAt: chat.createdAt,
         messageCount: Array.isArray(chat.records) ? chat.records.length : 0,

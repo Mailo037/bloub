@@ -12,11 +12,6 @@
     <header class="chat-header">
       <div class="header-left">
         <button id="toggle-history-btn" class="icon-btn no-drag" title="Chats (Ctrl+K)" aria-label="Chats" aria-expanded="false" aria-controls="history-drawer" aria-keyshortcuts="Control+K">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="3" y1="12" x2="21" y2="12"></line>
-            <line x1="3" y1="6" x2="21" y2="6"></line>
-            <line x1="3" y1="18" x2="21" y2="18"></line>
-          </svg>
         </button>
         <button id="new-chat-btn" class="icon-btn no-drag" title="New chat" aria-label="New chat" aria-keyshortcuts="Control+N">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -48,14 +43,10 @@
       </div>
     </header>
 
-    <!-- Body Container: History Drawer + Conversation -->
+    <!-- Chat list and conversation -->
     <div class="chat-body-container">
-      <!-- History Drawer (overlay) -->
+      <!-- Opens out of the button above it -->
       <aside id="history-drawer" class="history-drawer hidden" aria-label="Chats">
-        <div class="drawer-header">
-          <h2>Chats</h2>
-          <button id="close-history-btn" class="icon-btn" title="Close" aria-label="Close chat list"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-        </div>
         <div class="drawer-search">
           <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <circle cx="11" cy="11" r="8"></circle>

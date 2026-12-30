@@ -1826,7 +1826,11 @@ ipcMain.handle('chat:select-model', async (_e, key, level) => {
   return { ok: true }
 })
 ipcMain.handle('chat:list', () => history.listChats(app.getPath('userData')))
-ipcMain.handle('chat:get', (_e, id) => history.getChat(app.getPath('userData'), id))
+ipcMain.handle('chat:get', (_e, id) => {
+  const stored = history.getChat(app.getPath('userData'), id)
+  // A window that opens in the middle of an answer has missed how it began.
+  return stored && { ...stored, busy: !!chat?.isBusy(id) }
+})
 ipcMain.handle('chat:new', (_e, title) => history.createChat(app.getPath('userData'), title))
 ipcMain.handle('chat:select', (_e, id) => {
   const ud = app.getPath('userData')
