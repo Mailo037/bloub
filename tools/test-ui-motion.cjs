@@ -28,7 +28,7 @@ const sampler = (action, selector) => `(async () => {
   const start = performance.now()
   while (performance.now() - start < 700) {
     const el = document.querySelector(${JSON.stringify(selector)})
-    seen.push(el && el.getClientRects().length ? Number(getComputedStyle(el).opacity) : null)
+    seen.push(el?.checkVisibility({ visibilityProperty: true }) ? Number(getComputedStyle(el).opacity) : null)
     await new Promise(resolve => requestAnimationFrame(resolve))
   }
   return seen
@@ -58,6 +58,14 @@ async function run() {
   await fadesIn(inPet, rightClick('#bot'), '#pet-menu', 'pet menu')
   await fadesOut(inPet, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));`, '#pet-menu', 'pet menu')
   console.log('PASS pet menu fades in and out')
+
+  const toolbar = () => inPet(`document.querySelector('#pet-chat-toolbar').offsetHeight`)
+  for (const event of [{ type: 'accepted', chipText: '', attachments: [] }, { type: 'token', text: '- one more line\n'.repeat(40) }]) pet.webContents.send('chat:event', event)
+  await waitFor(() => inPet(`document.querySelectorAll('#reply-body li').length > 5`), 'long answer')
+  await delay(400)
+  assert.equal(await toolbar(), 42, 'a long answer scrolls instead of squeezing the toolbar')
+  pet.webContents.send('chat:event', { type: 'done', truncated: false })
+  console.log('PASS a long answer leaves the toolbar whole')
 
   // Chat list, menus and dialog
   for (const text of ['First chat', 'Second chat']) {
@@ -95,6 +103,13 @@ async function run() {
   assert.deepEqual(await labels(), ['Copy message'], 'opening another menu replaces the first')
   await inChat(`document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`)
   assert.deepEqual(await labels(), [], 'a click elsewhere closes the menu')
+
+  // The chat scrolls by itself while an answer streams in; that must not close a menu.
+  await inChat(rightClick('.message-row.user .user-bubble'))
+  await inChat(`document.querySelector('#messages-container').dispatchEvent(new Event('scroll'))`)
+  assert.deepEqual(await labels(), ['Copy message'], 'the menu survives scrolling by the chat')
+  await inChat(`document.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))`)
+  assert.deepEqual(await labels(), [], 'the mouse wheel closes it')
   await fadesIn(inChat, `document.querySelector('#new-chat-btn').click();`, '#empty-state', 'welcome screen')
   console.log('PASS dialog, chat list, messages and welcome screen fade')
 
@@ -104,6 +119,13 @@ async function run() {
   const inSettings = js => settings.webContents.executeJavaScript(js)
   await delay(500)
   await fadesIn(inSettings, `document.querySelector('[data-tab="look"]').click();`, '#pane-look', 'settings page')
+  const heights = await inSettings(`(async () => {
+    document.querySelector('[data-tab="pet"]').click()
+    const seen = []
+    for (let i = 0; i < 20; i++) { seen.push(document.querySelector('#scroll').scrollHeight); await new Promise(requestAnimationFrame) }
+    return [...new Set(seen)]
+  })()`)
+  assert.equal(heights.length, 1, `a page opens at its final height: ${heights}`)
   await inSettings(`document.querySelector('[data-tab="chat"]').click()`)
   await fadesIn(inSettings, `document.querySelector('#chat-verbosity-slot button').click();`, '#chat-verbosity-slot .k-select-menu', 'dropdown')
   await fadesOut(inSettings, `document.querySelector('#chat-verbosity-slot button').click();`, '#chat-verbosity-slot .k-select-menu', 'dropdown')

@@ -14,7 +14,7 @@ html, body {
   user-select: none;
 }
 
-#card { position: relative; display: flex; width: 100vw; height: 100vh; overflow: hidden; transition: opacity 150ms var(--ease); }
+#card { position: relative; display: flex; width: 100vw; height: 100vh; overflow: hidden; transition: opacity var(--t-fast) var(--ease); }
 #card.closing { opacity: 0; }
 
 /* -------------------------------------------------------------------- sidebar */
@@ -120,7 +120,6 @@ html, body {
 .collapsible .well-head:is(:hover, :focus-visible)::after, .collapsible:not(.open) .well-head::after { opacity: 0.7; }
 .collapsible.open .well-head::after { rotate: 45deg; }
 .well-title { font-size: inherit; font-weight: inherit; }
-.well-summary { display: none; }
 
 .well-body {
   display: flex;
@@ -131,12 +130,9 @@ html, body {
   background: var(--surface);
   opacity: 1;
   interpolate-size: allow-keywords;
-  transition: height var(--t-move) var(--ease), padding var(--t-move) var(--ease), opacity var(--t-fade) var(--ease), overflow var(--t-move) step-end allow-discrete, display var(--t-move) allow-discrete;
+  transition: height var(--t-move) var(--ease), padding var(--t-move) var(--ease), opacity var(--t-fade) var(--ease), overflow var(--t-move) step-end allow-discrete, visibility var(--t-move) var(--ease);
 }
-.well:not(.open) .well-body { display: none; height: 0; padding-block: 0; overflow: hidden; opacity: 0; transition-timing-function: var(--ease), var(--ease), var(--ease), step-start, var(--ease); }
-@starting-style { .well.open .well-body { height: 0; padding-block: 0; overflow: hidden; opacity: 0; } }
-/* Opening a page is one fade. Its sections must not unfold as well. */
-@starting-style { .pane .well-body { opacity: 1; } }
+.well:not(.open) .well-body { visibility: hidden; height: 0; padding-block: 0; overflow: hidden; opacity: 0; transition-timing-function: var(--ease), var(--ease), var(--ease), step-start, var(--ease); }
 .quit-well .well-body { padding: 0; background: none; align-items: flex-start; }
 .well.search-hidden { display: none !important; }
 
@@ -148,11 +144,11 @@ html, body {
 
 .setting-group { display: flex; flex-direction: column; gap: 10px; }
 .setting-group > :is(.hint, .access-status) { margin-top: -6px; padding-right: 52px; }
-.setting-group > p:empty { display: none; }
+.setting-group > p:empty, .recall-storage-msg:empty { display: none; }
 
 :is(.setting-copy > span:first-child, .setting-copy > label, .setting-copy h3, .workspace-heading, .fld, .k-switch-label) { color: var(--text); font-size: 13px; font-weight: 500; }
 .setting-copy > span { display: block; }
-:is(.setting-copy p, .hint, .access-status, #recall-storage-line) { color: var(--text-3); font-size: 12px; line-height: 1.45; }
+:is(.setting-copy p, .hint, .access-status, .recall-storage-msg) { color: var(--text-3); font-size: 12px; line-height: 1.45; }
 .hint b { color: var(--text-2); font-weight: 600; }
 
 .fld { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(160px, 55%); align-items: center; gap: 16px; }
@@ -298,7 +294,7 @@ html, body {
 .resource-link:hover .resource-arrow { color: var(--text-2); translate: 2px -2px; }
 
 @media (max-width: 780px) {
-  .preference-row { flex-wrap: wrap; gap: 10px; }
+  .preference-row, .access-callout { flex-wrap: wrap; gap: 10px; }
   .preference-controls { max-width: 100%; margin-left: auto; }
 }
 @media (max-width: 680px) {
@@ -307,6 +303,7 @@ html, body {
 }
 @media (prefers-reduced-motion: reduce) {
   .sidebar, .sidebar-chevron, .sidebar-title-row h1 { transition-duration: 0s; }
+  .well-body { transition: opacity var(--t-fade) var(--ease); }
   .update-indicator.busy { animation: none; }
   .pills .pill:hover svg, .resource-link:hover .resource-arrow { transform: none; translate: 0; }
 }

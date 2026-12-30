@@ -269,7 +269,7 @@ const MOVES: StateDef[] = [
           })
         ]
       })
-      const gaze = { yaw: sway * 16, pitch: 8 + bob * 5, roll: sway * 15 }
+      const gaze = { yaw: sway * 8, pitch: 8 + bob * 5, roll: sway * 15 }
       return base({
         sil: grounded(0.93 + bob * 0.11, { rot: sway * 0.16 }),
         offX: sway * 0.15,
@@ -331,9 +331,10 @@ const MOVES: StateDef[] = [
       const p = (t % 0.95) / 0.95
       const beat = Math.exp(-(((p - 0.1) / 0.07) ** 2)) + 0.6 * Math.exp(-(((p - 0.3) / 0.08) ** 2))
       const tilt = Math.sin(t * TAU * 0.35) * 7
-      const eye = 0.19 * (1 + beat * 0.14) * easings.easeOutCubic(clamp(t / 0.3))
+      const bloom = easings.easeOutCubic(clamp(t / 0.3)) * (1 - ramp(t, 2.5, 2.8))
+      const eye = 0.19 * (1 + beat * 0.14) * bloom
       const eyes = [-1, 1].map((side) =>
-        shape(heart(eye), side * 0.31 + tilt * 0.004, -0.12 + side * tilt * 0.006, { color: 'paper', rot: tilt })
+        shape(heart(eye), side * 0.28 + tilt * 0.004, -0.12 + side * tilt * 0.006, { color: 'paper', rot: tilt })
       )
       const floating = HEARTS.flatMap((h) => {
         const k = (t - h.birth) / 1.25
@@ -348,7 +349,7 @@ const MOVES: StateDef[] = [
       })
       return base({
         sil: circle(1 + beat * 0.045),
-        eyeAlpha: 0,
+        eyeAlpha: clamp(1 - bloom * 2),
         gaze: { yaw: 0, pitch: 7, roll: tilt },
         dots: [...eyes, ...floating]
       })
@@ -370,6 +371,7 @@ const MOVES: StateDef[] = [
       const burst = env * (0.55 + 0.45 * Math.abs(Math.cos((t * Math.PI) / 1.1)))
       const ha = Math.sin(t * TAU * 5.2) * burst
       const open = env * (0.75 + 0.25 * ha)
+      const smile = smileIn(t) * (1 - ramp(t, 1.8, 2))
       const gaze = { yaw: 2, pitch: 15 + ha * 3, roll: Math.sin(t * TAU * 0.9) * 7 * env }
       const mouth = shape(grin(0.22, 0.3 * open), 0.02, 0.1 - ha * 0.03, { color: 'paper', rot: gaze.roll, opacity: clamp(open * 3) })
       return base({
@@ -377,8 +379,8 @@ const MOVES: StateDef[] = [
         offY: -Math.max(0, ha) * 0.05,
         gaze,
         split: 18.5,
-        eyeAlpha: 0,
-        dots: [...happyEyes(gaze, 18.5, smileIn(t), 0.9), ...(open > 0.05 ? [mouth] : [])]
+        eyeAlpha: 1 - smile,
+        dots: [...happyEyes(gaze, 18.5, smile, 0.9), ...(open > 0.05 ? [mouth] : [])]
       })
     }
   },
@@ -541,8 +543,8 @@ const MOVES: StateDef[] = [
       return base({
         // wider than volume-preserving would allow, but still inside the frame
         sil: circle(1, { sx: 1 + 0.42 * m - back * 0.5 + ripple, sy: height, cy: 1 - height }),
-        gaze: { yaw: lerp(6, Math.sin(t * 1.6) * 14, m), pitch: 6 - 44 * m, roll: 0 },
-        split: lerp(16, 19, m),
+        gaze: { yaw: lerp(6, Math.sin(t * 1.6) * 14, m), pitch: 6 - 54 * m, roll: 0 },
+        split: lerp(16, 15, m),
         eyes: pair(lerp(0.2, 0.27, m), lerp(0.42, 0.13, m))
       })
     }
@@ -551,10 +553,13 @@ const MOVES: StateDef[] = [
 
 /**
  * Held longer than one pass (`durationSeconds` of the AI tool), a move repeats
- * instead of freezing on its last frame. `dance` has no end to begin with.
+ * instead of freezing on its last frame. That frame is held for as long as the
+ * fade back to idle takes, so the fade never shows the beginning again. `dance`
+ * has no end to begin with.
  */
+const HOLD = 0.45
 export const EXTRA_STATES: StateDef[] = MOVES.map((move) =>
-  move.id === 'dance' ? move : { ...move, pose: (t) => move.pose(t % move.duration) }
+  move.id === 'dance' ? move : { ...move, pose: (t) => move.pose(Math.min(t % (move.duration + HOLD), move.duration)) }
 )
 
 /** Date of the most readable frame, used by previews and by the eye fit. */

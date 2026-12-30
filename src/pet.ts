@@ -198,6 +198,9 @@ const CLICK_REACTIONS: StateId[] = ['wink', 'exclaim', 'notify', 'wide', 'bounce
 /** After an answer: mostly a wink, now and then something livelier. */
 const DONE_REACTIONS: StateId[] = ['wink', 'wink', 'nod', 'bounce']
 
+/** Set off by words in the answer, see REACT_RULES in chat.ts. */
+const TEXT_REACTIONS: StateId[] = ['aha', 'ohno', 'laugh', 'celebrate']
+
 const pick = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)]!
 
 /* ------------------------------------------------------- touch feedback */
@@ -970,7 +973,7 @@ bridge.onConfigChanged((fresh) => {
 })
 
 // Ein-Shots aus dem Main-Prozess (absorb beim Drop, wink nach der Antwort, Bot-Tools)
-bridge.onPlayState?.((id, duration) => playOnce(id, duration))
+bridge.onPlayState?.((id, duration) => playOnce(id === 'answered' ? pick(DONE_REACTIONS) : id, duration))
 
 // Animations-Lock: haelt den Zustand, bis die Aktion (z. B. Zeichnen) fertig ist.
 bridge.onAnimationHold?.((hold) => setAnimHold(hold))
@@ -1027,6 +1030,8 @@ mountChat(chatDock, {
     lastActivityAt = clock
     isAiThinking = false
     isAiStreaming = false
+    // Let a laugh or confetti from the last words finish.
+    if (success && clock < busyUntil && TEXT_REACTIONS.includes(engine.state)) return
     if (success) playOnce(pick(DONE_REACTIONS))
     else engine.setState('idle', clock)
   },

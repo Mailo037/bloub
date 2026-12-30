@@ -14,6 +14,7 @@ import {
 } from './shared'
 
 import { createSelect, createSwitch, confirmDialog, type SelectHandle } from './ui/kit'
+import { attachMenu } from './ui/context-menu'
 import { setupProviderSettings } from './provider-settings'
 let providerSettings: ReturnType<typeof setupProviderSettings> | undefined
 import { setupSettingsSidebar } from './settings-sidebar'
@@ -545,24 +546,24 @@ function renderGrants(grants: Grant[]) {
       sensitive.title = g.allowSecrets
         ? 'Block access to sensitive files in this grant'
         : 'Allow access to sensitive files in this grant'
-      sensitive.addEventListener('click', () => {
-        void bridge.setGrantSecrets?.(g.path, !g.allowSecrets)?.then((fresh) => {
-          grantsCache = fresh ?? grantsCache
-          renderGrants(grantsCache)
-        })
-      })
+      const toggleSecrets = () => {
+        void bridge.setGrantSecrets?.(g.path, !g.allowSecrets)?.then((fresh) => renderGrants(fresh ?? grantsCache))
+      }
+      sensitive.addEventListener('click', toggleSecrets)
       const remove = document.createElement('button')
       remove.className = 'grant-action danger'
       remove.textContent = g.isRoot ? 'Remove C:\\ access' : 'Remove folder'
       remove.title = g.isRoot ? 'Remove all C:\\ drive access' : `Remove access to ${g.path}`
-      remove.addEventListener('click', () => {
-        void bridge.removeGrant?.(g.path)?.then((fresh) => {
-          grantsCache = fresh ?? grantsCache
-          renderGrants(grantsCache)
-        })
-      })
+      const removeAccess = () => {
+        void bridge.removeGrant?.(g.path)?.then((fresh) => renderGrants(fresh ?? grantsCache))
+      }
+      remove.addEventListener('click', removeAccess)
       actions.append(sensitive, remove)
       chip.append(copy, actions)
+      attachMenu(chip, () => [
+        { label: g.allowSecrets ? 'Block sensitive files' : 'Allow sensitive files', icon: 'open', run: toggleSecrets },
+        { label: remove.textContent!, icon: 'trash', danger: true, run: removeAccess }
+      ], 'Folder actions')
       return chip
     })
   )
@@ -1389,46 +1390,6 @@ const PAGE_COPY: Record<string, { title: string; description?: string }> = {
   }
 }
 
-const SECTION_COPY: Record<string, Record<string, string>> = {
-  look: {
-    Avatar: 'Expression, shape, colour and size in one place.'
-  },
-  chat: {
-    Endpoint: 'Where Bloub sends chat requests.',
-    Summon: 'A shortcut for opening chat quickly.',
-    Behavior: 'Tools, voice and saved context for each conversation.'
-  },
-  audio: {
-    'Voice engine (Gemini)': 'The provider used for listening and speaking.',
-    'Voice replies': 'Choose the voice and how you want to talk to Bloub.',
-    'Get a Gemini API key': 'A short setup guide for a separate voice key.'
-  },
-  pet: {
-    Startup: 'Make Bloub available after you sign in.',
-    Life: 'Control idle movement when the pet is left alone.',
-    Autopilot: 'Let the assistant decide when to act on its own.',
-    Actions: 'Set the assistant tools and their limits.',
-    'File access': 'Decide how much of granted folders Bloub may use.',
-    Terminal: 'Allow commands on this computer only when you trust the setup.',
-    'Screens & vision': 'Choose how screenshots and cursor context are captured.',
-    'Full drive access': 'A system-wide permission that should be enabled deliberately.',
-    Leave: 'Close the pet when you no longer need it.'
-  },
-  recall: {
-    'Activity recall': 'Local activity history is off until you enable it.',
-    'Terminal capture': 'Records completed commands, never keystrokes while typing.',
-    'Browser link': 'Control the optional browser connection.',
-    Clipboard: 'Keep recent copied text only when you explicitly opt in.',
-    Storage: 'Review local usage and decide when records expire.'
-  },
-  about: {
-    About: 'The current Bloub Pet installation.',
-    'Software Updates': 'Check, download and install a newer version.',
-    'System & Specifications': 'Useful runtime details for troubleshooting.',
-    'Resources & Links': 'Project pages and support channels.'
-  }
-}
-
 function decorateSettingsPages(): void {
   for (const [tabId, copy] of Object.entries(PAGE_COPY)) {
     const pane = document.getElementById(`pane-${tabId}`)
@@ -1447,27 +1408,12 @@ function decorateSettingsPages(): void {
       }
       pane.prepend(intro)
     }
-
-    for (const well of pane.querySelectorAll<HTMLElement>('.well')) {
-      const head = well.querySelector<HTMLElement>('.well-head')
-      if (!head) continue
-      const title = head.querySelector<HTMLElement>('.well-title') ?? head.querySelector<HTMLElement>('span')
-      if (!title) continue
-      title.classList.add('well-title')
-
-      const summary = SECTION_COPY[tabId]?.[title.textContent?.trim() ?? '']
-      if (!summary || head.querySelector('.well-summary')) continue
-      const summaryEl = document.createElement('span')
-      summaryEl.className = 'well-summary'
-      summaryEl.textContent = summary
-      head.append(summaryEl)
-    }
   }
 }
 
-/** Bestimmt die durchsuchbaren Texte einer Well (Header + sichtbare Labels/Hints). */
+/** Text the search looks through: heading, labels and hints, plus the extra words in `data-search`. */
 function wellSearchText(well: HTMLElement): string {
-  const parts: string[] = []
+  const parts: string[] = [well.dataset.search ?? '']
   const head = well.querySelector('.well-head')
   if (head) parts.push(head.textContent ?? '')
   // Labels (fld-Label-Text) und Hints einsammeln - ohne Kontrollwerte
@@ -1515,7 +1461,7 @@ function setupSearch(): void {
       // passenden Tab springen (Treffer in anderen Tabs werden sichtbar).
       let hitCount = 0
       let firstHitTab: string | null = null
-      for (const well of document.querySelectorAll<HTMLElement>('.well.collapsible')) {
+      for (const well of document.querySelectorAll<HTMLElement>('.well')) {
         const hit = wellSearchText(well).includes(q)
         well.classList.toggle('search-hit', hit)
         well.classList.toggle('search-hidden', !hit)
@@ -1541,7 +1487,7 @@ function setupSearch(): void {
   }
 
   function clearSearch() {
-    for (const well of document.querySelectorAll<HTMLElement>('.well.collapsible')) {
+    for (const well of document.querySelectorAll<HTMLElement>('.well')) {
       well.classList.remove('search-hit', 'search-hidden')
     }
     if (searchStatus) searchStatus.textContent = ''

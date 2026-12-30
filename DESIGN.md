@@ -56,19 +56,23 @@ glyphs get padding, not a bigger icon.
 
 A new variant is a class on the existing component, not a new component.
 
-**Menus.** Everything the user can act on has a right-click menu, opened by a long
-press (480 ms) on touch. If there is a "..." button, it opens the same menu.
+**Menus.** Bloub, chats, messages, attachments and granted folders have a right-click
+menu. In the chat and settings windows a long press (480 ms) opens it on touch. A
+"..." button opens the same menu. New rows and cards get one through `attachMenu()`.
 Destructive entries are red, last, and ask before they act.
 
 ## Motion
 
-- Toggle visibility with the `hidden` class. `motion.css` fades it both ways, so no
-  component needs its own code. New elements that toggle go into its lists.
+- Toggle visibility with the `hidden` class, `motion.css` does the rest. Things that
+  float fade both ways; add new ones to its first list. Blocks inside a page only
+  fade in, because two fading at once would push each other around; give them the
+  class `reveal`.
 - To remove an element, call `leave(el)`. It adds `.leaving`, waits for the fade and
   then removes the node.
 - An icon that changes its meaning uses `iconSwap()`: the old one blurs out while
   the new one blurs in.
-- Reduced motion: only short fades stay, nothing moves or loops.
+- Reduced motion: in the interface only short fades stay, nothing moves or loops.
+  Bloub's own animations keep playing.
 
 ### Bloub's animations
 
@@ -78,7 +82,7 @@ The states from the reference video are in `vendor/bot/states.ts`, our own moves
 | Trigger | Animation |
 |---|---|
 | App starts | wave |
-| Click | wink, exclaim, notify, wide, bounce, spin or laugh |
+| Click (double click bursts and opens the chat) | wink, exclaim, notify, wide, bounce, spin or laugh |
 | Stroke with the mouse | love |
 | Let go after dragging | jelly wobble |
 | Answer finished | wink, nod or bounce |
@@ -96,6 +100,6 @@ The states from the reference video are in `vendor/bot/states.ts`, our own moves
 | Solid red button | Only the last confirm button in a dialog. Everywhere else red is text or a tint. |
 | Round microphone and voice orb | They are level meters that grow with the sound, not buttons. |
 | Dividers in the pet toolbar and between table rows | Fills cannot separate items that sit this close. |
-| Sidebar width and activity list height are animated | The only two layout animations, both on small trees. |
+| The sidebar, settings sections, the activity list and the pet dock animate their size | The only layout animations, all on small trees. |
 | Tray menu is native | The operating system draws it. |
 | `title` tooltips are native | The windows are small, a custom tooltip would be cut off at the edge. |

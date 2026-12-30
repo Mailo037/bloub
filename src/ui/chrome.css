@@ -44,8 +44,7 @@
 .menu,
 .k-select-menu,
 #pet-menu,
-.model-popover,
-.dictation-menu {
+.model-popover {
   padding: 5px;
   border: 0;
   border-radius: var(--radius);
@@ -54,7 +53,7 @@
   color: var(--text);
 }
 
-.menu { position: fixed; z-index: 900; display: flex; flex-direction: column; min-width: 180px; max-width: 280px; }
+.menu { position: fixed; z-index: 900; -webkit-app-region: no-drag; display: flex; flex-direction: column; min-width: 180px; max-width: 280px; }
 
 .menu-item {
   display: flex;

@@ -82,7 +82,12 @@ export function attachMenu(target: HTMLElement, itemsFor: (hit: Element) => Menu
   let start = { x: 0, y: 0 }
   const cancel = () => clearTimeout(timer)
   // The finger lifting after a long press must not also click the item below it.
-  const swallow = (e: Event) => { e.preventDefault(); e.stopPropagation() }
+  // A `button.click()` from the menu has no pointer type and must get through.
+  const swallow = (e: Event) => {
+    if ((e as PointerEvent).pointerType !== 'touch') return
+    e.preventDefault()
+    e.stopPropagation()
+  }
   target.addEventListener('pointerdown', (e) => {
     pressed = false
     target.removeEventListener('click', swallow, true)
@@ -110,7 +115,8 @@ if (typeof document !== 'undefined') {
   }, true)
   window.addEventListener('blur', () => closeMenu())
   window.addEventListener('resize', () => closeMenu())
-  document.addEventListener('scroll', () => closeMenu(), true)
+  // Not `scroll`: the chat scrolls by itself while an answer streams in.
+  document.addEventListener('wheel', () => closeMenu(), { capture: true, passive: true })
   document.addEventListener('keydown', (e) => {
     if (!current) return
     const buttons = Array.from(current.el.querySelectorAll<HTMLElement>('button'))

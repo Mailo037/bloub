@@ -161,7 +161,7 @@
 
         <!-- APPEARANCE PANE -->
         <div id="pane-look" class="pane hidden" role="tabpanel">
-          <section class="well collapsible open">
+          <section data-search="avatar appearance look face" class="well collapsible open">
             <div class="well-body">
               <div class="setting-block">
                 <div class="setting-copy">
@@ -194,7 +194,7 @@
 
         <!-- CHAT & SUMMON PANE -->
         <div id="pane-chat" class="pane hidden" role="tabpanel">
-          <section class="well collapsible open">
+          <section data-search="summon hotkey" class="well collapsible open">
             <h2 class="well-head"><span class="well-title">Shortcut</span></h2>
             <div class="well-body">
               <div class="preference-row"><div class="setting-copy"><label for="chat-hotkey">Hotkey</label><p>Open chat from anywhere.</p><span id="hotkey-status"></span></div><div class="preference-controls"><input type="text" id="chat-hotkey" spellcheck="false" /><button type="button" id="hotkey-test-btn" class="k-action-btn">Test hotkey</button></div></div>
@@ -204,7 +204,7 @@
             <h2 class="well-head"><span class="well-title">Behavior and workspace</span></h2>
             <div class="well-body">
               <div id="chat-tools-toggle-slot" class="toggle-slot"></div>
-              <div id="chat-voice-toggle-slot" class="toggle-slot"></div>
+              <div id="chat-voice-toggle-slot" class="reveal toggle-slot"></div>
               <div class="preference-row">
                 <div class="setting-copy"><span>Verbosity</span><p class="hint">How detailed Bloub's answers should be.</p></div>
                 <div id="chat-verbosity-slot"></div>
@@ -232,21 +232,21 @@
             <h2 class="well-head"><span class="well-title">Transcription</span></h2>
             <div class="well-body">
               <div class="preference-row"><div class="setting-copy"><span>Speech to text</span><p>For dictation and push-to-talk.</p></div><div id="transcription-provider-slot"></div></div>
-              <p id="transcription-cloud-description" class="hint"></p>
-              <div id="transcription-local-fields" class="setting-group hidden">
+              <p id="transcription-cloud-description" class="reveal hint"></p>
+              <div id="transcription-local-fields" class="reveal setting-group hidden">
                 <label class="fld">Local server URL<input id="transcription-local-url" type="url" spellcheck="false" placeholder="http://127.0.0.1:8080/inference" /></label>
                 <p class="hint">Requires a running whisper.cpp server with a multilingual Whisper model loaded. Audio stays on this device. For WebM recordings, start the server with --convert; this requires FFmpeg.</p>
                 <button type="button" class="k-link-btn" id="transcription-local-guide">Open Whisper setup guide</button>
               </div>
             </div>
           </section>
-          <section id="gemini-voice-settings" class="well collapsible open"><h2 class="well-head"><span class="well-title">Read replies aloud · Gemini</span></h2><div class="well-body">              <div id="audio-voice-slot" class="toggle-slot"></div>
+          <section id="gemini-voice-settings" class="reveal well collapsible open"><h2 class="well-head"><span class="well-title">Read replies aloud · Gemini</span></h2><div class="well-body">              <div id="audio-voice-slot" class="toggle-slot"></div>
               <div class="preference-row">
                 <div class="setting-copy"><span>Voice</span><p>Choose how Bloub sounds.</p><span id="audio-preview-result" class="hint"></span></div>
                 <div class="preference-controls"><div id="audio-voice-picker-slot"></div><button type="button" id="audio-preview-btn" class="k-action-btn">Preview</button></div>
               </div>
 </div></section>
-          <section id="openai-voice-note" class="well open hidden"><h2 class="well-head"><span class="well-title">Voice replies</span></h2><div class="well-body"><p class="hint">OpenAI speaks during live voice chat. Reading ordinary text replies aloud is currently available only with Gemini.</p></div></section>
+          <section id="openai-voice-note" class="reveal well open hidden"><h2 class="well-head"><span class="well-title">Voice replies</span></h2><div class="well-body"><p class="hint">OpenAI speaks during live voice chat. Reading ordinary text replies aloud is currently available only with Gemini.</p></div></section>
           <section class="well open"><h2 class="well-head"><span class="well-title">Dictation shortcut</span></h2><div class="well-body"><label class="fld">Push-to-talk hotkey<input type="text" id="audio-ptt" spellcheck="false" placeholder="Alt+X" /></label></div></section>
           <section class="well open">
             <h2 class="well-head"><span class="well-title">Recent recordings</span></h2>
@@ -255,7 +255,7 @@
               <div id="dictation-history" aria-live="polite"></div>
             </div>
           </section>
-          <section id="gemini-key-guide" class="well collapsible open">
+          <section data-search="setup guide" id="gemini-key-guide" class="reveal well collapsible open">
             <h2 class="well-head"><span class="well-title">Get a Gemini API key</span></h2>
             <div class="well-body">
               <p class="hint"><b>Free tier:</b> Gemini TTS and Live currently have a rate-limited free tier. Submit your key in the Connections tab.</p>
@@ -271,7 +271,7 @@
 
         <!-- PET PANE -->
         <div id="pane-pet" class="pane hidden" role="tabpanel">
-          <section class="well collapsible open">
+          <section data-search="sign in autostart events" class="well collapsible open">
             <h2 class="well-head"><span class="well-title">Startup and idle life</span></h2>
             <div class="well-body">
               <div id="autostart-toggle-slot" class="toggle-slot"></div>
@@ -308,7 +308,7 @@
               </label>
             </div>
           </section>
-          <section class="well collapsible open">
+          <section data-search="file access permission shell" class="well collapsible open">
             <h2 class="well-head"><span class="well-title">Files and terminal</span></h2>
             <div class="well-body">
               <div id="file-access-slot" class="toggle-slot"></div>
@@ -318,14 +318,14 @@
               </div>
             </div>
           </section>
-          <section class="well collapsible open">
+          <section data-search="screenshot monitor" class="well collapsible open">
             <h2 class="well-head"><span class="well-title">Screens and vision</span></h2>
             <div class="well-body">
               <div id="screenshot-all-slot" class="toggle-slot"></div>
               <div id="global-cursor-slot" class="toggle-slot"></div>
             </div>
           </section>
-          <section class="well collapsible open">
+          <section data-search="permission system C:" class="well collapsible open">
             <h2 class="well-head"><span class="well-title">Full drive access</span></h2>
             <div class="well-body">
               <div class="access-callout">
@@ -341,7 +341,7 @@
               </div>
             </div>
           </section>
-          <section class="well quit-well open">
+          <section data-search="quit leave close exit" class="well quit-well open">
             <div class="well-body">
               <button type="button" id="quit-btn" class="k-action-btn">Quit pet</button>
             </div>
@@ -350,7 +350,7 @@
 
         <!-- RECALL PANE -->
         <div id="pane-recall" class="pane hidden" role="tabpanel">
-          <section class="well collapsible open">
+          <section data-search="activity history" class="well collapsible open">
             <h2 class="well-head"><span class="well-title">Recording</span></h2>
             <div class="well-body">
               <div class="setting-group">
@@ -399,13 +399,13 @@
               </div>
             </div>
           </section>
-          <section class="well collapsible open">
+          <section data-search="copied text" class="well collapsible open">
             <h2 class="well-head"><span class="well-title">Clipboard</span></h2>
             <div class="well-body">
               <div id="recall-clipboard-slot" class="toggle-slot"></div>
             </div>
           </section>
-          <section class="well collapsible open">
+          <section data-search="usage expire delete" class="well collapsible open">
             <h2 class="well-head"><span class="well-title">Storage</span></h2>
             <div class="well-body">
               <div class="recall-stats" id="recall-storage-stats">
@@ -439,7 +439,7 @@
 
         <!-- ABOUT PANE -->
         <div id="pane-about" class="pane hidden" role="tabpanel">
-          <section class="well about-hero-well collapsible open">
+          <section data-search="about version installation" class="well about-hero-well collapsible open">
             <div class="well-body">
               <div class="about-hero">
                 <div id="about-avatar-preview"></div>
@@ -452,7 +452,7 @@
               </div>
             </div>
           </section>
-          <section class="well collapsible open">
+          <section data-search="software version install download" class="well collapsible open">
             <h2 class="well-head"><span class="well-title">Updates</span></h2>
             <div class="well-body">
               <div class="update-box">
@@ -486,7 +486,7 @@
               </div>
             </div>
           </section>
-          <section class="well collapsible open">
+          <section data-search="specifications troubleshooting runtime" class="well collapsible open">
             <h2 class="well-head"><span class="well-title">System</span></h2>
             <div class="well-body">
               <div class="specs-grid" id="specs-grid">
@@ -501,7 +501,7 @@
               </div>
             </div>
           </section>
-          <section class="well collapsible open">
+          <section data-search="resources support github issues" class="well collapsible open">
             <h2 class="well-head"><span class="well-title">Links</span></h2>
             <div class="well-body">
               <div class="links-row">

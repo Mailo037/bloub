@@ -161,6 +161,11 @@ h1 { max-width: 820px; margin: 14px 0 0; font-size: clamp(38px, 6vw, 62px); font
 .placeholder { flex: 1; min-width: 0; overflow: hidden; color: var(--text-3); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .model { display: flex; align-items: center; gap: 5px; padding: 5px 8px 5px 10px; color: var(--text-2); font-size: 12px; }
 .model svg { color: var(--text-3); }
+@media (max-width: 480px) {
+  .composer { gap: 0; margin-bottom: 16px; }
+  .model { padding-inline: 4px; }
+  .model svg { display: none; }
+}
 .icon-btn.is-send { background: var(--accent); color: var(--on-accent); }
 
 /* ----------------------------------------------------------- customize */

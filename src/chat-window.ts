@@ -10,7 +10,7 @@ import { renderMarkdownLite } from './markdown-lite'
 import { activityLabel, formatBytes, friendlyError, isSystemNote, userMessageView } from './chat-format'
 import { confirmDialog } from './ui/kit'
 import { iconSwap, uiIcon } from './ui/icons'
-import { attachMenu, openMenu, type MenuItem } from './ui/context-menu'
+import { attachMenu, closeMenu, openMenu, type MenuItem } from './ui/context-menu'
 import { faded, leave } from './ui/motion'
 
 /** Prompt, mit dem main.cjs einen Datei-Drop auf den Bloub selbst ausloest. */
@@ -838,6 +838,8 @@ function initStandaloneChat(): void {
       const snippet = 'snippet' in chat ? (chat as { snippet?: string }).snippet : (chat as ChatSummary).lastSnippet
       nodes.push(historyItem(chat.id, chat.title, snippet || '', ts))
     }
+    // An open menu belongs to a row that is about to go.
+    closeMenu()
     historyList.replaceChildren(...nodes)
     renderRecents(allChats)
   }

@@ -55,6 +55,43 @@ async function main() {
     }
     console.log(`PASS ${EXTRA_STATES.length} new animations stay smooth and inside the frame (${STATES.length} states in total)`)
 
+    // Every shape a user can pick, sampled over the whole move: the eyes stay on the body.
+    const { SHAPES } = await server.ssrLoadModule('/vendor/bot/skins.ts')
+    const inside = (x, y, points) => {
+      let hit = false
+      for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+        const [xi, yi] = points[i], [xj, yj] = points[j]
+        if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit
+      }
+      return hit
+    }
+    for (const { id, duration } of EXTRA_STATES) {
+      if (id === 'spin') continue // shows the back of its head on purpose
+      for (const shape of SHAPES) {
+        const engine = new BotEngine(RAYON, 'idle', shape.radii, EXPRESSION_BY_ID.get('neutre'))
+        engine.setState(id, 1)
+        let off = 0, faceless = 0, frames = 0, back = false
+        for (let t = 0.5; t <= duration + 0.4; t += 1 / 20) {
+          if (!back && t >= duration) { engine.setState('idle', 1 + t); back = true }
+          const frame = engine.sample(1 + t)
+          const raw = frame.bodyPath.match(/[A-Z][^A-Z]*/g).map((part) => numbers(part).slice(-2)).filter((pair) => pair.length === 2)
+          const eyes = [
+            ...frame.eyes.filter((eye) => eye.alpha > 0.3).map((eye) => numbers(eye.matrix).slice(-2)),
+            ...frame.dots.filter((dot) => dot.color === 'paper' && dot.opacity > 0.3).map((dot) => [dot.x, dot.y])
+          ]
+          frames++
+          if (!eyes.length) faceless++
+          // a turning head may show an eye right on the rim, so allow a little
+          const cx = raw.reduce((sum, p) => sum + p[0], 0) / raw.length
+          const cy = raw.reduce((sum, p) => sum + p[1], 0) / raw.length
+          if (eyes.some(([x, y]) => !inside(cx + (x - cx) * 0.92, cy + (y - cy) * 0.92, raw))) off++
+        }
+        assert.ok(off <= frames * 0.1, `${id} on ${shape.id}: eyes leave the body in ${off} of ${frames} frames`)
+        assert.ok(faceless <= 2, `${id} on ${shape.id}: no face in ${faceless} frames`)
+      }
+    }
+    console.log(`PASS eyes stay on the body for all ${SHAPES.length} shapes`)
+
     const { liveliness } = await server.ssrLoadModule('/vendor/bot/face.ts')
     const blinks = (from) => {
       let count = 0

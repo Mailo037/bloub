@@ -1,10 +1,11 @@
 /*
  * Nothing in Bloub pops. Elements toggled with `.hidden` fade in through
  * @starting-style and fade out because `display` itself waits for the fade.
- * No script involved: `classList.toggle('hidden')` is enough.
+ * No script involved: `classList.toggle('hidden')` is enough. Add a new element to
+ * the first list if it floats, or give it the class `reveal` if it sits in the page.
  *
  * Only opacity, translate, scale and filter move, so every fade stays on the
- * compositor. Exceptions: the sidebar width and the opening of a section.
+ * compositor. DESIGN.md lists the few things that animate their size.
  */
 
 /* ------------------------------------------------------ things that come and go */
@@ -12,7 +13,6 @@
 .menu,
 .k-select-menu,
 .model-popover,
-.dictation-menu,
 #pet-menu,
 .history-drawer,
 .drawer-scrim,
@@ -35,13 +35,13 @@
     display var(--t-fade) allow-discrete;
 }
 
-.menu, .k-select-menu, .dictation-menu, #pet-menu { --from: 0 -6px; }
+.menu, .k-select-menu, #pet-menu { --from: 0 -6px; }
 .k-select-menu.up, .menu.up, .model-popover, .toast, .jump-latest, .attachment-tray { --from: 0 6px; }
 .k-dialog { --from: 0 10px; }
 .history-drawer { --from: -20px 0; }
 
 :is(
-  .menu, .k-select-menu, .model-popover, .dictation-menu, #pet-menu, .history-drawer, .drawer-scrim, .drop-overlay,
+  .menu, .k-select-menu, .model-popover, #pet-menu, .history-drawer, .drawer-scrim, .drop-overlay,
   .toast, .jump-latest, .attachment-tray, .setup-callout, .recent-chats-box, .update-card, .update-progress-wrap
 ).hidden,
 .leaving,
@@ -55,7 +55,6 @@
   .menu,
   .k-select-menu,
   .model-popover,
-  .dictation-menu,
   #pet-menu,
   .history-drawer,
   .drawer-scrim,
@@ -85,7 +84,9 @@
 .chat-title,
 .rename-input,
 .history-rename,
-.dictation-panel {
+.dictation-panel,
+.reveal,
+:is(#custom-chat-fields, #custom-chat-key-row, #openai-credential-row, #gemini-credential-row) {
   opacity: 1;
   transition: opacity var(--t-fade) var(--ease);
 }
@@ -99,7 +100,9 @@
   .chat-title,
   .rename-input,
   .history-rename,
-  .dictation-panel { opacity: 0; }
+  .dictation-panel,
+  .reveal,
+  :is(#custom-chat-fields, #custom-chat-key-row, #openai-credential-row, #gemini-credential-row) { opacity: 0; }
   .pane, .empty-state { translate: 0 8px; }
 }
 
@@ -129,7 +132,7 @@
 /* Keep a quick fade, drop everything that travels, spins or pulses. */
 @media (prefers-reduced-motion: reduce) {
   :root { --t-fade: 100ms; --t-move: 100ms; }
-  .menu, .k-select-menu, .model-popover, .dictation-menu, #pet-menu, .history-drawer, .toast, .jump-latest,
+  .menu, .k-select-menu, .model-popover, #pet-menu, .history-drawer, .toast, .jump-latest,
   .attachment-tray, .k-dialog { --from: 0 0; }
   .pane, .empty-state { transition: opacity var(--t-fade) var(--ease); }
   .icon-swap > *, .icon-swap > .hidden { scale: 1; filter: none; }

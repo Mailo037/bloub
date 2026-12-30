@@ -759,7 +759,7 @@ function openChatWindow() {
       minWidth: CHAT_WIN_MIN_W,
       minHeight: CHAT_WIN_MIN_H,
       transparent: false,
-      backgroundColor: '#242424',
+      backgroundColor: '#181818',
       roundedCorners: true,
       thickFrame: true,
       resizable: true,
@@ -1535,7 +1535,6 @@ ipcMain.handle('chat:attach', (_e, paths, opts) => {
             const chatId = history.getActiveChatId(app.getPath('userData')) || undefined
             sendChatEvent({ type: 'accepted', chipText: '', attachments: inspectIds, chatId })
             await getChat().runTurn(parts, sendChatEvent, chatId)
-            if (win && !win.isDestroyed()) win.webContents.send('pet:play-state', 'wink')
           } catch (err) {
             sendChatEvent({ type: 'error', message: err?.message || String(err) })
           }
@@ -1725,8 +1724,9 @@ async function runUserTurn(sender, parts, chatId, chipText, attachmentIds) {
   } catch (err) {
     emitTurn({ type: 'error', message: err?.message || String(err), chatId })
   }
-  // Abschluss-Wink ans Pet melden (der Loop hat fertig geantwortet)
-  if (win && !win.isDestroyed()) win.webContents.send('pet:play-state', 'wink')
+  // The dock saw the end of its own turn and reacts by itself. Only turns from
+  // the chat window have to be announced to the pet.
+  if (fromChatWindow && win && !win.isDestroyed()) win.webContents.send('pet:play-state', 'answered')
   chatVisible = false
   return true
 }

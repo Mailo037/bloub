@@ -7,9 +7,9 @@ reacts to what happens and answers when you talk to it.
 
 ## What it does
 
-- **Lives on your desktop.** Drag it across monitors, click it to open a small chat below, right-click it for the menu.
+- **Lives on your desktop.** Drag it across monitors, write to it in the small chat underneath, double-click it for the chat window, right-click it for the menu.
 - **Has a character.** It waves hello, dances, juggles, laughs at jokes, throws confetti when something works out and yawns before it falls asleep. Stroke it with the mouse and it shows you a heart.
-- **Looks how you like.** 19 shapes, 22 colors, many expressions and any size.
+- **Looks how you like.** 19 shapes, 22 colors, many expressions and an adjustable size.
 - **Uses the model you choose.** OpenAI, Claude, OpenRouter, or local models through Ollama and LM Studio.
 - **Has a full chat window.** Search your chats, follow each work step, attach files and images, copy code, retry with one click.
 - **Listens and speaks.** Dictate a message or talk to it live.

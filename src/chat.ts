@@ -7,6 +7,7 @@ import { initLiveVoice } from './live-voice'
 import { getBridge, createSvgIcon, type ChatEvent, type AttachChip, type Grant } from './shared'
 import { renderMarkdownLite } from './markdown-lite'
 import { friendlyError } from './chat-format'
+import { faded } from './ui/motion'
 
 export type ChatReaction = 'aha' | 'ohno' | 'laugh' | 'celebrate'
 
@@ -157,11 +158,11 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
       return
     }
     reply.classList.add('fade-out')
-    setTimeout(() => {
+    void faded(reply).then(() => {
       replyBody.replaceChildren()
       reply.classList.remove('fade-out')
       done?.()
-    }, 500)
+    })
   }
 
   /* -------------------------------------------------------------- chips */
@@ -396,7 +397,7 @@ function renderChips() {
       reply.classList.add('hidden')
       inputRow.classList.remove('collapsed', 'sending')
       bridge.hideChat?.()
-    }, 160)
+    }, 180)
   }
 
   input.addEventListener('keydown', (e) => {

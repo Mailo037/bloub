@@ -45,6 +45,8 @@ Plain Node:
 node tools/test-animations.cjs            # every avatar state, and that the AI's list matches
 node tools/test-persistent-chats.cjs
 node tools/test-live-voice.cjs
+node tools/test-backend-credentials.cjs
+node tools/test-transcription.cjs
 node tools/test-chat-tools.cjs            # expects Windows paths
 ```
 
@@ -59,8 +61,6 @@ pnpm exec electron tools/test-pet-composer-repro.cjs
 pnpm exec electron tools/test-settings-layout.cjs
 pnpm exec electron tools/test-settings-sidebar.cjs
 pnpm exec electron tools/test-settings-credentials.cjs   # needs the system's encryption
-pnpm exec electron tools/test-backend-credentials.cjs
-pnpm exec electron tools/test-transcription.cjs
 ```
 
 Against a running app (`pnpm exec electron . --remote-debugging-port=9222`):
