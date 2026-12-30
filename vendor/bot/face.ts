@@ -1,4 +1,5 @@
-import { clamp, createRng, loopNoise } from './math'
+import { TAU, clamp, createRng, lerp, loopNoise } from './math'
+import { glide, smooth } from './motion'
 
 /**
  * Les yeux sont peints sur une sphere, pas poses a plat.
@@ -65,6 +66,14 @@ function spin(u: Vec3, v: Vec3, angle: number): [Vec3, Vec3] {
  * L'indice 0 est l'oeil interieur, l'indice 1 l'oeil exterieur.
  */
 export function eyePoses(gaze: HeadGaze, scale: number, split = EYE_SPLIT): [EyePose, EyePose] {
+  return [facePoint(gaze, scale, -split), facePoint(gaze, scale, split)]
+}
+
+/**
+ * Any point of the face, in degrees to the right of and below the middle: eyes,
+ * mouth, tears. It turns with the head, so nothing on the face is left behind.
+ */
+export function facePoint(gaze: HeadGaze, scale: number, side: number, below = 0): EyePose {
   let f: Vec3 = [0, 0, 1]
   let right: Vec3 = [1, 0, 0]
   let down: Vec3 = [0, 1, 0]
@@ -76,20 +85,17 @@ export function eyePoses(gaze: HeadGaze, scale: number, split = EYE_SPLIT): [Eye
   // roulis : la tete penche dans son propre plan
   ;[right, down] = spin(right, down, deg(gaze.roll))
 
-  const build = (side: number): EyePose => {
-    const [ef, er] = spin(f, right, deg(split * side))
-    return {
-      x: ef[0] * scale,
-      y: ef[1] * scale,
-      a: er[0],
-      b: er[1],
-      c: down[0],
-      d: down[1],
-      depth: ef[2]
-    }
+  let [ef, er] = spin(f, right, deg(side))
+  if (below) [ef, down] = spin(ef, down, deg(below))
+  return {
+    x: ef[0] * scale,
+    y: ef[1] * scale,
+    a: er[0],
+    b: er[1],
+    c: down[0],
+    d: down[1],
+    depth: ef[2]
   }
-
-  return [build(-1), build(1)]
 }
 
 /**
@@ -107,8 +113,16 @@ export interface Liveliness {
   lid: number
   driftX: number
   driftY: number
+  /** how far the chest is raised, about -1 to 1 */
   breath: number
+  /** Where he glances right now. `mix` 0 = nowhere, the pose alone decides. */
+  glance: { yaw: number; pitch: number; mix: number }
 }
+
+/** How much one breath stretches the body. */
+export const BREATH = 0.014
+/** Largest drift of the middle, in ball radii. */
+export const DRIFT = 0.011
 
 const BLINK_RNG = createRng(0x5eed)
 /** Calendrier de clignements pre-tire : deterministe et sans etat. */
@@ -128,8 +142,14 @@ const { times: BLINKS, period: BLINK_PERIOD } = (() => {
   return { times: out, period: t }
 })()
 
-/** Mesure : 1 a 2 frames a 10 fps. */
-const BLINK_DUR = 0.18
+/** Seconds from open to open. */
+const BLINK_DUR = 0.22
+
+/** Lid during a blink, `k` from 0 to 1: shuts fast, stays shut for a moment, opens slower. */
+export function lidCurve(k: number): number {
+  if (k <= 0 || k >= 1) return 1
+  return k < 0.45 ? 1 - smooth(k / 0.4) : smooth((k - 0.45) / 0.55)
+}
 
 function blinkLid(time: number): number {
   // The pet runs for days: start over after the last blink instead of never blinking again.
@@ -138,12 +158,57 @@ function blinkLid(time: number): number {
     const start = BLINKS[i]!
     if (t < start) break
     const k = (t - start) / BLINK_DUR
-    if (k >= 0 && k <= 1) {
-      // fermeture rapide, reouverture un peu plus lente
-      return k < 0.45 ? 1 - k / 0.45 : (k - 0.45) / 0.55
-    }
+    if (k <= 1) return lidCurve(k)
   }
   return 1
+}
+
+const GLANCE_RNG = createRng(0x91a9)
+/**
+ * Every few seconds he looks at something: over there, sometimes at a second
+ * spot, and back. Drawn once like the blinks, so any date gives the same image.
+ */
+const { stops: GLANCES, period: GLANCE_PERIOD } = (() => {
+  const stops: Array<{ at: number; yaw: number; pitch: number; mix: number }> = [{ at: 0, yaw: 0, pitch: 6, mix: 0 }]
+  let t = 3.2
+  let side = -1
+  while (t < 400) {
+    const spots = GLANCE_RNG() < 0.35 ? 2 : 1
+    for (let i = 0; i < spots; i++) {
+      stops.push({ at: t, yaw: side * (6 + GLANCE_RNG() * 14), pitch: -3 + GLANCE_RNG() * 17, mix: 0.55 + GLANCE_RNG() * 0.3 })
+      side = GLANCE_RNG() < 0.7 ? -side : side
+      t += 0.9 + GLANCE_RNG() * 1.5
+    }
+    const before = stops[stops.length - 1]!
+    stops.push({ ...before, at: t, mix: 0 })
+    t += 3 + GLANCE_RNG() * 5
+  }
+  return { stops, period: t }
+})()
+/** Seconds a glance takes to get where it goes. */
+const GLANCE_TIME = 0.62
+
+function glanceAt(time: number): Liveliness['glance'] {
+  const t = time % GLANCE_PERIOD
+  let i = 0
+  while (i + 1 < GLANCES.length && GLANCES[i + 1]!.at <= t) i++
+  const to = GLANCES[i]!
+  const from = GLANCES[Math.max(0, i - 1)]!
+  const k = glide((t - to.at) / GLANCE_TIME)
+  // coming from rest the spot is known at once: only the pull towards it grows
+  const start = from.mix > 0 ? from : to
+  return {
+    yaw: lerp(start.yaw, to.yaw, k),
+    // the head dips on its way, a turn is never a straight line
+    pitch: lerp(start.pitch, to.pitch, k) - 5 * Math.sin(k * Math.PI) ** 2,
+    mix: lerp(from.mix, to.mix, k)
+  }
+}
+
+/** True while a glance is on its way: a loop that saves frames at rest should draw these fluently. */
+export function glancing(time: number): boolean {
+  const t = time % GLANCE_PERIOD
+  return GLANCES.some((stop) => stop.at > 0 && t >= stop.at - 0.05 && t <= stop.at + GLANCE_TIME)
 }
 
 export interface LivelinessOptions {
@@ -161,13 +226,12 @@ export function liveliness(t: number, opt: LivelinessOptions = {}): Liveliness {
     dPitch: (loopNoise(t, 9.1, 1.3) * 4.2 + loopNoise(t, 4.3, 0.7) * 1.3) * wander,
     dRoll: loopNoise(t, 13.7, 3.2) * 2.2 * wander,
     lid: blink ? blinkLid(t) : 1,
-    // Au repos la video est quasiment immobile (centre stable a +-0.003, rayon
-    // constant) : toute la vie passe par le regard et les clignements. On garde
-    // juste de quoi ne pas figer completement l'image.
-    driftX: float ? loopNoise(t, 7.9, 1.9) * 0.006 : 0,
-    driftY: float ? loopNoise(t, 5.3, 0.3) * 0.007 : 0,
-    // La largeur est constante, seule la hauteur respire tres legerement.
-    breath: float ? 1 + Math.sin((t / 3.4) * Math.PI * 2) * 0.005 : 1
+    // Le corps ne se fige jamais : il flotte un peu et respire.
+    driftX: float ? loopNoise(t, 7.9, 1.9) * DRIFT : 0,
+    driftY: float ? loopNoise(t, 5.3, 0.3) * DRIFT : 0,
+    // in quickly, out slowly, a short rest before the next one
+    breath: float ? Math.sin((t / 3.6) * TAU + 0.45 * Math.sin((t / 3.6) * TAU)) : 0,
+    glance: glanceAt(t)
   }
 }
 

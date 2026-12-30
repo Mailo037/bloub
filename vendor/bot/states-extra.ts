@@ -1,8 +1,8 @@
 import type { DotRender } from './decor'
-import { REST_GAZE, eyePoses, type HeadGaze } from './face'
-import { TAU, clamp, createRng, easings, lerp } from './math'
-import { base, pair } from './pose'
-import { circle, type Silhouette } from './shape'
+import { REST_GAZE } from './face'
+import { TAU, clamp, createRng, lerp } from './math'
+import { hopper, hump, life, ramp, recoil, settle, smooth } from './motion'
+import { base, grounded, pair } from './pose'
 import type { StateDef } from './states'
 
 /**
@@ -15,6 +15,11 @@ import type { StateDef } from './states'
  * Rules the poses follow:
  * - pure functions of `t`, like every other state;
  * - they begin and end close to rest, so neither the way back nor a repeat snaps;
+ * - movement comes from `motion.ts`: no plain `clamp(t / x)`, no `Math.abs` or
+ *   `Math.max` on something that moves, no switching between two targets;
+ * - things travel on curves, and something always follows a little later than the
+ *   rest: eyes first, then the body, then what it carries;
+ * - parts of the face (`face`) turn with the head, everything else hangs in the air;
  * - `offX`/`offY` move the decor too, so subtract them for things left in the air;
  * - everything stays within 1.55 ball radii, where the SVG is cut off.
  */
@@ -31,28 +36,6 @@ export type ExtraStateId =
   | 'yawn'
   | 'sneeze'
   | 'melt'
-
-/* ------------------------------------------------------------- helpers */
-
-/** 0 -> 1 -> 0 while `t` runs from `from` to `to`. */
-const hump = (t: number, from: number, to: number) => Math.sin(clamp((t - from) / (to - from)) * Math.PI)
-
-/** 0 before `from`, 1 after `to`, eased in between. */
-const ramp = (t: number, from: number, to: number) => easings.easeInOutCubic(clamp((t - from) / (to - from)))
-
-/** Damped swing that starts at `from`: the wobble after a landing. */
-const spring = (t: number, from: number, freq: number, damp: number) =>
-  t < from ? 0 : Math.exp(-(t - from) * damp) * Math.cos((t - from) * freq * TAU)
-
-/** Fade in over the first `a` and out over the last `b` of a 0..1 life. */
-const life = (k: number, a: number, b: number) => clamp(k / a) * clamp((1 - k) / b)
-
-/**
- * Squash and stretch that keeps the volume and the feet on the ground: the
- * bottom of the ball stays at y = 1 whatever the height.
- */
-const grounded = (height: number, over: Partial<Silhouette> = {}): Silhouette =>
-  circle(1, { sx: 1 / Math.sqrt(height), sy: height, cy: 1 - height, ...over })
 
 /* -------------------------------------------------------------- glyphs */
 /* All in ball radii and centred on the origin, like `GLYPH_Z`. */
@@ -93,21 +76,16 @@ const shape = (d: string, x: number, y: number, over: Partial<DotRender> = {}): 
 })
 
 /**
- * Capsule eyes cannot smile, so the happy moves draw their own: two arches at
- * the spot where the engine would put the eyes. Use together with `eyeAlpha: 0`.
+ * Capsule eyes cannot smile, so the happy moves draw their own: two arches where
+ * the engine would put the eyes. Use together with `eyeAlpha: 0`.
  */
-function happyEyes(gaze: HeadGaze, split: number, opacity: number, squeeze = 1): DotRender[] {
-  return eyePoses(gaze, 1, split).map((eye) =>
-    shape(arch(0.17 * Math.max(0.4, eye.depth), 0.2 * squeeze, 0.095), eye.x, eye.y, {
-      color: 'paper',
-      rot: (Math.atan2(eye.b, eye.a) * 180) / Math.PI,
-      opacity
-    })
+const happyEyes = (split: number, opacity: number, squeeze = 1): DotRender[] =>
+  [-split, split].map((side) =>
+    shape(arch(0.165, 0.2 * squeeze, 0.095), 0, 0, { color: 'paper', face: { side, below: 0 }, opacity })
   )
-}
 
-/** Happy eyes come in once the blink that hides the change has closed. */
-const smileIn = (t: number) => clamp((t - 0.06) / 0.08)
+/** Happy eyes come in while the blink that hides the change is shut. */
+const smileIn = (t: number) => ramp(t, 0.08, 0.2)
 
 /* -------------------------------------------------------------- colours */
 
@@ -118,15 +96,43 @@ const PARTY = ['#f2b84b', '#5fb8ea', '#ef6f7f', '#6fcf97', '#a98bea']
 
 /* ----------------------------------------------------------- timelines */
 
-/** Bounce hops: start, end and height in ball radii. */
-const HOPS = [
-  { from: 0.16, to: 0.66, h: 0.44 },
-  { from: 0.66, to: 1.04, h: 0.24 },
-  { from: 1.04, to: 1.3, h: 0.1 }
-]
+/** Bounce: three jumps, each lower than the last, zigzagging back to the middle. */
+const BOUNCE = hopper({ crouch: 0.32, heights: [0.44, 0.23, 0.09], land: [-0.1, 0.06, 0] })
+/** Celebrate: two high ones. */
+const CHEER = hopper({ crouch: 0.3, heights: [0.38, 0.3], land: [0.08, 0], ground: 0.17 })
+
+/**
+ * Juggling: three balls thrown from hand to hand. A ball flies `AIR` seconds on
+ * a parabola from the inside of one hand to the outside of the other. During
+ * `HOLD_BALL` the hand takes its speed, dips, and swings it back inside.
+ */
+const AIR = 0.74
+const HOLD_BALL = 0.3
+const LOOP = 2 * (AIR + HOLD_BALL)
+const THROW = { outer: 0.86, inner: 0.46, y: -0.32, high: 0.78 }
+
+function juggled(u: number): { x: number; y: number } {
+  const half = AIR + HOLD_BALL
+  const side = u < half ? 1 : -1
+  const v = u % half
+  const vx = (THROW.outer + THROW.inner) / AIR
+  const vy = (4 * THROW.high) / AIR
+  if (v < AIR) {
+    const k = v / AIR
+    return { x: side * lerp(THROW.inner, -THROW.outer, k), y: THROW.y - 4 * THROW.high * k * (1 - k) }
+  }
+  // Hermite curve: arrives with the speed of the flight, leaves with that of the next one
+  const k = (v - AIR) / HOLD_BALL
+  const near = k * (1 - k) ** 2 * HOLD_BALL
+  const far = k * k * (1 - k) * HOLD_BALL
+  return {
+    x: side * (lerp(-THROW.outer, -THROW.inner, k * k * (3 - 2 * k)) - vx * near - vx * far),
+    y: THROW.y + vy * near + vy * far
+  }
+}
 
 const HEARTS = Array.from({ length: 5 }, (_, i) => ({
-  birth: 0.25 + i * 0.3,
+  birth: 0.3 + i * 0.29,
   x: [-0.72, 0.62, -0.25, 0.86, 0.2][i]!,
   size: [0.15, 0.19, 0.13, 0.14, 0.17][i]!,
   sway: i * 1.9
@@ -134,19 +140,23 @@ const HEARTS = Array.from({ length: 5 }, (_, i) => ({
 
 const CONFETTI_RNG = createRng(0xc0f3)
 const CONFETTI = Array.from({ length: 26 }, (_, i) => {
-  // fan out over the upper half, in two bursts that match the two hops
-  const angle = -Math.PI * (0.06 + 0.88 * CONFETTI_RNG())
-  const speed = 1.9 + CONFETTI_RNG() * 1.1
+  // fan out over the upper half, in two bursts that leave with the two jumps
+  const angle = -Math.PI * (0.05 + 0.9 * CONFETTI_RNG())
+  const speed = 3.2 + CONFETTI_RNG() * 1.5
   return {
-    birth: i % 2 ? 0.3 : 0.85,
-    vx: Math.cos(angle) * speed * 0.95,
+    birth: CHEER.takeOff[i % 2]! - 0.02 + CONFETTI_RNG() * 0.05,
+    vx: Math.cos(angle) * speed,
     vy: Math.sin(angle) * speed,
-    spin: (CONFETTI_RNG() - 0.5) * 900,
-    flip: 5 + CONFETTI_RNG() * 7,
+    turn: (CONFETTI_RNG() - 0.5) * 520,
+    flip: 5 + CONFETTI_RNG() * 6,
+    sway: CONFETTI_RNG() * TAU,
     long: CONFETTI_RNG() > 0.35,
     color: PARTY[i % PARTY.length]!
   }
 })
+/** Paper is light: it loses its speed within about this many seconds, then sinks. */
+const PAPER_DRAG = 0.3
+const PAPER_SINK = 0.95
 
 const PUFF_RNG = createRng(0x5e42)
 const PUFF = Array.from({ length: 12 }, (_, i) => ({
@@ -159,61 +169,80 @@ const PUFF = Array.from({ length: 12 }, (_, i) => ({
 
 const MOVES: StateDef[] = [
   {
-    /** Three hops, each lower than the last, then a jelly landing. */
+    /** Three jumps, each lower than the last, then a jelly landing. */
     id: 'bounce',
-    duration: 1.9,
-    minDuration: 1.9,
-    morph: 0.18,
+    duration: 2.3,
+    minDuration: 2.3,
+    morph: 0.4,
     baseFace: false,
     baseBody: true,
     blinkIn: false,
     pose: (t) => {
-      let y = 0
-      let height = 1 - 0.16 * hump(t, 0, 0.18)
-      for (const hop of HOPS) {
-        const k = (t - hop.from) / (hop.to - hop.from)
-        if (k < 0 || k > 1) continue
-        y = -4 * hop.h * k * (1 - k)
-        // tall while fast, round at the top, flat for a moment on touch-down
-        height = 1 + hop.h * 0.42 * Math.abs(1 - 2 * k) - 0.62 * hop.h * Math.max(0, 1 - Math.min(k, 1 - k) / 0.09)
-      }
-      const settled = HOPS[HOPS.length - 1]!.to
-      if (t > settled) height = 1 - 0.07 * spring(t, settled, 3.4, 7)
-      const joy = ramp(t, 0.1, 0.3) * (1 - ramp(t, 1.45, 1.85))
+      const hop = BOUNCE(t)
+      // the face notices a moment later than the feet
+      const late = BOUNCE(t - 0.06)
+      const joy = ramp(t, 0.05, 0.45) * (1 - ramp(t, 1.75, 2.3))
+      const lean = (hop.x - BOUNCE(t - 0.12).x) * 1.1
       return base({
-        sil: grounded(height),
-        offY: y,
-        gaze: { yaw: lerp(REST_GAZE.yaw, 4, joy), pitch: lerp(REST_GAZE.pitch, 6 - y * 18, joy), roll: lerp(REST_GAZE.roll, 0, joy) },
+        sil: grounded(hop.height, lean),
+        offX: hop.x,
+        offY: -hop.lift,
+        gaze: {
+          yaw: lerp(REST_GAZE.yaw, 3 + late.x * 60, joy),
+          pitch: lerp(REST_GAZE.pitch, 3 + late.lift * 26, joy),
+          roll: lerp(REST_GAZE.roll, late.x * 50, joy)
+        },
         split: lerp(15.46, 18, joy),
-        eyes: pair(lerp(0.186, 0.3, joy), lerp(0.412, 0.5, joy))
+        eyes: pair(lerp(0.186, 0.3, joy), lerp(0.412, 0.52, joy))
       })
     }
   },
 
   {
-    /** Pirouette: the eyes run twice around the ball. */
+    /** Pirouette: winds up, turns once all the way around and swings out. */
     id: 'spin',
-    duration: 1.7,
-    minDuration: 1.7,
-    morph: 0.2,
+    duration: 2,
+    minDuration: 2,
+    morph: 0.4,
     baseFace: false,
     baseBody: true,
     blinkIn: false,
     pose: (t) => {
-      const k = clamp((t - 0.18) / 1.05)
-      const turning = k > 0 && k < 1
-      const fast = Math.sin(k * Math.PI)
-      const windUp = hump(t, 0, 0.3)
+      const turn = ramp(t, 0.3, 1.45)
+      const windUp = hump(t, 0, 0.62)
+      const fast = hump(t, 0.36, 1.38)
+      const out = settle(t, 1.3, 1.5, 5.5) - ramp(t, 1.3, 1.62)
+      const degrees = -windUp * 22 + turn * 360 + out * 26
       return base({
-        sil: grounded(1 - windUp * 0.08 + fast * 0.09 - 0.05 * spring(t, 1.23, 3, 6)),
-        offY: -fast * 0.08,
-        // full turns land on the same angle, so dropping them at the end is invisible
+        sil: grounded(1 - windUp * 0.1 + fast * 0.1 - out * 0.1, out * 0.12),
+        offX: windUp * -0.03 + out * 0.05,
+        offY: -fast * 0.1,
+        // one full turn lands on the same angle, so dropping it at the end is invisible
         gaze: {
-          yaw: REST_GAZE.yaw - windUp * 16 + (turning ? easings.easeInOutCubic(k) * 720 : 0),
-          pitch: REST_GAZE.pitch - fast * 20,
-          roll: REST_GAZE.roll + 10 * spring(t, 1.23, 2.4, 5) * (t > 1.23 ? 1 : 0)
+          yaw: REST_GAZE.yaw + degrees,
+          pitch: REST_GAZE.pitch - fast * 22,
+          roll: REST_GAZE.roll * (1 - fast * 0.6) + out * 14
         },
-        eyes: pair(0.2, 0.42 - fast * 0.08)
+        eyes: pair(0.2, 0.42),
+        // a ribbon trails the eyes around the back, so the turn can be followed all the way
+        arcs: [0, 1].map((i) => ({
+          id: `sp${i}`,
+          seed: {
+            a: 1.2 + i * 0.09,
+            k: 0.24,
+            tilt: -0.1,
+            speed: -1,
+            phase: 0.25 * TAU - ((REST_GAZE.yaw - 34 + i * 10) * Math.PI) / 180,
+            sweep: 0.3 - i * 0.07,
+            hue: 200 + i * 70,
+            hueSpan: 90,
+            width: 0.05 - i * 0.012,
+            cx: 0,
+            cy: 0.06
+          },
+          t: degrees / 360,
+          opacity: hump(t, 0.42, 1.5)
+        }))
       })
     }
   },
@@ -221,25 +250,32 @@ const MOVES: StateDef[] = [
   {
     /** Hello: a small round hand pops out and waves. */
     id: 'wave',
-    duration: 2.1,
-    minDuration: 2.1,
-    morph: 0.3,
+    duration: 2.3,
+    minDuration: 2.3,
+    morph: 0.4,
     baseFace: false,
     baseBody: true,
     blinkIn: true,
     pose: (t) => {
-      const out = ramp(t, 0.1, 0.4) * (1 - ramp(t, 1.7, 2.05))
-      const swing = Math.sin((t - 0.35) * TAU * 1.9) * ramp(t, 0.3, 0.5) * (1 - ramp(t, 1.55, 1.8))
-      const a = (-38 + swing * 17) * (Math.PI / 180)
-      const reach = lerp(0.8, 1.27, out)
+      const home = 1 - ramp(t, 1.75, 2.2)
+      const out = settle(t, 0.12, 1.7, 7) * home
+      const env = ramp(t, 0.3, 0.7) * (1 - ramp(t, 1.45, 1.9))
+      const beat = (s: number) => Math.sin((s - 0.3) * TAU * 1.75) * env
+      const swing = beat(t)
+      // the hand reaches a little further in the middle of a swing, like on an elbow
+      const a = (-36 + swing * 20) * (Math.PI / 180)
+      const reach = lerp(0.72, 1.25 + 0.035 * (1 - swing * swing) * env, out)
+      const drag = beat(t - 0.09)
       return base({
-        sil: circle(1, { sy: 1 - 0.02 * swing, sx: 1 + 0.012 * swing }),
-        offX: -0.05 * out,
-        gaze: { yaw: 6, pitch: 10, roll: -7 * out - swing * 3 },
+        sil: grounded(1 + 0.02 * drag + 0.03 * hump(t, 0.1, 0.5), -0.05 * out - drag * 0.03),
+        offX: -0.05 * out - 0.015 * drag,
+        gaze: { yaw: 7 + drag * 4, pitch: 10 + 3 * out, roll: -8 * out - drag * 4 },
         split: 18,
         eyes: pair(0.24, 0.46),
         // ink on ink: the hand seems to slip out of the body
-        dots: [{ x: Math.cos(a) * reach, y: Math.sin(a) * reach, r: 0.165 * (0.4 + 0.6 * out), opacity: clamp(out * 4) }]
+        dots: [
+          { x: Math.cos(a) * reach, y: Math.sin(a) * reach, r: 0.165 * (0.45 + 0.55 * out), opacity: ramp(t, 0.1, 0.2) * ramp(home, 0, 0.3) }
+        ]
       })
     }
   },
@@ -249,71 +285,92 @@ const MOVES: StateDef[] = [
     id: 'dance',
     duration: 4,
     minDuration: 2,
-    morph: 0.35,
+    morph: 0.5,
     baseFace: false,
     baseBody: true,
     blinkIn: true,
     pose: (t) => {
-      const env = ramp(t, 0, 0.4)
+      const env = ramp(t, 0, 0.6)
       const sway = Math.sin(t * TAU) * env
-      const bob = Math.abs(Math.sin(t * TAU)) * env
+      // hips first, head after
+      const head = Math.sin((t - 0.07) * TAU) * env
       const dots = [0, 1, 2].flatMap((i) => {
-        const k = (t / 1.8 + i / 3) % 1
-        // no note before its own first cycle, so nothing appears in mid air
-        if (t / 1.8 + i / 3 < 1 && i > 0 && k > t / 1.8) return []
-        const side = i === 1 ? -1 : 1
+        // each note waits for its own first turn, so nothing appears in mid air
+        const u = t / 1.9 - i / 3
+        if (u <= 0) return []
+        const k = u % 1
+        // left and right in turn, across all three
+        const side = (i + 3 * Math.floor(u)) % 2 ? -1 : 1
+        const drift = Math.sin(k * TAU * 1.2 + i)
         return [
-          shape(note(0.19 + k * 0.05), side * (0.95 + k * 0.28 + Math.sin(k * TAU + i) * 0.08), -0.5 - k * 0.78, {
-            rot: side * 10 + Math.sin(k * TAU * 1.5) * 14,
-            opacity: life(k, 0.18, 0.35)
+          shape(note(0.15 + 0.08 * smooth(k * 2)), side * (0.94 + k * 0.26 + drift * 0.09), -0.42 - 0.9 * Math.sin((k * Math.PI) / 2), {
+            rot: side * 8 + Math.cos(k * TAU * 1.2 + i) * 14,
+            opacity: life(k, 0.25, 0.4)
           })
         ]
       })
-      const gaze = { yaw: sway * 8, pitch: 8 + bob * 5, roll: sway * 15 }
       return base({
-        sil: grounded(0.93 + bob * 0.11, { rot: sway * 0.16 }),
-        offX: sway * 0.15,
-        offY: -bob * 0.05,
-        gaze,
+        // low in the middle, tall at the sides: the hips draw a bow, not a line
+        sil: grounded(0.93 + sway * sway * 0.12, sway * 0.16),
+        offX: sway * 0.16,
+        offY: -0.05 * sway * sway,
+        gaze: { yaw: head * 9, pitch: 7 + head * head * 6, roll: head * 15 },
         split: 18,
         eyeAlpha: 0,
-        dots: [...happyEyes(gaze, 18, smileIn(t)), ...dots]
+        dots: [...happyEyes(18, smileIn(t)), ...dots]
       })
     }
   },
 
   {
-    /** Shrinks a little and juggles three balls, eyes on the highest one. */
+    /** Shrinks a little and juggles three balls, eyes on whatever flies highest. */
     id: 'juggle',
-    duration: 4.2,
+    duration: 4.4,
     minDuration: 3,
-    morph: 0.4,
+    morph: 0.45,
     baseFace: false,
     baseBody: true,
     blinkIn: true,
     pose: (t) => {
-      const small = ramp(t, 0, 0.45) * (1 - ramp(t, 3.7, 4.15))
+      const small = ramp(t, 0, 0.55) * (1 - ramp(t, 3.75, 4.35))
+      const shown = ramp(t, 0.2, 0.6) * (1 - ramp(t, 3.6, 4))
       const size = 1 - 0.3 * small
-      let top = { x: 0, y: 9 }
-      const dots = [0, 1, 2].map((i) => {
-        const u = (t / 1.26 + i / 3) % 1
-        // a high throw to the left, then a quick low pass back
-        const high = u < 0.7
-        const k = high ? u / 0.7 : (u - 0.7) / 0.3
-        const x = high ? lerp(0.62, -0.62, k) : lerp(-0.62, 0.62, k)
-        const y = -0.44 - 4 * (high ? 0.98 : 0.03) * k * (1 - k)
-        if (y < top.y) top = { x, y }
-        // the decor moves with the body; the throws stay where they are
-        return { x, y: y - 0.34 * small, r: 0.115, opacity: small, color: PARTY[i]! }
-      })
-      const beat = Math.sin((t / 0.42) * TAU) * small
+      const at = [0, 1, 2].map((i) => juggled((((t + (i * LOOP) / 3) % LOOP) + LOOP) % LOOP))
+      // every ball pulls at the eyes, a high one much more: no jump from one to the next
+      let sum = 0
+      let lookX = 0
+      let lookY = 0
+      for (const ball of at) {
+        const pull = Math.exp(-ball.y * 4)
+        sum += pull
+        lookX += ball.x * pull
+        lookY += ball.y * pull
+      }
+      lookX /= sum
+      lookY /= sum
+      // one catch per third of a loop, left and right in turn
+      const beat = (t / LOOP) * TAU
+      const lean = Math.sin(beat * 3) * small
+      const bob = Math.cos(beat * 6) * small
       return base({
-        sil: circle(1, { sx: size * (1 + beat * 0.012), sy: size * (1 - beat * 0.018), cy: 0 }),
+        sil: { ...grounded(size * (1 - bob * 0.02), lean * 0.05), sx: size * (1 + bob * 0.012), cy: 0 },
+        offX: lean * 0.03,
         offY: 0.34 * small,
-        gaze: { yaw: lerp(REST_GAZE.yaw, top.x * 34, small), pitch: lerp(REST_GAZE.pitch, 24, small), roll: lerp(REST_GAZE.roll, top.x * -6, small) },
-        split: lerp(15.46, 13, small),
-        eyes: pair(lerp(0.186, 0.18, small), lerp(0.412, 0.3, small)),
-        dots
+        gaze: {
+          yaw: lerp(REST_GAZE.yaw, lookX * 30, small),
+          pitch: lerp(REST_GAZE.pitch, 14 - (lookY + 0.6) * 22, small),
+          roll: lerp(REST_GAZE.roll, lookX * -8, small)
+        },
+        split: lerp(15.46, 15, small),
+        eyes: pair(lerp(0.186, 0.25, small), lerp(0.412, 0.42, small)),
+        // the decor moves with the body; the throws stay where they are
+        dots: at.map((ball, i) => ({
+          x: ball.x - lean * 0.03,
+          y: ball.y - 0.34 * small,
+          r: 0.115 * (0.4 + 0.6 * shown),
+          opacity: shown,
+          color: PARTY[i]!
+        }))
       })
     }
   },
@@ -321,36 +378,46 @@ const MOVES: StateDef[] = [
   {
     /** Heart eyes and a double heartbeat. */
     id: 'love',
-    duration: 2.8,
+    duration: 3,
     minDuration: 2,
-    morph: 0.3,
+    morph: 0.45,
     baseFace: false,
     baseBody: true,
     blinkIn: true,
     pose: (t) => {
-      const p = (t % 0.95) / 0.95
-      const beat = Math.exp(-(((p - 0.1) / 0.07) ** 2)) + 0.6 * Math.exp(-(((p - 0.3) / 0.08) ** 2))
-      const tilt = Math.sin(t * TAU * 0.35) * 7
-      const bloom = easings.easeOutCubic(clamp(t / 0.3)) * (1 - ramp(t, 2.5, 2.8))
-      const eye = 0.19 * (1 + beat * 0.14) * bloom
-      const eyes = [-1, 1].map((side) =>
-        shape(heart(eye), side * 0.28 + tilt * 0.004, -0.12 + side * tilt * 0.006, { color: 'paper', rot: tilt })
+      // lub-dub, soft on both sides
+      const p = (t % 0.98) / 0.98
+      const beat = hump(p, 0.02, 0.34) + 0.55 * hump(p, 0.3, 0.62)
+      const after = (() => {
+        const q = ((t - 0.05 + 0.98) % 0.98) / 0.98
+        return hump(q, 0.02, 0.34) + 0.55 * hump(q, 0.3, 0.62)
+      })()
+      const sway = Math.sin(t * TAU * 0.42) * ramp(t, 0, 0.6)
+      const late = Math.sin((t - 0.12) * TAU * 0.42) * ramp(t, 0, 0.6)
+      const bloom = settle(t, 0.1, 1.9, 8) * (1 - ramp(t, 2.6, 2.95))
+      const eyes = [-17, 17].map((side) =>
+        shape(heart(0.2 * (1 + after * 0.13) * bloom), 0, 0, { color: 'paper', face: { side, below: 0 }, opacity: ramp(bloom, 0, 0.25) })
       )
       const floating = HEARTS.flatMap((h) => {
-        const k = (t - h.birth) / 1.25
+        const k = (t - h.birth) / 1.35
         if (k <= 0 || k >= 1) return []
+        // let go fast, slower and slower on the way up, swinging like a leaf
+        const up = Math.sin((k * Math.PI) / 2)
+        const leaf = Math.sin(k * 5.5 + h.sway)
         return [
-          shape(heart(h.size * (0.55 + 0.45 * easings.easeOutCubic(clamp(k * 3)))), h.x + Math.sin(k * 5 + h.sway) * 0.09, -0.72 - k * 0.68, {
+          shape(heart(h.size * settle(k, 0, 1.5, 7)), h.x + leaf * 0.1, -0.62 - up * 0.72, {
             color: HEART_PINK,
-            rot: Math.sin(k * 6 + h.sway) * 13,
-            opacity: life(k, 0.15, 0.4)
+            rot: Math.cos(k * 5.5 + h.sway) * 14,
+            opacity: life(k, 0.2, 0.45)
           })
         ]
       })
       return base({
-        sil: circle(1 + beat * 0.045),
-        eyeAlpha: clamp(1 - bloom * 2),
-        gaze: { yaw: 0, pitch: 7, roll: tilt },
+        sil: { ...grounded(1 + beat * 0.045, sway * 0.07), sx: 1 + beat * 0.035 },
+        offX: sway * 0.05,
+        eyeAlpha: 1 - ramp(t, 0.08, 0.2) * (1 - ramp(t, 2.8, 3)),
+        gaze: { yaw: late * 5, pitch: 9 + late * late * 4, roll: late * 8 },
+        split: 17,
         dots: [...eyes, ...floating]
       })
     }
@@ -359,28 +426,32 @@ const MOVES: StateDef[] = [
   {
     /** Shakes with laughter, eyes squeezed shut. */
     id: 'laugh',
-    duration: 2,
-    minDuration: 1.6,
-    morph: 0.25,
+    duration: 2.3,
+    minDuration: 1.8,
+    morph: 0.4,
     baseFace: false,
     baseBody: true,
     blinkIn: true,
     pose: (t) => {
-      const env = ramp(t, 0, 0.25) * (1 - ramp(t, 1.55, 1.95))
-      // two bursts with a breath in between
-      const burst = env * (0.55 + 0.45 * Math.abs(Math.cos((t * Math.PI) / 1.1)))
-      const ha = Math.sin(t * TAU * 5.2) * burst
-      const open = env * (0.75 + 0.25 * ha)
-      const smile = smileIn(t) * (1 - ramp(t, 1.8, 2))
-      const gaze = { yaw: 2, pitch: 15 + ha * 3, roll: Math.sin(t * TAU * 0.9) * 7 * env }
-      const mouth = shape(grin(0.22, 0.3 * open), 0.02, 0.1 - ha * 0.03, { color: 'paper', rot: gaze.roll, opacity: clamp(open * 3) })
+      const env = ramp(t, 0.02, 0.4) * (1 - ramp(t, 1.65, 2.2))
+      // two bursts with a breath in between, the second one weaker
+      const burst = env * (0.62 + 0.38 * Math.cos((t / 1.05) * TAU))
+      const ha = Math.sin(t * TAU * 4.6)
+      const lateHa = Math.sin((t - 0.035) * TAU * 4.6)
+      const back = Math.sin(t * TAU * 0.62) * env
+      const open = env * (0.72 + 0.2 * burst + 0.1 * lateHa * burst)
+      const smile = smileIn(t) * (1 - ramp(t, 2.05, 2.3))
       return base({
-        sil: grounded(1 + ha * 0.035 + env * 0.02),
-        offY: -Math.max(0, ha) * 0.05,
-        gaze,
+        sil: grounded(1 + ha * 0.03 * burst + env * 0.02, back * 0.07),
+        offX: back * 0.05,
+        offY: -0.025 * burst * (1 + ha),
+        gaze: { yaw: back * 6, pitch: 13 + 5 * burst + lateHa * 2 * burst, roll: back * 9 },
         split: 18.5,
         eyeAlpha: 1 - smile,
-        dots: [...happyEyes(gaze, 18.5, smile, 0.9), ...(open > 0.05 ? [mouth] : [])]
+        dots: [
+          ...happyEyes(18.5, smile, 0.92 - 0.1 * lateHa * burst),
+          shape(grin(0.21, 0.3 * open), 0, 0, { color: 'paper', face: { side: 0, below: 17 }, opacity: ramp(open, 0.08, 0.35) })
+        ]
       })
     }
   },
@@ -388,32 +459,44 @@ const MOVES: StateDef[] = [
   {
     /** Slumps and sobs, tears roll off the cheeks. */
     id: 'cry',
-    duration: 3.2,
+    duration: 3.4,
     minDuration: 2.2,
-    morph: 0.45,
+    morph: 0.6,
     baseFace: false,
     baseBody: true,
     blinkIn: true,
     pose: (t) => {
-      const sad = ramp(t, 0, 0.6) * (1 - ramp(t, 2.75, 3.15))
-      const sob = Math.max(0, Math.sin(t * TAU * 1.25)) ** 3 * sad
+      const sad = ramp(t, 0, 0.8) * (1 - ramp(t, 2.8, 3.4))
+      // shoulders jerk up with each sob and sink slowly
+      const sob = (s: number) => {
+        const k = (((s - 0.5) % 0.86) + 0.86) % 0.86
+        return hump(k ** 0.75, 0, 0.8) * ramp(s, 0.4, 0.8) * sad
+      }
+      const now = sob(t)
+      const late = sob(t - 0.06)
+      const sway = Math.sin(t * TAU * 0.32)
       const dots = [0, 1, 2, 3].flatMap((i) => {
-        const k = ((t - 0.45 - i * 0.34) % 1.36) / 1.1
-        if (t < 0.45 + i * 0.34 || k <= 0 || k >= 1) return []
+        const born = 0.55 + i * 0.36
+        if (t <= born) return []
+        const k = ((t - born) % 1.44) / 1.2
+        if (k >= 1) return []
         const side = i % 2 ? 1 : -1
+        // wells up at the eye, hugs the cheek, then falls faster and faster
+        const roll = ramp(k, 0.08, 0.75)
         return [
-          shape(drop(0.075 + 0.02 * (i > 1 ? 1 : 0)), side * (0.34 + k * 0.1), 0.2 + k * k * 1.12, {
+          shape(drop((0.066 + 0.014 * (i > 1 ? 1 : 0)) * smooth(k * 5)), side * (0.33 + 0.27 * Math.sin((roll * Math.PI) / 2)), 0.16 + 1.12 * k ** 2.4, {
+            rot: side * -14 * hump(k, 0.05, 0.7),
             color: TEAR_BLUE,
-            opacity: life(k, 0.15, 0.3) * sad
+            opacity: life(k, 0.12, 0.28) * sad
           })
         ]
       })
       return base({
-        sil: grounded(1 - 0.07 * sad + sob * 0.035),
-        offY: -sob * 0.02,
-        gaze: { yaw: 0, pitch: -6 + sob * 5, roll: Math.sin(t * TAU * 0.4) * 3 },
+        sil: grounded(1 - 0.09 * sad + now * 0.05, sway * 0.03 * sad),
+        offX: sway * 0.02 * sad,
+        gaze: { yaw: sway * 4, pitch: lerp(6, -9, sad) + late * 7, roll: sway * 4 - 3 * sad },
         split: 17,
-        eyes: pair(0.21, 0.34 - sob * 0.12, -30),
+        eyes: pair(0.21, 0.36 - late * 0.13, -28 * smooth(sad * 1.5)),
         dots
       })
     }
@@ -422,38 +505,45 @@ const MOVES: StateDef[] = [
   {
     /** Two happy jumps in a shower of confetti. */
     id: 'celebrate',
-    duration: 2.6,
-    minDuration: 2.4,
-    morph: 0.22,
+    duration: 2.9,
+    minDuration: 2.5,
+    morph: 0.4,
     baseFace: false,
     baseBody: true,
     blinkIn: true,
     pose: (t) => {
-      const jump = Math.max(hump(t, 0.2, 0.72) * 0.34, hump(t, 0.78, 1.28) * 0.28)
-      const land = 0.13 * (hump(t, 0, 0.24) + hump(t, 0.68, 0.84)) + 0.09 * spring(t, 1.28, 3.2, 6) * (t > 1.28 ? 1 : 0)
+      const hop = CHEER(t)
+      const late = CHEER(t - 0.05)
+      const joy = ramp(t, 0, 0.3) * (1 - ramp(t, 2.1, 2.85))
+      const sway = Math.sin((t - 0.3) * TAU * 0.75) * joy
       const dots = CONFETTI.flatMap((c) => {
         const u = t - c.birth
-        const k = u / 1.35
+        const k = u / 1.55
         if (k <= 0 || k >= 1) return []
-        const x = c.vx * u * (1 - 0.3 * u)
-        const y = -0.45 + c.vy * u + 1.75 * u * u
+        // shot up, stopped by the air, then fluttering down
+        const spent = PAPER_DRAG * (1 - Math.exp(-u / PAPER_DRAG))
+        const flutter = Math.sin(u * c.flip + c.sway)
+        const x = c.vx * spent + flutter * 0.05 * smooth(u * 2)
+        const y = -0.55 + PAPER_SINK * u + (c.vy - PAPER_SINK) * spent
         // turning over in the air: the short side breathes
-        const h = 0.03 + 0.045 * Math.abs(Math.cos(u * c.flip))
+        const h = 0.028 + 0.045 * Math.cos(u * c.flip + c.sway) ** 2
         return [
-          shape(c.long ? chip(0.085, h) : ellipse(0.06, h + 0.012), clamp(x, -1.5, 1.5), Math.max(-1.5, y) + jump, {
+          shape(c.long ? chip(0.082, h) : ellipse(0.06, h + 0.012), x - hop.x, y + hop.lift, {
             color: c.color,
-            rot: c.spin * u,
-            opacity: life(k, 0.06, 0.3)
+            rot: c.turn * spent * 3 + flutter * 24,
+            opacity: life(k, 0.07, 0.4)
           })
         ]
       })
-      const joy = 1 - ramp(t, 2, 2.55)
+      const up = clamp(late.lift / 0.38)
       return base({
-        sil: grounded(1 + jump * 0.22 - land),
-        offY: -jump,
-        gaze: { yaw: Math.sin(t * TAU * 0.8) * 7 * joy, pitch: 12, roll: Math.sin(t * TAU * 0.8) * 8 * joy },
+        sil: grounded(hop.height, sway * 0.06),
+        offX: hop.x,
+        offY: -hop.lift,
+        gaze: { yaw: sway * 8, pitch: 10 + late.lift * 16, roll: sway * 9 },
         split: 18.5,
-        eyes: pair(0.31, lerp(0.4, 0.16, clamp(jump * 4)), 13),
+        // squeezed with joy at the top
+        eyes: pair(0.3, lerp(0.42, 0.17, smooth(up)), 13 * smooth(up)),
         dots,
         dotsBehind: true
       })
@@ -463,25 +553,35 @@ const MOVES: StateDef[] = [
   {
     /** One long yawn. Ends with heavy lids, right before falling asleep. */
     id: 'yawn',
-    duration: 3,
-    minDuration: 2.8,
-    morph: 0.4,
+    duration: 3.6,
+    minDuration: 3.2,
+    morph: 0.55,
     baseFace: false,
     baseBody: true,
     blinkIn: false,
     pose: (t) => {
-      const wide = ramp(t, 0.25, 1.05) * (1 - ramp(t, 1.85, 2.3))
-      const slump = ramp(t, 1.95, 2.5)
-      const quiver = Math.sin(t * TAU * 6) * 0.012 * wide
+      const wide = ramp(t, 0.2, 1.3) * (1 - ramp(t, 1.85, 2.45))
+      // the mouth opens a moment after the head goes back
+      const mouth = ramp(t, 0.35, 1.35) * (1 - ramp(t, 1.8, 2.3))
+      const slump = ramp(t, 2, 2.8)
+      const up = 1 - ramp(t, 3, 3.6)
+      const quiver = Math.sin(t * TAU * 5) * 0.008 * ramp(wide, 0.6, 1)
+      // two small smacks once it is over
+      const smack = hump(t, 2.5, 2.8) + 0.8 * hump(t, 2.82, 3.12)
+      const gape = mouth + smack * 0.2
       return base({
-        sil: grounded(1 + 0.11 * wide - 0.05 * slump * (1 - ramp(t, 2.6, 3)) + quiver),
-        gaze: { yaw: lerp(8, 2, wide), pitch: 4 + 17 * wide - 9 * slump, roll: -9 * wide - 3 },
+        sil: grounded(1 + 0.13 * wide - 0.06 * slump * up + quiver + smack * 0.012, -0.05 * wide),
+        offX: -0.03 * wide,
+        gaze: { yaw: lerp(9, 1, wide), pitch: 5 + 18 * wide - 9 * slump, roll: -10 * wide - 3 },
         split: 17,
-        eyes: pair(lerp(0.2, 0.31, wide), lerp(0.3 - 0.16 * slump, 0.075, wide), 9 * wide),
-        dots:
-          wide > 0.03
-            ? [shape(ellipse(0.07 + 0.12 * wide, 0.03 + 0.25 * wide), -0.02, 0.3, { color: 'paper', opacity: clamp(wide * 5) })]
-            : []
+        eyes: pair(lerp(0.2, 0.31, wide), lerp(0.32 - 0.18 * slump, 0.075, wide), 9 * wide),
+        dots: [
+          shape(ellipse(0.05 + 0.14 * mouth + 0.04 * smack, 0.02 + 0.26 * mouth + 0.035 * smack), 0, 0, {
+            color: 'paper',
+            face: { side: 0, below: 24 },
+            opacity: ramp(gape, 0.03, 0.18)
+          })
+        ]
       })
     }
   },
@@ -489,37 +589,44 @@ const MOVES: StateDef[] = [
   {
     /** Ah... ah... choo. */
     id: 'sneeze',
-    duration: 2.4,
-    minDuration: 2.2,
-    morph: 0.3,
+    duration: 2.7,
+    minDuration: 2.4,
+    morph: 0.4,
     baseFace: false,
     baseBody: true,
     blinkIn: false,
     pose: (t) => {
-      const first = ramp(t, 0.1, 0.4) * (1 - 0.5 * ramp(t, 0.45, 0.65))
-      const second = ramp(t, 0.68, 1.02)
-      // sudden, but still a few frames long
-      const snap = clamp((t - 1.12) / 0.08)
-      const inhale = Math.max(first * 0.55, second) * (1 - snap)
-      const choo = snap * Math.exp(-Math.max(0, t - 1.2) * 5)
-      const after = ramp(t, 1.5, 1.8)
-      const u = (t - 1.12) / 0.62
+      const first = ramp(t, 0.05, 0.5) * (1 - ramp(t, 0.46, 0.8))
+      const second = ramp(t, 0.68, 1.18)
+      // the fastest thing Bloub does, but even a sneeze has a start
+      const snap = ramp(t, 1.16, 1.38)
+      const inhale = (first * 0.55 + second) * (1 - snap)
+      const choo = snap * (1 - ramp(t, 1.36, 1.95))
+      const shudder = recoil(t, 1.3, 2.6, 4) * ramp(t, 1.3, 1.45)
+      const after = ramp(t, 1.75, 2.2)
+      const u = (t - 1.24) / 0.8
       const dots =
         u > 0 && u < 1
           ? PUFF.map((p) => {
-              const out = 0.35 + p.reach * easings.easeOutCubic(u)
-              return { x: Math.cos(p.angle) * out * 1.35, y: 0.42 + Math.sin(p.angle) * out, r: p.r * (1 + u), opacity: 0.8 * life(u, 0.08, 0.6) }
+              const out = 0.35 + 0.85 * p.reach * (1 - Math.exp(-u * 4))
+              return {
+                x: Math.cos(p.angle) * out * 1.35,
+                y: 0.42 + Math.sin(p.angle) * out + 0.16 * u * u,
+                r: p.r * (0.6 + 1.1 * smooth(u * 1.4)),
+                opacity: 0.8 * life(u, 0.15, 0.7)
+              }
             })
           : []
       return base({
-        sil: grounded(1 + 0.1 * inhale - 0.24 * choo * Math.cos(Math.max(0, t - 1.2) * TAU * 2.6)),
-        offY: -0.05 * inhale + 0.03 * choo,
-        gaze: { yaw: 4, pitch: 8 + 18 * inhale - 34 * choo, roll: -8 * inhale + 6 * choo },
+        sil: grounded(1 + 0.12 * inhale - 0.17 * choo + 0.09 * shudder, -0.06 * inhale + 0.05 * choo),
+        offX: -0.04 * inhale + 0.03 * choo,
+        offY: -0.05 * inhale,
+        gaze: { yaw: 4, pitch: 8 + 16 * inhale - 22 * choo, roll: -9 * inhale + 6 * choo + 5 * shudder },
         split: 17,
         eyes: pair(
-          lerp(lerp(0.26, 0.31, inhale), 0.22, after),
-          lerp(lerp(0.32, 0.09, Math.max(inhale, clamp(choo * 2))), 0.46, after * (1 - clamp(choo * 2))),
-          lerp(16, 0, after)
+          lerp(0.26 + 0.05 * inhale, 0.22, after),
+          lerp(0.34, 0.09, smooth(inhale + choo * 1.6)) + 0.12 * after,
+          16 * (1 - after) * smooth(0.4 + inhale + choo)
         ),
         dots
       })
@@ -529,23 +636,26 @@ const MOVES: StateDef[] = [
   {
     /** Melts into a puddle, thinks about it, and pulls itself together again. */
     id: 'melt',
-    duration: 3.6,
-    minDuration: 3.4,
-    morph: 0.3,
+    duration: 4,
+    minDuration: 3.7,
+    morph: 0.45,
     baseFace: false,
     baseBody: true,
     blinkIn: false,
     pose: (t) => {
-      const m = ramp(t, 0.1, 1.15) * (1 - ramp(t, 2.25, 2.7))
-      const back = t > 2.7 ? 0.13 * Math.sin((t - 2.7) * TAU * 2.2) * Math.exp(-(t - 2.7) * 4.5) : 0
-      const height = 1 - 0.66 * m + back
-      const ripple = Math.sin(t * TAU * 0.9) * 0.02 * m
+      // sags slowly at first, like wax, and springs back up
+      const down = ramp(t, 0, 1.45)
+      const m = down * (1 - settle(t, 2.4, 1.25, 4.6))
+      const flat = clamp(m)
+      const ripple = Math.sin(t * TAU * 0.8) * 0.025 * flat
+      const look = Math.sin((t - 1) * 1.9) * flat
       return base({
         // wider than volume-preserving would allow, but still inside the frame
-        sil: circle(1, { sx: 1 + 0.42 * m - back * 0.5 + ripple, sy: height, cy: 1 - height }),
-        gaze: { yaw: lerp(6, Math.sin(t * 1.6) * 14, m), pitch: 6 - 54 * m, roll: 0 },
-        split: lerp(16, 15, m),
-        eyes: pair(lerp(0.2, 0.27, m), lerp(0.42, 0.13, m))
+        sil: { ...grounded(1 - 0.64 * m, look * 0.02), sx: 1 + 0.42 * m + ripple, cy: 0.64 * m },
+        offX: look * 0.02,
+        gaze: { yaw: lerp(6, look * 17, flat), pitch: lerp(6, 16, flat), roll: look * 3 },
+        split: lerp(16, 13, flat),
+        eyes: pair(lerp(0.2, 0.2, flat), lerp(0.42, 0.44, flat))
       })
     }
   }
@@ -557,23 +667,23 @@ const MOVES: StateDef[] = [
  * fade back to idle takes, so the fade never shows the beginning again. `dance`
  * has no end to begin with.
  */
-const HOLD = 0.45
+const HOLD = 0.7
 export const EXTRA_STATES: StateDef[] = MOVES.map((move) =>
   move.id === 'dance' ? move : { ...move, pose: (t) => move.pose(Math.min(t % (move.duration + HOLD), move.duration)) }
 )
 
 /** Date of the most readable frame, used by previews and by the eye fit. */
 export const EXTRA_POSES: Record<ExtraStateId, number> = {
-  bounce: 0.41,
+  bounce: 0.57,
   spin: 0.3,
   wave: 0.85,
   dance: 1.25,
   juggle: 1.6,
   love: 1.4,
   laugh: 0.7,
-  cry: 1.4,
+  cry: 1.5,
   celebrate: 1,
-  yawn: 1.45,
-  sneeze: 1.2,
-  melt: 1.7
+  yawn: 1.55,
+  sneeze: 1.36,
+  melt: 1.9
 }

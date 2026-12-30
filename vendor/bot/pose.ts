@@ -43,12 +43,21 @@ export interface Pose {
   notif: { x: number; y: number; r: number; notch: number } | null
   /** true = le decor passe derriere le corps (particules de l'eclatement) */
   dotsBehind: boolean
+  /** How much of the glances of `liveliness` show: 1 at rest, 0 while a move decides where to look. */
+  glance: number
 }
 
 export const pair = (w: number, h: number, tilt = 0): [EyeCfg, EyeCfg] => [
   { w, h, open: 1, tilt },
   { w, h, open: 1, tilt: tilt ? -tilt : 0 }
 ]
+
+/**
+ * Squash and stretch that keeps the volume and the feet on the ground: the
+ * bottom of the ball stays at y = 1 whatever the height. `lean` tips it over.
+ */
+export const grounded = (height: number, lean = 0): Silhouette =>
+  circle(1, { sx: 1 / Math.sqrt(height), sy: height, cy: 1 - height, rot: lean })
 
 export function base(over: Partial<Pose> = {}): Pose {
   return {
@@ -64,6 +73,7 @@ export function base(over: Partial<Pose> = {}): Pose {
     arcs: [],
     notif: null,
     dotsBehind: false,
+    glance: 0,
     ...over
   }
 }

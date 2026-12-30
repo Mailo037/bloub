@@ -197,6 +197,13 @@ export function radiusAtAngle(radii: number[], angle: number): number {
   return lerp(radii[i % n] ?? 1, radii[(i + 1) % n] ?? 1, t - i)
 }
 
+/** Size of a profile as one number, 1 = the ball at rest. */
+export function meanRadius(radii: number[]): number {
+  let sum = 0
+  for (const r of radii) sum += r
+  return sum / (radii.length || 1)
+}
+
 /**
  * Superellipse : |x/sx|^n + |y/sy|^n = 1.
  * n = 2 donne une ellipse, n ~ 4 le squircle du personnalisateur.
