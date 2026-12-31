@@ -134,6 +134,8 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
     e.preventDefault()
     input.focus()
   })
+  // Without the focus the field shrinks, and the button would slide out from under the mouse.
+  openChatBtn.addEventListener('mousedown', (e) => e.preventDefault())
   openChatBtn.addEventListener('click', () => { void bridge.openChatWindow?.() })
 
   /* ------------------------------------------------- shrink to the grip */
@@ -207,6 +209,8 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
   let buffer = ''
   let rafPending = false
   let userScrolledUp = false
+  /** Where the answer was scrolled to last, by hand or by itself. */
+  let lastTop = 0
   let voiceEnabled = false
 
   /* ---------------------------------------------------- antwort ausfaden */
@@ -255,13 +259,14 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
   function renderChips() {
     const nodes: HTMLElement[] = []
     for (const chip of fileChips) {
-      const c = chipOf(iconNameFor(chip), chip.note ? `${chip.name}: ${chip.note}` : chip.name)
-      c.classList.add('clickable')
-      c.title = 'Remove'
-      c.addEventListener('click', () => {
+      const label = chip.note ? `${chip.name}: ${chip.note}` : chip.name
+      const c = chipOf(iconNameFor(chip), label)
+      c.title = label
+      c.dataset.key = chip.id
+      c.append(chipButton('close', `Remove ${chip.name}`, false, () => {
         fileChips = fileChips.filter((x) => x.id !== chip.id)
         renderChips()
-      })
+      }))
       nodes.push(c)
     }
     // The full drive is switched in the settings, so it is no chip.
@@ -272,18 +277,30 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
     }
     if (folders.length > 2) {
       const c = chipOf('folder', `${folders.length} folders`)
-      c.title = folders.map((g) => g.path).join('\n')
+      c.title = c.dataset.key = folders.map((g) => g.path).join('\n')
       nodes.push(c)
     } else {
       for (const g of folders) {
         const c = chipOf('folder', g.path.split(/[\\/]/).filter(Boolean).pop() ?? g.path)
-        c.title = g.path
+        c.title = c.dataset.key = g.path
         c.append(
-          chipButton('shield', 'Allow secrets in this folder', !!g.allowSecrets, () => void bridge.setGrantSecrets?.(g.path, !g.allowSecrets)?.then(useGrants)),
+          chipButton('shield', g.allowSecrets ? 'Secret files are allowed. Click to stop that' : 'Allow secret files in this folder', !!g.allowSecrets, () => void bridge.setGrantSecrets?.(g.path, !g.allowSecrets)?.then(useGrants)),
           chipButton('close', 'Remove access to this folder', false, () => void bridge.removeGrant?.(g.path)?.then(useGrants))
         )
         nodes.push(c)
       }
+    }
+    // Only what is new comes in with a move. The others stay, or go on where their move is.
+    const known = new Map(Array.from(chipRow.children, (chip) => {
+      const move = chip.getAnimations().find((animation) => animation instanceof CSSAnimation)
+      const at = move && Number(move.currentTime ?? 0) - (move.effect?.getTiming().delay ?? 0)
+      return [(chip as HTMLElement).dataset.key, at] as const
+    }))
+    for (const chip of nodes) {
+      if (!known.has(chip.dataset.key)) continue
+      const at = known.get(chip.dataset.key)
+      if (at === undefined) chip.style.animation = 'none'
+      else chip.style.animationDelay = `${-at}ms`
     }
     chipRow.replaceChildren(...nodes)
     refreshAction()
@@ -376,8 +393,12 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
   }
 
   function scrollReply(force: boolean) {
-    if (force || !userScrolledUp) replyScroll.scrollTop = replyScroll.scrollHeight
+    if (!force && userScrolledUp) return
+    replyScroll.scrollTop = replyScroll.scrollHeight
+    lastTop = replyScroll.scrollTop
   }
+  // A growing draft takes room from the answer. Its last line stays in sight.
+  new ResizeObserver(() => scrollReply(false)).observe(replyScroll)
 
   const replyMarkdown = createMarkdownStream({ codeClass: 'code-block' })
 
@@ -617,11 +638,17 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
     if (!streaming) input.focus()
   })
 
-  // Auto-Scroll nur solange der Nutzer nicht selbst hochgescrollt hat
-  replyScroll.addEventListener('wheel', (e) => {
-    if (e.deltaY < 0 && replyScroll.scrollTop > 0) userScrolledUp = true
-    else if (replyScroll.scrollTop + replyScroll.clientHeight >= replyScroll.scrollHeight - 2) userScrolledUp = false
-  })
+  // The answer follows its end until someone goes up, with the wheel, the scrollbar or a finger.
+  replyScroll.addEventListener('scroll', () => {
+    const top = replyScroll.scrollTop
+    // Only a way down leads back to the end, a first small step up is still close to it.
+    if (top + replyScroll.clientHeight >= replyScroll.scrollHeight - 2) {
+      if (top > lastTop) userScrolledUp = false
+    } else if (top < lastTop) userScrolledUp = true
+    lastTop = top
+  }, { passive: true })
+  // The wheel says so before the next word can pull the text down again.
+  replyScroll.addEventListener('wheel', (e) => { if (e.deltaY < 0 && replyScroll.scrollTop > 0) userScrolledUp = true }, { passive: true })
 
   /* --------------------------------------------------------- ipc-events */
 

@@ -7,6 +7,9 @@ export async function faded(el: HTMLElement): Promise<void> {
 /** Change what is inside `el` and let its height or width follow with a curve instead of a jump. */
 export function resize(el: HTMLElement, change: () => void, side: 'height' | 'width' = 'height'): void {
   const size = () => (side === 'height' ? el.offsetHeight : el.offsetWidth)
+  // Measured at its new size the page may be too short for a moment and lose its place.
+  const page = el.closest('.step')
+  const top = page?.scrollTop ?? 0
   const from = size()
   change()
   for (const animation of el.getAnimations()) if (animation.id === 'resize') animation.cancel()
@@ -22,6 +25,7 @@ export function resize(el: HTMLElement, change: () => void, side: 'height' | 'wi
     duration: parseFloat(time) * (time.endsWith('ms') ? 1 : 1000),
     easing: tokens.getPropertyValue('--ease').trim()
   }).finished.then(() => el.classList.remove('resizing'), () => {})
+  if (page && page.scrollTop !== top) page.scrollTop = top
 }
 
 /** Open or close `part` inside `el`. While it closes it stays in place until `el` has covered it. */

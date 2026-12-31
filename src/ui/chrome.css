@@ -16,6 +16,12 @@
 /* No outlines, except while someone moves with Tab. See ui/keyboard.ts. */
 :focus-visible { outline: none; }
 :where(.tabbing) :focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 2px; }
+/* Code and tables are cut off at their edge, so the surface around them gets the ring. */
+.tabbing .md-lite :is(pre, .md-table-scroll):focus-visible { outline: none; }
+.tabbing :is(.md-code, .md-table-wrap):has(> :is(pre, .md-table-scroll):focus-visible) { outline: 2px solid var(--accent-soft); outline-offset: 2px; }
+.md-link { border-radius: var(--round); }
+
+::selection { background: var(--accent); color: var(--on-accent); }
 
 /* ---------------------------------------------------------------- scroll fade */
 
@@ -45,6 +51,7 @@
 .messages-container,
 .empty-state,
 .history-list,
+.attachment-tray,
 .k-select-options,
 .step,
 #reply-scroll {
@@ -55,7 +62,7 @@
 }
 
 /* Only a few lines high */
-#chat-input, #chip-row { --fade: 10px; }
+#chat-input, #chip-row, .attachment-tray { --fade: 10px; }
 
 /* Sideways */
 .md-lite pre,
@@ -67,7 +74,8 @@
 }
 
 /* In a round surface the bar ends before the corners begin. */
-:is(.control-text > *, #reply-scroll)::-webkit-scrollbar-track { margin-block: 14px; }
+:is(.control-text > *, #reply-scroll, .k-select-menu > .k-select-options)::-webkit-scrollbar-track { margin-block: 14px; }
+.history-list::-webkit-scrollbar-track { margin-bottom: 14px; }
 :is(.md-lite pre, .md-table-scroll)::-webkit-scrollbar-track { margin-inline: 14px; }
 
 /* ---------------------------------------------------------------------- menus */
@@ -105,9 +113,17 @@
   transition: background var(--t-fast) ease;
 }
 .menu-item svg { flex-shrink: 0; color: var(--text-3); }
-.menu-item:is(:hover, :focus-visible) { outline: none; background: var(--hover); }
 .menu-item.danger, .menu-item.danger svg { color: var(--danger-soft); }
-.menu-item.danger:hover, .menu-item.danger:focus-visible { background: var(--danger-tint); }
+
+/* One lit row per list. The mouse takes the focus along (ui/keyboard.ts), so with the
+   keyboard the focused row counts, and the row under a resting mouse stays dark. */
+:is(.menu-item, .k-option):focus-visible { outline: none; }
+/* A menu row that has the focus always shows it, Enter would run it. */
+.menu-item:focus,
+:root:not(.tabbing) :is(.menu-item, .k-option):hover,
+:is([role='menu'], [role='listbox']):not(:has(:focus)) :is(.menu-item, .k-option):hover,
+.tabbing :is(.menu-item, .k-option):focus { background: var(--lit, var(--hover)); }
+.menu-item.danger { --lit: var(--danger-tint); }
 
 /* -------------------------------------------------------------------- helpers */
 
@@ -119,6 +135,8 @@
 .search-icon,
 .nav-icon { stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Buttons give a little when pressed. */
 button { font-family: inherit; }
-button:not(:disabled, .nav-item, .menu-item, .history-item *, .model-option, .model-current, .recent-chat-chip, .resource-link):active { scale: 0.96; }
+
+/* Buttons give a little when pressed. Each needs `scale` in its own transition, or it jumps.
+   Not the rows that fill their card, and not a link in a sentence. */
+button:not(:disabled, .nav-item, .menu-item, .model-option, .model-current, .recent-chat-chip, .resource-link, .service-head, .control-file, .k-link-btn):active { scale: 0.96; }

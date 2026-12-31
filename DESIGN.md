@@ -64,6 +64,16 @@ glyphs get padding, not a bigger icon.
 
 A new variant is a class on the existing component, not a new component.
 
+**Under the mouse.** Every state can be told apart from the next one, also when two meet.
+
+- Rows: `--hover` under the mouse, `--active` when selected or open. A filled button gets one
+  step lighter: the accent goes to `--accent-hover`, `--active` gets 12 % of the text colour.
+- What does nothing on a click does not react to the mouse. What is disabled is dimmed.
+- One lit row per menu or list. The mouse and the arrow keys move the same highlight.
+- A row stays lit while its menu is open.
+- Buttons give a little when pressed. Rows as wide as their card and links inside a text do not.
+- What appears or changes its words never moves the button under the mouse.
+
 **Menus.** Bloub, chats, messages, attachments and granted folders have a right-click
 menu. In the chat and settings windows a long press (480 ms) opens it on touch. A
 "..." button opens the same menu. New rows and cards get one through `attachMenu()`.
@@ -94,6 +104,7 @@ the answer appear below it.
 - A click that comes just after Stop has turned into Talk was meant for Stop and does nothing.
 - A recording can be thrown away with the X on its left, with Esc too.
 - Read aloud and hide sit below the answer, so they never cover its text.
+- An attached file or folder is a chip with an X. The shield of a folder is red while secret files are allowed.
 - One note at a time says what Bloub is doing. It makes room when there is an answer and a
   draft, and the rows below follow with a curve.
 - With the mouse away it shrinks to a grip, but not while Bloub answers, a draft is
@@ -104,7 +115,7 @@ the answer appear below it.
 says who has the mouse.
 
 - One line for the state, one for the step, in the words of the AI. Stop is always in the same place.
-- A question opens the bar into a card. The buttons do nothing for the first moment, so a
+- A question opens the bar into a card and may take three lines. The buttons do nothing for the first moment, so a
   click that was meant for something else does not answer it. No answer means no.
 - What will be sent or typed stands in its own block, word for word. A long text scrolls. A
   line below says when there is more than Bloub could read. What the AI says about the step comes after it, quieter.
@@ -218,7 +229,7 @@ moves: the largest step per frame, sudden changes of speed, and whether the eyes
 | Solid red | Only the last confirm button in a dialog or question, and the switch of a risky setting that is on. Everywhere else red is text or a tint. |
 | Round voice orb | It is a level meter that grows with the sound, not a button. |
 | Lines in Windows contrast themes | Such a theme replaces every fill, so without lines nothing could be told apart. One block in `src/ui/kit.css`, no other theme shows them. |
-| The settings sidebar, the activity list, the chat list, the model selector with its button, the bar under Bloub and the bar while it uses the PC animate their size | The only layout animations, all on small trees. Heights, and the width of the model button, use `--t-move` with `--ease`, because a spring would cut off the last row for a moment. |
+| The settings sidebar, the activity list, the chat list, the model selector with its button, the services of the introduction, the bar under Bloub and the bar while it uses the PC animate their size | The only layout animations, all on small trees. Heights, and the width of the model button, use `--t-move` with `--ease`, because a spring would cut off the last row for a moment. |
 | Tray menu is native | The operating system draws it. |
 | `accentColor` on the chat, settings and introduction window | Windows 11 draws a line around every window. In the background colour it cannot be seen. |
 | `title` tooltips are native | The windows are small, a custom tooltip would be cut off at the edge. |

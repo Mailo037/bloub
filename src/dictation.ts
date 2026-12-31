@@ -1,9 +1,11 @@
 import { getBridge } from './shared'
+import { uiIcon } from './ui/icons'
 export function initDictation(bridge: ReturnType<typeof getBridge>, input: HTMLTextAreaElement, mic: HTMLButtonElement | null, send: () => Promise<void>, chatId: () => string) {
   const composer = input.closest<HTMLElement>('.composer-pill')!
   const panel = document.createElement('div')
   panel.className = 'dictation-panel hidden'
-  panel.innerHTML = `<button class="dictation-cancel" aria-label="Cancel dictation"><svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg></button><canvas class="dictation-wave"></canvas><span class="dictation-status" role="status"></span><button class="dictation-settings reveal hidden">Settings</button><button class="dictation-stop" aria-label="Stop recording"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" fill="currentColor" stroke="none"/></svg></button><button class="dictation-send" aria-label="Send dictation"><svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>`
+  panel.innerHTML = `<button class="dictation-cancel" aria-label="Cancel dictation"></button><canvas class="dictation-wave"></canvas><span class="dictation-status" role="status"></span><button class="dictation-settings reveal hidden">Settings</button><button class="dictation-stop" aria-label="Stop recording"></button><button class="dictation-send" aria-label="Send dictation"></button>`
+  for (const [name, icon] of [['cancel', 'close'], ['stop', 'stop'], ['send', 'send']] as const) panel.querySelector(`.dictation-${name}`)!.append(uiIcon(icon, 18))
   composer.append(panel)
   const canvas = panel.querySelector('canvas')!
   const status = panel.querySelector<HTMLElement>('.dictation-status')!

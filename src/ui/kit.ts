@@ -58,7 +58,8 @@ export function createSelect(cfg: {
   const menu = document.createElement('div')
   menu.className = 'k-select-menu hidden'
   const search = document.createElement('input')
-  search.type = 'search'
+  // Not 'search': the browser puts an X of its own into such a field.
+  search.type = 'text'
   search.className = 'k-select-search'
   search.placeholder = 'Search…'
   search.setAttribute('aria-label', 'Search options')
@@ -112,6 +113,12 @@ export function createSelect(cfg: {
         return li
       })
     )
+    if (list.childElementCount) return
+    const empty = document.createElement('li')
+    empty.className = 'k-select-empty'
+    empty.setAttribute('role', 'presentation')
+    empty.textContent = 'Nothing found'
+    list.append(empty)
   }
 
   function setOpen(next: boolean) {
@@ -123,16 +130,28 @@ export function createSelect(cfg: {
       search.value = ''
       renderMenu()
       clampMenuToViewport()
-      if (searchable) search.focus()
+      showSelected()
+      if (searchable) search.focus({ preventScroll: true })
     }
   }
 
-  /** Keep the menu inside the window: open upwards when there is no room below. */
+  /** A long list opens at the chosen option. Not `scrollIntoView`, that would move the page too. */
+  function showSelected() {
+    const on = list.querySelector<HTMLElement>('.selected')
+    if (on) list.scrollTop += on.getBoundingClientRect().top - list.getBoundingClientRect().top - (list.clientHeight - on.offsetHeight) / 2
+  }
+
+  /** Keep the menu inside the page that scrolls, or the window: open upwards when there is no room below. */
   function clampMenuToViewport() {
     // Measured from the trigger: the menu itself is still moving while it fades in.
     const rect = trigger.getBoundingClientRect()
-    const spaceBelow = window.innerHeight - rect.bottom - 14
-    const spaceAbove = rect.top - 14
+    const page = root.closest('.main-content, .step')?.getBoundingClientRect()
+    // 6px between button and list, the rest keeps it clear of the edge. A page fades there.
+    const edge = page ? 26 : 14
+    const spaceBelow = (page?.bottom ?? window.innerHeight) - rect.bottom - edge
+    const spaceAbove = rect.top - (page?.top ?? 0) - edge
+    // It hangs on the right end of the button. In a narrow window the sidebar would cover its left side.
+    if (page && root.closest('.main-content')) menu.style.maxWidth = `${Math.min(320, rect.right - page.left - 8)}px`
     menu.style.maxHeight = '280px'
     const up = menu.offsetHeight > spaceBelow && spaceAbove > spaceBelow
     menu.classList.toggle('up', up)
@@ -366,12 +385,15 @@ export function createHotkey(cfg: {
 
   function rest() {
     recording = false
-    el.classList.remove('recording')
+    el.classList.remove('listening')
     show(value ? keyLabel(value) : 'None')
     el.title = 'Click, then press the new keys'
   }
 
-  const ask = () => show(cfg.clearable ? 'Press the keys, or Backspace for none' : 'Press the new keys')
+  function ask() {
+    show('Press the new keys')
+    el.title = cfg.clearable ? 'Backspace for none, Esc keeps the old keys' : 'Esc keeps the old keys'
+  }
 
   function set(keys: string) {
     value = keys
@@ -382,7 +404,7 @@ export function createHotkey(cfg: {
   el.addEventListener('click', () => {
     if (recording) return
     recording = true
-    el.classList.add('recording')
+    el.classList.add('listening')
     ask()
   })
   el.addEventListener('blur', () => { if (recording) rest() })

@@ -56,29 +56,34 @@ html, body {
 .is-collapsed .search-wrap { display: none; opacity: 0; }
 .is-collapsed .sidebar-head { min-height: 94px; }
 
-.search-icon { position: absolute; top: 9px; left: 11px; color: var(--text-3); pointer-events: none; }
-#search-input { width: 100%; height: 32px; padding: 0 44px 0 34px; border: 0; border-radius: var(--round); outline: none; background: var(--raised); color: var(--text); font: 13px var(--font); transition: background var(--t-fast) ease; }
-#search-input:focus { background: var(--hover); }
+.search-icon { position: absolute; top: 9px; left: 9px; color: var(--text-3); pointer-events: none; }
+#search-input { width: 100%; height: 32px; padding: 0 44px 0 36px; border: 0; border-radius: var(--round); outline-offset: -2px; background: var(--raised); color: var(--text); font: 13px var(--font); transition: background var(--t-fast) ease; }
+#search-input:is(:hover, :focus) { background: var(--hover); }
 #search-input::placeholder { color: var(--text-3); }
 /* The shortcut and the button that clears the field share one spot. */
-.shortcut-badge, #search-clear { position: absolute; right: 4px; opacity: 1; transition: opacity var(--t-fade) var(--ease), background var(--t-fast) ease, color var(--t-fast) ease; }
+.shortcut-badge, #search-clear { position: absolute; right: 4px; opacity: 1; transition: opacity var(--t-fade) var(--ease), background var(--t-fast) ease, color var(--t-fast) ease, scale var(--t-fast) var(--ease); }
 .shortcut-badge { top: 0; right: 12px; color: var(--text-4); font-size: 11px; line-height: 32px; pointer-events: none; }
 #search-clear { top: 4px; width: 24px; height: 24px; }
+/* Small circles in a pill. The click target is as high as the pill. */
+.model-chip .icon-btn { position: relative; width: 24px; height: 24px; }
+:is(#search-clear, .model-chip .icon-btn)::before { position: absolute; inset: -4px; content: ''; }
 .search-wrap:not(.filled) #search-clear, .search-wrap:is(.filled, :focus-within) .shortcut-badge { opacity: 0; pointer-events: none; }
 .search-wrap:not(.filled) #search-clear { visibility: hidden; }
 
-.search-status { padding: 8px 10px 0; color: var(--text-3); font-size: 12px; }
-.search-status:empty, .is-collapsed .search-status { display: none; }
+/* The first letter opens this line, the pages below follow with a curve. */
+.search-status { height: 26px; padding: 8px 10px 0; overflow: hidden; color: var(--text-3); font-size: 12px; transition: height var(--t-move) var(--ease), padding var(--t-move) var(--ease), opacity var(--t-fade) var(--ease); }
+.search-status:empty { height: 0; padding-block: 0; opacity: 0; }
+.is-collapsed .search-status { display: none; }
 
-.sidebar-nav { display: flex; flex: 1; flex-direction: column; gap: 2px; overflow: hidden auto; padding: 4px 12px 12px; }
+.sidebar-nav { display: flex; flex: 1; flex-direction: column; gap: 2px; overflow: hidden auto; scrollbar-gutter: stable; padding: 4px 4px 12px 12px; }
 .nav-item {
   display: flex;
   align-items: center;
   flex-shrink: 0;
   gap: 12px;
   width: 100%;
-  height: 36px;
-  padding: 0 12px 0 10px;
+  height: 32px;
+  padding: 0 12px 0 8px;
   border: 0;
   border-radius: var(--round);
   background: transparent;
@@ -88,13 +93,13 @@ html, body {
   cursor: pointer;
   transition: background var(--t-fast) ease, color var(--t-fast) ease, opacity var(--t-fade) ease;
 }
-.nav-item:hover { background: var(--raised); color: var(--text); }
-.nav-item.on { background: var(--hover); color: var(--text); }
+.nav-item:hover { background: var(--hover); color: var(--text); }
+.nav-item.on { background: var(--active); color: var(--text); }
 .nav-item:focus-visible { outline-offset: -2px; }
 .nav-icon { flex-shrink: 0; }
 /* While searching: how many hits a page has. */
 .nav-item::after { flex: 1; color: var(--text-3); font-size: 12px; text-align: right; content: attr(data-hits); }
-.nav-item[data-hits='0'] { opacity: 0.45; }
+.nav-item[data-hits='0']:not(:hover) { opacity: 0.45; }
 .nav-item[data-hits='0']::after { content: none; }
 .nav-item > span { white-space: nowrap; opacity: 1; transition: opacity var(--t-fade) var(--ease); }
 .is-collapsed .nav-item > span { opacity: 0; }
@@ -105,7 +110,8 @@ html, body {
 .titlebar-header { display: flex; align-items: center; justify-content: flex-end; flex-shrink: 0; height: 44px; padding: 0 8px; }
 .titlebar-drag-area { flex: 1; height: 100%; -webkit-app-region: drag; }
 
-.main-content { flex: 1; overflow-y: auto; padding: 8px 28px 48px; }
+/* The scrollbar has its place on every page, beside the edge that resizes the window. */
+.main-content { flex: 1; margin-right: 6px; padding: 8px 14px 48px 28px; overflow-y: auto; scrollbar-gutter: stable; scroll-padding-block: 28px; }
 
 .pane { display: flex; flex-direction: column; gap: 28px; width: 100%; max-width: 720px; margin-inline: auto; }
 .pane-intro h2 { font-size: 22px; font-weight: 600; letter-spacing: -0.015em; }
@@ -133,10 +139,13 @@ html, body {
 
 .preference-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .preference-row > :not(.setting-copy, .about-hero) { flex: none; }
+/* A long name of a model ends in dots. */
+.preference-row > :has(> .k-select) { flex: 0 1 auto; min-width: 0; }
 .setting-copy { flex: 1; min-width: 140px; }
 .preference-controls { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 
 .setting-group { display: flex; flex-direction: column; gap: 14px; }
+#custom-chat-fields { gap: 20px; }
 .setting-group > p:empty, .setting-copy > :is(p, span):empty, .hint:empty, .recall-storage-msg:empty { display: none; }
 
 :is(.setting-copy > span:first-child, .setting-copy > label, .k-switch-label) { font-size: 13px; font-weight: 500; }
@@ -145,6 +154,10 @@ html, body {
 :is(.setting-copy p, .hint, .recall-storage-msg) { color: var(--text-3); font-size: 12px; line-height: 1.45; }
 .setting-copy > :is(p, .test-feedback) { margin-top: 2px; }
 .setting-copy > .k-link-btn { margin-top: 2px; }
+/* The result takes the place of the sentence, so the button stays under the mouse. */
+.setting-copy:has(> :is(#chat-test-result, #audio-test-result, #audio-preview-result):not(:empty)) > p { display: none; }
+/* The test asks with the saved key, so a new one still says that it is not saved. */
+#gemini-credential-row:has(#audio-apikey:not(:placeholder-shown)) #gemini-key-status { display: block; }
 .hint b, .guide-list b { color: var(--text); font-weight: 500; }
 
 .preference-controls input {
@@ -154,16 +167,17 @@ html, body {
   padding: 0 14px;
   border: 0;
   border-radius: var(--round);
-  outline: none;
   background: var(--raised);
   color: var(--text);
   font: 13px var(--font);
   transition: background var(--t-fast) ease;
 }
 .preference-controls input.wide { width: 260px; }
-.preference-controls input[type='number'] { width: 80px; }
-.preference-controls input:focus { background: var(--hover); }
-.preference-controls input::placeholder { color: var(--text-4); }
+/* Without the arrows of the browser, the arrow keys still count. */
+.preference-controls input[type='number'] { width: 90px; appearance: textfield; }
+.preference-controls input[type='number']::-webkit-inner-spin-button { appearance: none; margin: 0; }
+.preference-controls input:is(:hover, :focus) { background: var(--hover); }
+.preference-controls input::placeholder { color: var(--text-3); }
 .fld-unit { color: var(--text-3); }
 
 .toggle-slot .k-switch { display: flex; flex-direction: row-reverse; justify-content: space-between; width: 100%; }
@@ -174,14 +188,15 @@ html, body {
 .setting-copy > .k-link-btn { font-size: 12px; }
 
 .guide-list { padding-left: 20px; color: var(--text-2); line-height: 1.8; }
+.guide-list + .test-feedback:not(:empty) { margin-top: 10px; }
 
 /* A list inside a surface: models, folders, recordings. */
 .list-empty { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--raised); color: var(--text-3); font-size: 12px; }
 
 #chat-saved-models { display: flex; flex-wrap: wrap; gap: 6px; }
-.model-chip { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px 0 14px; border-radius: var(--round); background: var(--raised); overflow-wrap: anywhere; }
+#chat-saved-models:empty { display: none; }
+.model-chip { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 4px 4px 14px; border-radius: var(--radius); background: var(--raised); overflow-wrap: anywhere; }
 .model-chip small { padding-right: 10px; color: var(--text-3); font-size: 12px; white-space: nowrap; }
-.model-chip .icon-btn { width: 24px; height: 24px; }
 
 .recording { display: flex; align-items: center; gap: 12px; padding: 10px 8px 10px 14px; border-radius: var(--radius-sm); background: var(--raised); }
 #dictation-history { display: flex; flex-direction: column; gap: 6px; }
@@ -189,10 +204,11 @@ html, body {
 .recording-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; user-select: text; }
 .recording-text.missing { color: var(--text-3); }
 .recording small { color: var(--text-3); font-size: 12px; }
+.recording small.err { color: var(--danger-soft); }
 .recording-actions { display: flex; flex: none; }
 
 #speech-models { display: flex; flex-direction: column; gap: 6px; }
-.speech-model { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 52px; padding: 10px 10px 10px 14px; border-radius: var(--radius-sm); background: var(--raised); }
+.speech-model { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 52px; padding: 10px 8px 10px 14px; border-radius: var(--radius-sm); background: var(--raised); }
 .speech-model-copy { display: flex; flex: 1; flex-direction: column; min-width: 160px; }
 .speech-model small { color: var(--text-3); font-size: 12px; }
 .speech-model small.err { color: var(--danger-soft); }
@@ -201,14 +217,17 @@ html, body {
 .speech-news { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .speech-model .k-action-btn:not(.primary) { background: var(--hover); }
 .speech-model .k-action-btn:not(.primary):hover { background: var(--active); }
-.speech-model .update-progress-bar { flex: 1 0 100%; margin: 4px 4px 4px 0; }
+.speech-model .update-progress-bar { flex: 1 0 100%; margin: 4px 0; }
 
 /* ----------------------------------------------------------------- appearance */
 
 .size-row { display: flex; align-items: center; gap: 16px; }
 .size-val { width: 52px; color: var(--text-3); text-align: right; font-variant-numeric: tabular-nums; }
-#size-range { appearance: none; flex: 1; min-width: 0; height: 6px; margin: 8px 0; border-radius: var(--round); background: var(--active); cursor: pointer; }
-#size-range::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--text); transition: scale var(--t-fast) ease; }
+/* As high as every other control, only the track inside is thin. */
+#size-range { appearance: none; flex: 1; min-width: 0; height: 32px; margin: -5px 0; border-radius: var(--round); background: none; cursor: pointer; }
+#size-range::-webkit-slider-runnable-track { height: 6px; border-radius: var(--round); background: var(--active); }
+#size-range::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--text); transition: scale var(--t-fast) ease; }
+#size-range:hover::-webkit-slider-thumb { scale: 1.08; }
 #size-range:active::-webkit-slider-thumb { scale: 1.15; }
 
 /* ------------------------------------------------------------- access, recall */
@@ -224,7 +243,8 @@ html, body {
 .grant-actions .k-switch { flex-direction: row-reverse; gap: 10px; color: var(--text-2); font-size: 12px; }
 
 .setting-copy .recall-status-row, .setting-copy .update-status-wrap { display: flex; align-items: center; gap: 10px; }
-.setting-copy .update-status-wrap { margin-top: 2px; color: var(--text-3); font-size: 12px; }
+/* The dot belongs to the first line. */
+.setting-copy .update-status-wrap { align-items: baseline; margin-top: 2px; color: var(--text-3); font-size: 12px; }
 .recall-status-dot, .update-indicator { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-4); transition: background var(--t-fade) ease; }
 :is(.recall-status-dot.on, .update-indicator.ok) { background: var(--ok); }
 .recall-status-dot.warn { background: var(--warn); }
@@ -254,13 +274,14 @@ html, body {
 .update-card-actions { display: flex; gap: 8px; }
 .update-card .k-action-btn:not(.primary) { background: var(--hover); }
 .update-card .k-action-btn:not(.primary):hover { background: var(--active); }
-.update-progress-wrap { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
-.update-progress-bar { flex: 1; height: 6px; border-radius: var(--round); background: var(--active); overflow: hidden; }
+/* The text lies below, so the bar keeps its length while the words change. */
+.update-progress-wrap { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.update-progress-bar { flex: none; height: 6px; border-radius: var(--round); background: var(--active); overflow: hidden; }
 .update-progress-fill { height: 100%; border-radius: var(--round); background: var(--accent); transition: width var(--t-move) var(--ease); }
-.update-progress-text { color: var(--text-3); font-size: 12px; }
+.update-progress-text { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 .specs-grid { display: flex; flex-direction: column; gap: 10px; }
-.spec-row { display: flex; justify-content: space-between; gap: 16px; }
+.spec-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .spec-key { flex: none; color: var(--text-3); }
 .spec-val { min-width: 0; font-family: var(--mono); font-size: 12px; text-align: right; overflow-wrap: anywhere; user-select: text; }
 
@@ -274,11 +295,21 @@ html, body {
 .resource-link:hover .resource-arrow { color: var(--text-2); translate: 2px -2px; }
 
 @media (max-width: 680px) {
-  .main-content { padding-inline: 18px; }
+  .main-content { padding-inline: 18px 4px; }
   .preference-row, .grant-chip { flex-wrap: wrap; gap: 10px; }
   .setting-copy { min-width: min(100%, 200px); }
   .grant-copy { min-width: min(100%, 160px); }
+  .grant-actions { margin-left: auto; }
   .preference-row > :not(.setting-copy, .about-hero) { max-width: 100%; margin-left: auto; }
+}
+/* Next to the open sidebar. Fields get narrower first, only then a row breaks. */
+@media (max-width: 460px) {
+  .speech-model-copy { min-width: min(100%, 160px); }
+  .grant-actions { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+  .preference-controls { flex-wrap: wrap; }
+  .preference-controls input { flex: 1 1 90px; max-width: 170px; }
+  .preference-controls input.wide { max-width: 260px; }
+  .preference-controls input[type='number'] { flex: 0 0 90px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sidebar, .sidebar-chevron, .sidebar-title-row h1 { transition-duration: 0s; }
