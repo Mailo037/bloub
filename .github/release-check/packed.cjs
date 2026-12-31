@@ -4,7 +4,8 @@
 const { spawn, execFileSync } = require('node:child_process')
 const fs = require('node:fs'), http = require('node:http'), os = require('node:os'), path = require('node:path')
 const { pathToFileURL } = require('node:url')
-const [exe, mode] = process.argv.slice(2)
+const [file, mode] = process.argv.slice(2)
+const exe = path.resolve(file)
 const root = process.env.REPO || path.join(__dirname, '../..')
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const until = async (check, what, ms = 45000) => {
