@@ -420,7 +420,7 @@ async function main() {
     assert.equal((await host.call('files', { window: explorer.id, name: setup.name })).items[0].path, path.join(real, 'setup.exe'))
     assert.deepEqual(await host.call('files', { window: explorer.id, name: 'nothing' }), { items: [], count: 0, known: false })
     const long = named(await read(explorer), 'listitem', 'a very long name')
-    assert.ok(long.name.length <= 160, 'a long name comes shortened')
+    assert.ok(long.name.endsWith('…'), `a long name comes shortened: ${long.name}`)
     assert.equal((await host.call('files', { window: explorer.id, name: long.name })).items[0]?.file, endless)
     assert.deepEqual(await host.call('files', { window: window.id }), await host.call('files', { window: explorer.id }), 'a window without files, such as a menu: the one in front counts')
     const offer = await host.call('locate', { element: named(await read(explorer), 'listitem', 'offer').id, reveal: true })
@@ -590,8 +590,7 @@ async function main() {
       await assert.rejects(host.call('type', { text: 'x\t\tsecret', window: page.id }), { code: 'password' })
       await use(named(last.elements, 'edit', 'Note'))
       await host.call('type', { text: 'one\ntwo', window: page.id })
-      console.log('       ', JSON.stringify((await host.call('focused')).element))
-      assert.equal((await host.call('focused')).element.value, 'one two')
+      await until('both lines', async () => (await host.call('focused')).element.value === 'one two', 5000) // browsers say it a moment later
       await use(named(await read(page), 'spinner', 'Amount'))
       await host.call('clear', { window: page.id })
       await host.call('type', { text: '5', window: page.id })

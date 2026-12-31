@@ -217,9 +217,9 @@ async function run() {
   assert.equal(await folder, true)
 
   // Enter allows it, once the key is up again
-  const entered = remove({ items: [...files('report.docx', 'Numbers for the whole year with a name that is much too long for one line.xlsx', 'Old'), { name: 'Not on the disk', path: '', folder: true }], more: 12, title: 'Delete these 16?' })
+  const entered = remove({ items: [...files('report.docx', 'Numbers for the whole year with a name that is much too long for one line.xlsx', 'Old'), { name: 'Camera', path: '', folder: true }], more: 12, title: 'Delete these 16?', said: 'Clears out what you no longer need' })
   await showsHint(true)
-  assert.match(await rows(), /^BUTTON report\.docx .*,DIV Not on the disk $/)
+  assert.match(await rows(), /^BUTTON report\.docx .*,DIV Camera $/)
   assert.equal(await page(`document.querySelector('.control-others').textContent`), 'and 12 more')
   await fits('a question about many files')
   await shot('ask-files')
