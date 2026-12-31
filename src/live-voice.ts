@@ -1,14 +1,30 @@
 import { getBridge } from './shared'
+import { iconSwap, uiIcon } from './ui/icons'
 
-export function initLiveVoice(root: HTMLElement, button: HTMLButtonElement, onActive: (active: boolean) => void) {
+export interface LiveVoiceHooks {
+  /** The microphone goes on or off. */
+  onActive(active: boolean): void
+  /** The voice row has something to show (a talk or an error), or is done. */
+  onOpen(open: boolean): void
+}
+
+/** Live voice chat as one row in the bar under Bloub: level, status, mute, end. */
+export function initLiveVoice(bar: HTMLElement, { onActive, onOpen }: LiveVoiceHooks) {
   const bridge = getBridge()
   const panel = document.createElement('div')
-  panel.className = 'live-voice-panel hidden'
-  panel.innerHTML = '<div class="voice-orb-space"><span class="voice-orb"></span></div><div class="live-voice-status" role="status">Connecting…</div><div class="live-voice-controls"><button class="voice-mute" aria-label="Mute microphone">Mute</button><button class="voice-end" aria-label="End voice chat">End</button></div>'
-  root.append(panel)
+  panel.id = 'voice-row'
+  panel.className = 'bar-row reveal hidden'
+  panel.innerHTML = '<span class="voice-orb-space"><span class="voice-orb"></span></span><span class="bar-status" role="status">Connecting…</span><button type="button" class="bar-btn voice-mute"></button><button type="button" class="bar-btn voice-end"></button>'
+  bar.append(panel)
   const dot = panel.querySelector<HTMLElement>('.voice-orb')!
-  const status = panel.querySelector<HTMLElement>('.live-voice-status')!
+  const status = panel.querySelector<HTMLElement>('.bar-status')!
   const mute = panel.querySelector<HTMLButtonElement>('.voice-mute')!
+  const end = panel.querySelector<HTMLButtonElement>('.voice-end')!
+  const muteIcon = iconSwap('mic', 'mic-off', 18)
+  mute.append(muteIcon.el)
+  end.append(uiIcon('close', 18))
+  function label(button: HTMLButtonElement, text: string) { button.title = text; button.setAttribute('aria-label', text) }
+  function showMuted() { muteIcon.show(muted); label(mute, muted ? 'Unmute microphone' : 'Mute microphone'); mute.setAttribute('aria-pressed', String(muted)) }
   let id = '', stream: MediaStream | null = null, context: AudioContext | null = null
   let processor: ScriptProcessorNode | null = null, frame = 0, muted = false, ready = false
   let nextAudio = 0, inputLevel = 0, smoothLevel = 0
@@ -21,13 +37,12 @@ export function initLiveVoice(root: HTMLElement, button: HTMLButtonElement, onAc
     if (processor) { processor.onaudioprocess = null; processor.disconnect(); processor = null }
     clearPlayback(); void context?.close(); context = null
     cancelAnimationFrame(frame); frame = 0
-    root.classList.toggle('voice-active', !!error); button.classList.remove('holding'); button.setAttribute('aria-pressed', 'false')
     onActive(false)
-    panel.classList.toggle('hidden', !error)
+    onOpen(!!error)
     panel.dataset.state = error ? 'error' : 'idle'
     dot.style.setProperty('--voice-level', '0')
-    status.textContent = error
-    mute.disabled = !!error
+    if (error) { status.textContent = error; label(end, 'Close') }
+    mute.classList.toggle('hidden', !!error)
   }
   const unsubscribe = bridge.onLiveVoice?.(event => {
     if (!id || event.requestId !== id) return
@@ -54,11 +69,9 @@ export function initLiveVoice(root: HTMLElement, button: HTMLButtonElement, onAc
   async function start() {
     if (id) { stop(); return }
     id = crypto.randomUUID(); const requestId = id
-    panel.classList.remove('hidden'); panel.dataset.state = 'connecting'; status.textContent = 'Connecting…'
-    root.classList.add('voice-active'); root.classList.remove('pet-compact')
-    root.querySelector<HTMLElement>('.pet-dock-content')!.inert = false
-    button.classList.add('holding'); button.setAttribute('aria-pressed', 'true')
-    muted = false; mute.disabled = false; mute.textContent = 'Mute'; mute.setAttribute('aria-pressed', 'false')
+    panel.dataset.state = 'connecting'; status.textContent = 'Connecting…'
+    muted = false; showMuted(); mute.classList.remove('hidden'); label(end, 'End voice chat (Esc)')
+    onOpen(true)
     try {
       const cfg = await bridge.getConfig()
       if (id !== requestId) return
@@ -97,11 +110,8 @@ export function initLiveVoice(root: HTMLElement, button: HTMLButtonElement, onAc
       draw()
     } catch (error) { if (id === requestId) stop(error instanceof Error ? error.message : 'Microphone unavailable.') }
   }
-  button.addEventListener('click', () => void start())
-  button.title = 'Start voice chat'; button.setAttribute('aria-label', 'Start voice chat')
-  button.innerHTML = '<span class="voice-launch-dot"></span>'
-  mute.onclick = () => { muted = !muted; mute.textContent = muted ? 'Unmute' : 'Mute'; mute.setAttribute('aria-pressed', String(muted)); stream?.getAudioTracks().forEach(t => { t.enabled = !muted }) }
-  panel.querySelector<HTMLButtonElement>('.voice-end')!.onclick = () => stop()
+  mute.onclick = () => { muted = !muted; showMuted(); stream?.getAudioTracks().forEach(t => { t.enabled = !muted }) }
+  end.onclick = () => stop()
   window.addEventListener('beforeunload', () => { stop(); unsubscribe?.() })
-  return { stop, get active() { return !!id } }
+  return { panel, start, stop, get active() { return !!id } }
 }

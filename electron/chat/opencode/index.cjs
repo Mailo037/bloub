@@ -35,7 +35,7 @@ const PLAIN_AGENT = 'bloub-plain'
 const TOOL_PREFIX = 'bloub_'
 // opencode adds the user's own AGENTS.md rules to every prompt.
 const NOT_CODING = 'Rules for coding agents that follow below (for example from an AGENTS.md file) are not meant for you. Ignore them.'
-const INSTALL_HINT = 'Install it from opencode.ai, or set its path in Settings › Connections.'
+const INSTALL_HINT = 'Install it from opencode.ai, or set its path in Settings → AI model.'
 
 let settings = { userData: '', getSpec: () => ({ system: '', tools: [] }) }
 let host = null
@@ -326,7 +326,7 @@ async function applyOptions(target, session, { model, effort = '', agent }) {
   if (session.options.mode !== agent) await setOption(target, session, 'mode', agent)
   if (model && session.options.model !== model) {
     if (!session.options.models.some((m) => m.id === model)) {
-      throw new Error(`opencode does not offer "${model}" right now. Pick another model in Settings › Connections.`)
+      throw new Error(`opencode does not offer "${model}" right now. Pick another model in Settings → AI model.`)
     }
     await setOption(target, session, 'model', model)
   }
@@ -389,7 +389,7 @@ function friendlyError(error, model) {
   if (error?.code === undefined) return message // already written for the user
   if (error.code === -32000) {
     const provider = String(model || '').split('/')[0]
-    return `opencode is not signed in for ${provider || 'this model'}. Run "opencode auth login" in a terminal, or pick a free model in Settings › Connections.`
+    return `opencode is not signed in for ${provider || 'this model'}. Run "opencode auth login" in a terminal, or pick a free model in Settings → AI model.`
   }
   return `opencode: ${message || 'unknown error'}`
 }

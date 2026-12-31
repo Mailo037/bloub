@@ -27,6 +27,7 @@ const opencode = require('./chat/opencode/index.cjs')
 const recallMod = require('./recall/orchestrator.cjs')
 const shellHook = require('./recall/shell-hook.cjs')
 const recallStore = require('./recall/store.cjs')
+const recallSpool = require('./recall/spool.cjs')
 const browserLinkMod = require('./recall/browser-link.cjs')
 const geminiAudio = require('./chat/gemini-audio.cjs')
 const { createCredentialStore, publicConfig, mergeRendererConfig, writeConfigAtomic, GEMINI_BASE_URL } = require('./credentials.cjs')
@@ -109,6 +110,13 @@ const CHAT_WIN_W = 460
 const CHAT_WIN_H = 680
 const CHAT_WIN_MIN_W = 380
 const CHAT_WIN_MIN_H = 460
+
+/**
+ * Chat and settings: the page background (--bg in src/ui/theme.css). Windows 11
+ * draws a line around every window with a frame, in the system accent colour if
+ * the user turned that on. In the background colour it cannot be seen.
+ */
+const PLAIN_WINDOW = { backgroundColor: '#181818', accentColor: '#181818' }
 
 /** Gemeinsame Chromeless-Flags fuer rahmenlose Fenster. */
 function overlayWindowOptions(extra) {
@@ -457,7 +465,7 @@ function loadConfig() {
 
 /** Grant auf das Systemlaufwerk (C:\) je nach fullDriveAccess-Flag hinzufuegen/entfernen. */
 function syncSystemDriveGrant() {
-  const root = process.platform === 'win32' ? 'C:\\' : '/'
+  const root = systemRoot()
   const norm = (p) => { try { return path.resolve(p).toLowerCase() } catch { return p.toLowerCase() } }
   const idx = config.chat.grants.findIndex((g) => norm(g.path) === norm(root))
   if (config.chat.fullDriveAccess && idx === -1) {
@@ -722,7 +730,7 @@ function showSettings() {
       // Opaquer Hintergrund: bei einer gerundeten Karte duerfen an den Ecken
       // keine schwarzen Transparent-Flaechen des Desktop-Compositors blitzen.
       transparent: false,
-      backgroundColor: '#0a0a0a',
+      ...PLAIN_WINDOW,
       roundedCorners: true,
       // Windows kann die echte Fensterrundung nur mit diesem Stil sauber
       // zeichnen. Die eigenen Resize-Zonen bleiben trotzdem erhalten.
@@ -775,6 +783,11 @@ function closeSettings() {
 
 /* ------------------------------------------------------- chat window */
 
+/** Resolves once a new chat window shows its chat. What is sent earlier would get lost. */
+let chatReady = Promise.resolve()
+let chatIsReady = () => {}
+ipcMain.on('chat:ready', () => chatIsReady())
+
 function openChatWindow() {
   // opencode braucht ein bis drei Sekunden: vor der ersten Nachricht starten
   if (provider.usesOpencode(config.chat)) {
@@ -801,6 +814,7 @@ function openChatWindow() {
   y = Math.min(Math.max(y, workArea.y + 10), workArea.y + workArea.height - CHAT_WIN_H - 10)
   x = Math.min(Math.max(x, workArea.x + 10), workArea.x + workArea.width - CHAT_WIN_W - 10)
 
+  chatReady = new Promise((resolve) => { chatIsReady = resolve })
   chatWin = new BrowserWindow(
     overlayWindowOptions({
       x,
@@ -810,7 +824,7 @@ function openChatWindow() {
       minWidth: CHAT_WIN_MIN_W,
       minHeight: CHAT_WIN_MIN_H,
       transparent: false,
-      backgroundColor: '#242424',
+      ...PLAIN_WINDOW,
       roundedCorners: true,
       thickFrame: true,
       resizable: true,
@@ -952,6 +966,7 @@ function renderDrawSvg(w, activeD, activeColor, activeWidth) {
 }
 
 function drawClear(w) {
+  // queueDrawHide fades the canvas out, the next drawing has to be seen again.
   return w.webContents.executeJavaScript(`(function(){var s=document.getElementById('draw-canvas');s.innerHTML='';s.style.opacity='1';})()`)
 }
 
@@ -1433,43 +1448,27 @@ function getChat() {
   return chat
 }
 
+function sendToPet(ev) {
+  if (win && !win.isDestroyed()) win.webContents.send('chat:event', ev)
+}
+
 function sendChatEvent(ev) {
   // Das Chat-Dock lebt im Pet-Fenster — Events gehen dorthin
-  if (win && !win.isDestroyed()) win.webContents.send('chat:event', ev)
-  if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send('chat:event', ev)
+  sendToPet(ev)
+  sendToChatWindow(ev)
   // Zeichnung: die Linien bleiben sichtbar, bis der Turn komplett fertig ist —
   // dann 1,5 s stehen lassen und ausblenden. Ermoeglicht mehrere
   // pet_draw_path-Calls (z. B. zwei Drawings mit zwei Toolcodes).
   if (ev.type === 'done') queueDrawHide()
 }
 
-let chatVisible = false
-
-function showChat() {
-  openChatWindow()
-  if (!win || win.isDestroyed()) return
-  if (getChat().hasPendingTail()) sendChatEvent({ type: 'pending-tail' })
-  chatVisible = true
-  applyOverlayChrome(win)
-  win.webContents.send('ui:chat-visibility', true)
-}
-
-function hideChat() {
-  if (chatWin && !chatWin.isDestroyed()) chatWin.hide()
-  if (!win || win.isDestroyed()) return
-  chatVisible = false
-  win.webContents.send('ui:chat-visibility', false)
-  applyOverlayChrome(win)
+function sendToChatWindow(ev) {
+  if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send('chat:event', ev)
 }
 
 function toggleChat() {
-  if (chatWin && !chatWin.isDestroyed() && chatWin.isVisible()) {
-    chatWin.hide()
-    chatVisible = false
-  } else {
-    openChatWindow()
-    chatVisible = true
-  }
+  if (chatWin && !chatWin.isDestroyed() && chatWin.isVisible()) chatWin.hide()
+  else openChatWindow()
 }
 
 /* ------------------------------------------------------------ autopilot */
@@ -1484,6 +1483,8 @@ function toggleChat() {
  * wird. Läuft nie, während ein User-Turn aktiv ist.
  */
 let autoPilotTimer = null
+/** The bar under Bloub shows a check-in that is not over yet. */
+let checkInShown = false
 
 function scheduleAutoPilot() {
   clearTimeout(autoPilotTimer)
@@ -1513,10 +1514,23 @@ function autoPilotTick() {
   // Der Bloub denkt waehrend des Ticks (wacht damit optisch auf)
   if (win && !win.isDestroyed()) win.webContents.send('pet:play-state', 'thinking', 8)
   if (mode === 'visible') {
-    showChat()
-    // Wie ein eigener Turn behandeln: Dock auf, Thinking-Anim, Stream-Setup
-    sendChatEvent({ type: 'accepted', chipText: '', attachments: [] })
-    void chat.runAutopilot(sendChatEvent, { silent: false }).finally(clearDrawingSoon)
+    // Most check-ins end without a word. The answer only opens once there is one.
+    let open = false
+    const show = (ev) => {
+      sendToPet(ev)
+      void chatReady.then(() => sendToChatWindow(ev))
+      checkInShown = ev.type !== 'done' && ev.type !== 'error'
+      if (ev.type === 'done') queueDrawHide()
+    }
+    void chat.runAutopilot((ev) => {
+      if (!open) {
+        if (ev.type !== 'error' && !(ev.type === 'token' && ev.text.trim())) return
+        open = true
+        openChatWindow()
+        show({ type: 'accepted', chipText: '', attachments: [] })
+      }
+      show(ev)
+    }, { silent: false }).finally(clearDrawingSoon)
   } else {
     void chat.runAutopilot(sendChatEvent, { silent: true }).finally(clearDrawingSoon)
   }
@@ -1553,6 +1567,33 @@ function chatSeesImages() {
   return provider.usesOpencode(config.chat) || agentMod.supportsVision(config.chat.model)
 }
 
+function systemRoot() {
+  return process.platform === 'win32' ? 'C:\\' : '/'
+}
+/** The whole drive is no folder like the others, it only comes with its own switch. */
+const isSystemRoot = (folder) => {
+  try { return fs.realpathSync(folder).toLowerCase() === systemRoot().toLowerCase() } catch { return false }
+}
+const DRIVE_HINT = 'Turn on “The whole C: drive” in Settings → Permissions for that'
+
+/** Give the AI access to a folder. Returns the real path, or null when it is gone or the whole drive. */
+function grantFolder(folder) {
+  let resolved
+  try {
+    resolved = fs.realpathSync(folder)
+  } catch {
+    return null
+  }
+  const grants = config.chat.grants
+  if (!grants.some((g) => g.path.toLowerCase() === resolved.toLowerCase())) {
+    if (isSystemRoot(resolved)) return null
+    grants.push({ path: resolved, allowSecrets: false, grantedAt: Date.now() })
+    saveConfig()
+    broadcastConfig()
+  }
+  return resolved
+}
+
 /**
  * Dateien anhaengen. Vom Pet (Drop auf den Ball) mit Vortex + automatischer
  * Inspektion; aus dem Chatfenster mit { inspect: false } — dort landen die
@@ -1567,17 +1608,10 @@ ipcMain.handle('chat:attach', (_e, paths, opts) => {
     if (!info) continue
     if (info.kind === 'folder') {
       // Workspace-Grant anlegen (dedupe ueber den aufgeloesten Pfad)
-      let resolved
-      try {
-        resolved = fs.realpathSync(info.path)
-      } catch {
+      const resolved = grantFolder(info.path)
+      if (!resolved) {
+        if (isSystemRoot(info.path)) chips.push({ kind: 'unknown', name: info.path, size: 0, note: DRIVE_HINT })
         continue
-      }
-      const grants = config.chat.grants
-      if (!grants.some((g) => g.path.toLowerCase() === resolved.toLowerCase())) {
-        grants.push({ path: resolved, allowSecrets: false, grantedAt: Date.now() })
-        saveConfig()
-        broadcastConfig()
       }
       chips.push({ kind: 'grant', name: info.name, path: resolved })
       absorbedSomething = true
@@ -1605,7 +1639,7 @@ ipcMain.handle('chat:attach', (_e, paths, opts) => {
   }
   if (chips.length > 0 && inspect) {
     sendChatEvent({ type: 'attachments', chips })
-    showChat()
+    openChatWindow()
     // Der Bloub schluckt das Angebot
     if (absorbedSomething && win && !win.isDestroyed()) win.webContents.send('pet:play-state', 'absorb')
 
@@ -1624,9 +1658,9 @@ ipcMain.handle('chat:attach', (_e, paths, opts) => {
             // Gleicher Chat wie Dock und Chatfenster (der aktive), damit alle
             // Events dieses Turns dieselbe chatId tragen.
             const chatId = history.getActiveChatId(app.getPath('userData')) || undefined
+            checkInShown = false
             sendChatEvent({ type: 'accepted', chipText: '', attachments: inspectIds, chatId })
             await getChat().runTurn(parts, sendChatEvent, chatId)
-            if (win && !win.isDestroyed()) win.webContents.send('pet:play-state', 'wink')
           } catch (err) {
             sendChatEvent({ type: 'error', message: err?.message || String(err) })
           }
@@ -1711,8 +1745,8 @@ function registerHotkeys() {
     if (tray && !tray.isDestroyed() && !hotkeyFallbackNotified) {
       hotkeyFallbackNotified = true
       tray.displayBalloon?.({
-        title: 'Bloub Pet — hotkey changed',
-        content: `${primary} was already taken. Use Ctrl+Alt+B to summon the bloub chat.`,
+        title: 'Your shortcut is taken',
+        content: `Another app already uses ${primary}. Press Ctrl+Alt+B to talk to Bloub.`,
         iconType: 'info'
       })
     }
@@ -1741,25 +1775,33 @@ function setupPttKeyDetection() {
   if (!target) return
   // "Alt+X" o.ä. in einen (alt, ctrl, shift, meta, key) Erkennungstoken zerlegen
   const parts = target.toLowerCase().split('+')
-  const keyToken = parts.pop() || 'x'
+  const last = parts.pop() || 'x'
+  // Settings store the names Electron uses for shortcuts, key events have their own.
+  const keyToken = { space: ' ', plus: '+', return: 'enter', up: 'arrowup', down: 'arrowdown', left: 'arrowleft', right: 'arrowright' }[last] ?? last
   const want = { alt: parts.includes('alt'), ctrl: parts.includes('ctrl') || parts.includes('control'), shift: parts.includes('shift'), meta: parts.includes('meta') || parts.includes('super') || parts.includes('cmd'), key: keyToken }
 
+  // Shift and AltGr turn "2" into another sign. Settings store the key itself then.
+  const mainKey = (input) => input.key.toLowerCase() === want.key ||
+    (!/^[a-z0-9]$/i.test(input.key) && /^(?:Key|Digit)([A-Z0-9])$/.exec(input.code)?.[1].toLowerCase() === want.key)
+  const modifier = { alt: 'alt', control: 'ctrl', shift: 'shift', meta: 'meta' }
   pttInputHandler = (_event, input) => {
     if (input.type !== 'keyDown' && input.type !== 'keyUp') return
+    // Whichever key of the combination is let go first ends the recording.
+    if (input.type === 'keyUp') {
+      if (!pttDown || !(mainKey(input) || want[modifier[input.key.toLowerCase()]])) return
+      pttDown = false
+      if (win && !win.isDestroyed()) win.webContents.send('chat:ptt-end')
+      return
+    }
     const isTarget =
-      (input.key === want.key || input.key.toLowerCase() === want.key) &&
+      mainKey(input) &&
       !!(input.alt) === !!want.alt &&
       !!(input.control) === !!want.ctrl &&
       !!(input.shift) === !!want.shift &&
       !!(input.meta) === !!want.meta
-    if (!isTarget) return
-    if (input.type === 'keyDown' && !pttDown) {
-      pttDown = true
-      if (win && !win.isDestroyed()) win.webContents.send('chat:ptt-start')
-    } else if (input.type === 'keyUp' && pttDown) {
-      pttDown = false
-      if (win && !win.isDestroyed()) win.webContents.send('chat:ptt-end')
-    }
+    if (!isTarget || pttDown) return
+    pttDown = true
+    if (win && !win.isDestroyed()) win.webContents.send('chat:ptt-start')
   }
   win.webContents.on('before-input-event', pttInputHandler)
 }
@@ -1797,8 +1839,6 @@ ipcMain.handle('provider:key-status', (_e, providerName) => credentials.provider
 /* --------------------------------------------------------- chat ipc */
 
 ipcMain.on('ui:toggle-chat', () => toggleChat())
-ipcMain.on('ui:show-chat', () => showChat())
-ipcMain.on('ui:hide-chat', () => hideChat())
 
 ipcMain.on('pet:request-chat-toggle', () => toggleChat())
 
@@ -1810,6 +1850,10 @@ async function runUserTurn(sender, parts, chatId, chipText, attachmentIds) {
   const emitTurn = fromChatWindow
     ? (ev) => { if (!sender.isDestroyed()) sender.send('chat:event', { ...ev, chatId }) }
     : sendChatEvent
+  // The message replaces a check-in without a word. The bar only hears of messages
+  // written there, so it has to be told that the check-in is over.
+  if (checkInShown && fromChatWindow) sendToPet({ type: 'done', truncated: true })
+  checkInShown = false
   emitTurn({ type: 'accepted', chipText, attachments: attachmentIds, chatId })
   try {
     await getChat().runTurn(parts, emitTurn, chatId)
@@ -1819,9 +1863,9 @@ async function runUserTurn(sender, parts, chatId, chipText, attachmentIds) {
   // Turns aus dem Chat-Fenster melden ihr 'done' nur dort, und nach einem Stop
   // kann noch eine Zeichnung zu Ende laufen: die Zeichenflaeche hier wegraeumen.
   clearDrawingSoon()
-  // Abschluss-Wink ans Pet melden (der Loop hat fertig geantwortet)
-  if (win && !win.isDestroyed()) win.webContents.send('pet:play-state', 'wink')
-  chatVisible = false
+  // The dock saw the end of its own turn and reacts by itself. Only turns from
+  // the chat window have to be announced to the pet.
+  if (fromChatWindow && win && !win.isDestroyed()) win.webContents.send('pet:play-state', 'answered')
   return true
 }
 
@@ -1888,7 +1932,11 @@ ipcMain.handle('chat:select-model', async (_e, key, level) => {
   return { ok: true }
 })
 ipcMain.handle('chat:list', () => history.listChats(app.getPath('userData')))
-ipcMain.handle('chat:get', (_e, id) => history.getChat(app.getPath('userData'), id))
+ipcMain.handle('chat:get', (_e, id) => {
+  const stored = history.getChat(app.getPath('userData'), id)
+  // A window that opens in the middle of an answer has missed how it began.
+  return stored && { ...stored, busy: !!chat?.isBusy(id) }
+})
 ipcMain.handle('chat:new', (_e, title) => history.createChat(app.getPath('userData'), title))
 ipcMain.handle('chat:select', (_e, id) => {
   const ud = app.getPath('userData')
@@ -1963,16 +2011,7 @@ ipcMain.handle('hotkey:set', (_e, combo) => {
   return { activeHotkey }
 })
 
-ipcMain.handle('hotkey:test', (_e, combo) => {
-  let ok = false
-  try {
-    ok = !!globalShortcut.register(combo, () => {})
-    if (ok) globalShortcut.unregister(combo)
-  } catch {
-    ok = false
-  }
-  return { ok, activeHotkey }
-})
+ipcMain.handle('hotkey:status', () => ({ activeHotkey }))
 
 /* ------------------------------------------------------------ audio ipc */
 
@@ -2020,7 +2059,8 @@ ipcMain.handle('audio:set-transcription-key', (_e, key) =>
 ipcMain.handle('audio:has-transcription-key', () => credentials.providerStatus('openai'))
 
 function transcribeRecording(audioBuffer, mime) {
-  const transcriptionProvider = config.audio?.transcriptionProvider || 'openai'
+  // Without a choice it is the voice service that Settings show.
+  const transcriptionProvider = config.audio?.transcriptionProvider || (config.audio?.liveProvider === 'openai' ? 'openai' : 'gemini')
   if (transcriptionProvider === 'gemini') {
     return geminiAudio.transcribe({ apiKey: getAudioApiKey(), baseUrl: GEMINI_BASE_URL, audioBuffer, mime })
   }
@@ -2044,7 +2084,7 @@ ipcMain.handle('audio:set-ptt-hotkey', (_e, combo) => {
 
 ipcMain.handle('audio:test', async () => {
   const apiKey = getAudioApiKey()
-  if (!apiKey) return { ok: false, error: 'Gemini API key not set (Audio tab)' }
+  if (!apiKey) return { ok: false, error: 'There is no Gemini key yet. Add one in Settings → AI model.' }
   return await geminiAudio.ping({
     apiKey,
     baseUrl: GEMINI_BASE_URL
@@ -2101,7 +2141,7 @@ ipcMain.handle('audio:transcribe', async (_e, payload) => {
 ipcMain.handle('audio:speak', async (_e, text) => {
   if (config.audio?.liveProvider === 'openai') return { ok: false, data: '', error: 'Read-aloud is only available with Gemini.' }
   const apiKey = getAudioApiKey()
-  if (!apiKey || !text) return { ok: false, data: '', error: apiKey ? 'empty text' : 'Gemini API key not set (Audio tab)' }
+  if (!apiKey || !text) return { ok: false, data: '', error: apiKey ? 'empty text' : 'There is no Gemini key yet. Add one in Settings → AI model.' }
   const a = config.audio || {}
   const result = await geminiAudio.textToSpeech({
     apiKey,
@@ -2119,7 +2159,7 @@ ipcMain.handle('audio:speak-stream', (event, text) => {
   const apiKey = getAudioApiKey()
   const clean = String(text || '').trim().slice(0, 6000)
   if (!apiKey || !clean) {
-    return { ok: false, error: apiKey ? 'empty text' : 'Gemini API key not set (Audio tab)' }
+    return { ok: false, error: apiKey ? 'empty text' : 'There is no Gemini key yet. Add one in Settings → AI model.' }
   }
   const requestId = `${event.sender.id}-${Date.now()}-${++audioSpeechStreamSeq}`
   const controller = new AbortController()
@@ -2161,7 +2201,7 @@ ipcMain.handle('audio:cancel-speak', (event, requestId) => {
 ipcMain.handle('audio:preview-voice', async (_event, voice) => {
   if (config.audio?.liveProvider === 'openai') return { ok: false, data: '', error: 'Read-aloud is only available with Gemini.' }
   const apiKey = getAudioApiKey()
-  if (!apiKey) return { ok: false, data: '', error: 'Gemini API key not set (Audio tab)' }
+  if (!apiKey) return { ok: false, data: '', error: 'There is no Gemini key yet. Add one in Settings → AI model.' }
   const allowed = new Set(['Achird', 'Kore', 'Puck', 'Aoede', 'Sulafat', 'Leda'])
   const selected = allowed.has(String(voice)) ? String(voice) : 'Achird'
   const result = await geminiAudio.textToSpeech({
@@ -2185,15 +2225,29 @@ ipcMain.handle('grants:set-secrets', (_e, grantPath, allowSecrets) => {
   return config.chat.grants
 })
 
+ipcMain.handle('grants:add', async (event) => {
+  const { dialog } = require('electron')
+  const parent = BrowserWindow.fromWebContents(event.sender)
+  const { filePaths } = await dialog.showOpenDialog(parent, {
+    title: 'Folders Bloub may use',
+    properties: ['openDirectory', 'multiSelections']
+  })
+  for (const folder of filePaths) {
+    if (!grantFolder(folder) && isSystemRoot(folder)) {
+      await dialog.showMessageBox(parent, { message: 'The whole C: drive has its own switch', detail: 'It is below the list of folders.' })
+    }
+  }
+  return config.chat.grants
+})
+
 ipcMain.handle('grants:remove', (_e, grantPath) => {
-  const systemRoot = process.platform === 'win32' ? 'C:\\' : '/'
   const samePath = (a, b) => {
     try { return path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() } catch { return a === b }
   }
   // Das Entfernen von C:\ muss den dazugehoerigen Schalter wirklich
   // ausschalten. Sonst wuerde der Root-Grant beim naechsten Config-Sync
   // unbemerkt wieder auftauchen.
-  if (samePath(grantPath, systemRoot)) config.chat.fullDriveAccess = false
+  if (samePath(grantPath, systemRoot())) config.chat.fullDriveAccess = false
   config.chat.grants = config.chat.grants.filter((x) => x.path !== grantPath)
   saveConfig()
   broadcastConfig()
@@ -2248,6 +2302,8 @@ ipcMain.handle('recall:index-now', () => recallMod.runIndex())
 
 ipcMain.handle('recall:purge', () => {
   const freed = recallStore.purgeEverything(app.getPath('userData'))
+  // Commands that are still waiting would turn up right after.
+  recallSpool.drainOnce(app.getPath('userData'), { keep: false })
   // Index/State neu anlegen (leer), Engine verwerfen
   if (recallMod.isStarted()) {
     recallMod.runIndex()
@@ -2281,6 +2337,7 @@ ipcMain.handle('recall:extension-folder', () => {
   } catch (err) {
     return { ok: false, error: String(err?.message ?? err) }
   }
+  void shell.openPath(dest)
   return { ok: true, folder: dest, port: browserLinkMod.getLinkInfo()?.port ?? null }
 })
 
@@ -2578,7 +2635,7 @@ async function gitUpdateCheck(gitRoot) {
     latestVersion: behind > 0 ? `${branch} @ ${behind} behind` : branch,
     releaseName: `Branch ${branch}${ahead > 0 ? ` (${ahead} ahead)` : ''}`,
     releaseNotes: behind > 0
-      ? `${behind} commit(s) available on ${upstream}.${dirty ? ' Local uncommitted changes present — commit or stash them before pulling.' : ''}`
+      ? `${behind} commit(s) available on ${upstream}.${dirty ? ' There are local changes. Commit or stash them before you update.' : ''}`
       : `Up to date with ${upstream}.${dirty ? ' (local uncommitted changes exist)' : ''}`,
     gitBranch: branch,
     gitBehind: behind,
@@ -2640,7 +2697,7 @@ async function installGitUpdate(gitRoot) {
   }
   broadcastUpdateProgress(90, 'Restarting app...')
   await new Promise((r) => setTimeout(r, 400))
-  broadcastUpdateProgress(100, 'Updated — restarting...')
+  broadcastUpdateProgress(100, 'Updated. Restarting...')
   opencode.shutdown({ now: true })
   setTimeout(() => {
     app.relaunch()
@@ -2779,7 +2836,7 @@ async function runUpdateCheck() {
       updateAvailable: false,
       currentVersion,
       latestVersion: currentVersion,
-      releaseNotes: 'Running from source without a git checkout — clone https://github.com/Mailo037/bloub.git to enable auto-update.',
+      releaseNotes: 'This copy runs from source without git, so it can not update itself. Clone https://github.com/Mailo037/bloub.git to get updates.',
       htmlUrl: 'https://github.com/Mailo037/bloub',
       checkedAt: Date.now()
     }
@@ -3068,7 +3125,7 @@ function buildTrayMenu() {
   const recallOn = !!config.recall?.enabled
   return Menu.buildFromTemplate([
     {
-      label: 'Show Pet',
+      label: 'Show Bloub',
       click: () => {
         if (win && !win.isDestroyed()) {
           win.show()
@@ -3077,7 +3134,7 @@ function buildTrayMenu() {
       }
     },
     {
-      label: 'Center Pet',
+      label: 'Move to the middle',
       click: () => {
         if (win && !win.isDestroyed()) {
           const { workArea } = screen.getPrimaryDisplay()
@@ -3093,8 +3150,8 @@ function buildTrayMenu() {
       }
     },
     {
-      label: 'Open Chat',
-      click: () => showChat()
+      label: 'Open chat',
+      click: () => openChatWindow()
     },
     {
       label: 'Settings…',
@@ -3104,14 +3161,14 @@ function buildTrayMenu() {
     {
       // Pause-Switch: friert SOFORT jede Aufnahme ein (Producer pruefen
       // isActive() vor jedem Schreibvorgang).
-      label: 'Pause recall',
+      label: 'Pause activity recording',
       type: 'checkbox',
       checked: recallMod.isManuallyPaused(),
       enabled: recallOn,
       click: () => toggleRecallPause()
     },
     {
-      label: 'Recall: index now',
+      label: 'Update activity search',
       enabled: recallOn,
       click: () => recallMod.runIndex()
     },

@@ -58,8 +58,10 @@ function spoolLineToEvent(rec, srcFile) {
  * an, und sonst liest dieser Ticker alle 2 s immer mehr davon. Die Hooks legen
  * ihre Datei beim naechsten Kommando neu an.
  * Gibt die Anzahl uebernommener Events zurueck.
+ * The terminals keep writing while the recording is off or paused. With `keep: false`
+ * those lines are thrown away instead of turning up later.
  */
-function drainOnce(userData) {
+function drainOnce(userData, { keep = true } = {}) {
   const dir = spoolDir(userData)
   let files = []
   try {
@@ -96,10 +98,10 @@ function drainOnce(userData) {
       }
     }
     try {
-      if (events.length > 0) store.appendEvents(userData, events)
+      if (keep && events.length > 0) store.appendEvents(userData, events)
       // Konsumierte Bytes abschneiden; unvollstaendige Restzeile bleibt.
       fs.writeFileSync(full, rest, 'utf8')
-      consumed += events.length
+      if (keep) consumed += events.length
     } catch {
       /* naechster Tick versucht es erneut */
     }
@@ -117,13 +119,13 @@ function removeIfEmpty(file) {
 }
 
 /** Startet den 2-s-Tail-Timer. stop() gibt den Timer frei. */
-function startTailer(userData, intervalMs = 2000) {
+function startTailer(userData, intervalMs = 2000, active = () => true) {
   let busy = false
   const timer = setInterval(() => {
     if (busy) return
     busy = true
     try {
-      drainOnce(userData)
+      drainOnce(userData, { keep: active() })
     } finally {
       busy = false
     }

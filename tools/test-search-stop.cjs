@@ -80,7 +80,7 @@ server.listen(0, '127.0.0.1', async () => {
     const begin = performance.now()
     await during(chat, id, [() => chat.abort(id), () => chat.runTurn(say('next'), () => {}, id)])
     assert.deepEqual(roles(id), ordered, 'Stop, then a new message')
-    assert.match(history.loadRecords(userData, 0, id)[2].content, /search was stopped/)
+    assert.match(history.loadRecords(userData, 0, id)[2].content, /stopped by the user/)
     console.log(`Stopped search ended after ${Math.round(performance.now() - begin)} ms.`)
 
     id = newChat()

@@ -11,7 +11,7 @@ async function main() {
   try {
     const audio = { audioBuffer: Buffer.from('test audio'), mime: 'audio/webm' }
     assert.equal((await transcribe(audio)).ok, false)
-    assert.equal((await transcribe(audio)).error, 'Enter your OpenAI API key under Voice → Transcription.')
+    assert.equal((await transcribe(audio)).error, 'There is no OpenAI key yet. Add one in Settings → AI model.')
     assert.equal((await transcribe({ ...audio, provider: 'unknown' })).error, 'Unknown transcription provider.')
     assert.equal(requests.length, 0)
     assert.deepEqual(await transcribe({ ...audio, apiKey: 'test-key' }), { ok: true, text: 'Guten Tag.' })
@@ -24,12 +24,15 @@ async function main() {
     assert.deepEqual(requests[1].headers, {})
     assert.equal(requests[1].body.get('language'), 'auto')
     assert.equal(requests[1].body.get('model'), null)
+    // Settings call it `local`
+    assert.equal((await transcribe({ ...audio, provider: 'local' })).ok, true)
+    assert.equal(requests.pop().url, 'http://127.0.0.1:8080/inference')
     assert.equal((await transcribe({ ...audio, provider: 'whisper-local', localUrl: 'https://example.com/inference' })).ok, false)
     assert.equal(requests.length, 2)
     global.fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'Invalid key' } }) })
     assert.equal((await transcribe({ ...audio, apiKey: 'invalid' })).error, 'Invalid key')
     global.fetch = async () => { throw new TypeError('fetch failed') }
-    assert.match((await transcribe({ ...audio, provider: 'whisper-local' })).error, /Whisper is unreachable/)
+    assert.match((await transcribe({ ...audio, provider: 'local' })).error, /Whisper does not answer/)
     console.log('Transcription request routing, payload, credential separation and error handling passed.')
   } finally { global.fetch = originalFetch }
 }

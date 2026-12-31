@@ -1,10 +1,10 @@
-import { chevron } from './icons'
+import { chevron, uiIcon } from './icons'
+import { leave } from './motion'
 /**
  * UI-Kit: Template-Objekte zum Mitnehmen. Jede Fabrik baut ein in sich
  * geschlossenes DOM-Stueck — kein natives <select>, kein confirm(), kein
  * Browser-Chrome. Kopierfaehig in jedes Fenster des Hauses.
  */
-import './kit.css'
 
 /* ------------------------------------------------------------ select */
 
@@ -27,6 +27,8 @@ export function createSelect(cfg: {
 }): SelectHandle {
   const root = document.createElement('div')
   root.className = 'k-select'
+  // for the search in Settings: the list itself is only built when it opens
+  root.dataset.search = cfg.options.map((o) => o.label).join(' ')
 
   const trigger = document.createElement('button')
   trigger.type = 'button'
@@ -53,7 +55,8 @@ export function createSelect(cfg: {
   const list = document.createElement('ul')
   list.className = 'k-select-options'
   list.setAttribute('role', 'listbox')
-  if (cfg.options.length > 5) menu.append(search)
+  const searchable = cfg.options.length > 8
+  if (searchable) menu.append(search)
   menu.append(list)
   menu.addEventListener('click', e => e.stopPropagation())
   search.addEventListener('input', renderMenu)
@@ -82,7 +85,7 @@ export function createSelect(cfg: {
         }
         const check = document.createElement('span')
         check.className = 'k-option-check'
-        check.textContent = o.value === value ? '✓' : ''
+        if (o.value === value) check.append(uiIcon('check'))
         check.setAttribute('aria-hidden', 'true')
         li.append(copy, check)
         li.tabIndex = -1
@@ -109,35 +112,20 @@ export function createSelect(cfg: {
       search.value = ''
       renderMenu()
       clampMenuToViewport()
-      if (cfg.options.length > 5) search.focus()
+      if (searchable) search.focus()
     }
   }
 
-  /** Dropdown nie ueber den sichtbaren Bereich hinaus: bei Platzmangel nach
-   *  oben oeffnen und die Hoehe begrenzen. */
+  /** Keep the menu inside the window: open upwards when there is no room below. */
   function clampMenuToViewport() {
-    const rect = menu.getBoundingClientRect()
-    const viewH = window.innerHeight
-    const viewW = window.innerWidth
-    // Maximalhoehe: Platz nach unten bzw. oben
-    const spaceBelow = viewH - rect.top - 8
-    const spaceAbove = rect.bottom - rect.height - 8
-    menu.style.maxHeight = `${Math.max(120, Math.min(280, Math.max(spaceBelow, spaceAbove)))}px`
-    menu.style.overflowY = 'auto'
-    // Wenn unten kein Platz ist, oeffne nach oben
-    if (rect.bottom > viewH - 8 && spaceAbove > spaceBelow) {
-      menu.style.top = 'auto'
-      menu.style.bottom = 'calc(100% + 4px)'
-    } else {
-      menu.style.top = 'calc(100% + 4px)'
-      menu.style.bottom = 'auto'
-    }
-    // Horizontal nie ueber den rechten Rand
-    const after = menu.getBoundingClientRect()
-    if (after.right > viewW - 8) {
-      menu.style.left = `${Math.max(0, viewW - 8 - after.width)}px`
-      menu.style.right = 'auto'
-    }
+    // Measured from the trigger: the menu itself is still moving while it fades in.
+    const rect = trigger.getBoundingClientRect()
+    const spaceBelow = window.innerHeight - rect.bottom - 14
+    const spaceAbove = rect.top - 14
+    menu.style.maxHeight = '280px'
+    const up = menu.offsetHeight > spaceBelow && spaceAbove > spaceBelow
+    menu.classList.toggle('up', up)
+    menu.style.maxHeight = `${Math.max(120, Math.min(280, up ? spaceAbove : spaceBelow))}px`
   }
 
   trigger.addEventListener('click', (e) => {
@@ -146,7 +134,13 @@ export function createSelect(cfg: {
   })
 
   root.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { setOpen(false); trigger.focus(); return }
+    if (e.key === 'Escape' && open) {
+      // closes the list, not the window around it
+      e.stopPropagation()
+      setOpen(false)
+      trigger.focus()
+      return
+    }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       if (!open) setOpen(true)
@@ -305,12 +299,121 @@ export function createSwitch(cfg: {
   }
 }
 
+/* ----------------------------------------------------------- hotkey */
+
+/** "Super+Alt+X" as people know it: "Win + Alt + X". */
+export function keyLabel(keys: string): string {
+  const names: Record<string, string> = { Super: 'Win', Return: 'Enter', Plus: '+' }
+  return keys.split('+').filter(Boolean).map((key) => names[key] ?? key).join(' + ')
+}
+
+const NAMED_KEYS: Record<string, string> = {
+  ' ': 'Space', '+': 'Plus', Enter: 'Return', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
+  Tab: 'Tab', Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown'
+}
+
+/** The pressed key under the name Electron uses for shortcuts, or nothing for a key it cannot use. */
+function keyName(e: KeyboardEvent): string {
+  if (e.code.startsWith('Numpad')) return ''
+  if (/^[a-z0-9]$/i.test(e.key)) return e.key.toUpperCase()
+  // Shift, Alt and AltGr turn "2" into another sign, the key itself stays the same.
+  const plain = /^(?:Key|Digit)([A-Z0-9])$/.exec(e.code)?.[1]
+  if (plain) return plain
+  if (/^F\d{1,2}$/.test(e.key) || /^[-.,;=/\\[\]'`]$/.test(e.key)) return e.key
+  return NAMED_KEYS[e.key] ?? ''
+}
+
+export interface HotkeyHandle {
+  el: HTMLElement
+  getValue(): string
+  setValue(keys: string): void
+}
+
+/** Shows a key combination. Click it and press other keys to change it, Esc keeps the old one. */
+export function createHotkey(cfg: {
+  label: string
+  value?: string
+  /** Backspace leaves it without keys. */
+  clearable?: boolean
+  onChange?: (keys: string) => void
+}): HotkeyHandle {
+  const el = document.createElement('button')
+  el.type = 'button'
+  el.className = 'k-hotkey'
+  let value = cfg.value ?? ''
+  let recording = false
+
+  function show(text: string) {
+    el.textContent = text
+    el.setAttribute('aria-label', `${cfg.label}: ${text}`)
+  }
+
+  function rest() {
+    recording = false
+    el.classList.remove('recording')
+    show(value ? keyLabel(value) : 'None')
+    el.title = 'Click, then press the new keys'
+  }
+
+  const ask = () => show(cfg.clearable ? 'Press the keys, or Backspace for none' : 'Press the new keys')
+
+  function set(keys: string) {
+    value = keys
+    rest()
+    cfg.onChange?.(keys)
+  }
+
+  el.addEventListener('click', () => {
+    if (recording) return
+    recording = true
+    el.classList.add('recording')
+    ask()
+  })
+  el.addEventListener('blur', () => { if (recording) rest() })
+  el.addEventListener('keydown', (e) => {
+    if (!recording) return
+    e.preventDefault()
+    e.stopPropagation()
+    const held = [e.metaKey && 'Super', e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean) as string[]
+    if (!held.length && e.key === 'Escape') return rest()
+    if (!held.length && e.key === 'Backspace' && cfg.clearable) return set('')
+    if (['Meta', 'Control', 'Alt', 'Shift', 'AltGraph'].includes(e.key)) return show(`${keyLabel(held.join('+'))} + …`)
+    const key = keyName(e)
+    if (!key) return show('This key does not work')
+    // A letter alone would fire while typing.
+    if (!held.some((name) => name !== 'Shift') && !/^F\d/.test(key)) return show('Add Ctrl, Alt or Win')
+    set([...held, key].join('+'))
+  })
+  el.addEventListener('keyup', (e) => {
+    if (!recording) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && el.textContent?.endsWith('…')) ask()
+  })
+
+  rest()
+  return {
+    el,
+    getValue: () => value,
+    setValue(keys) {
+      value = keys
+      if (!recording) rest()
+    }
+  }
+}
+
+/* --------------------------------------------------------- feedback */
+
+/** How it went, next to the button that started it. The colour says it, not a sign in the text. */
+export function feedback(el: HTMLElement, text: string, state?: 'ok' | 'err'): void {
+  el.textContent = text
+  el.classList.toggle('ok', state === 'ok')
+  el.classList.toggle('err', state === 'err')
+}
+
 /* ----------------------------------------------------------- dialog */
 
-/**
- * In-Fenster-Dialog statt window.confirm() — nicht-fokussierbare Fenster
- * koennen eh keine nativen Dialoge zeigen.
- */
+/** Asks before something that cannot be undone. Enter presses the focused button, Esc cancels. */
 export function confirmDialog(cfg: {
   title: string
   message?: string
@@ -322,6 +425,9 @@ export function confirmDialog(cfg: {
     overlay.className = 'k-overlay'
     const box = document.createElement('div')
     box.className = 'k-dialog'
+    box.setAttribute('role', 'alertdialog')
+    box.setAttribute('aria-modal', 'true')
+    box.setAttribute('aria-label', cfg.title)
     const h = document.createElement('h3')
     h.textContent = cfg.title
     box.appendChild(h)
@@ -344,14 +450,24 @@ export function confirmDialog(cfg: {
     box.appendChild(actions)
     overlay.appendChild(box)
 
+    const before = document.activeElement as HTMLElement | null
     const done = (result: boolean) => {
-      overlay.remove()
+      leave(overlay)
       document.removeEventListener('keydown', onKey, true)
+      before?.focus()
       resolve(result)
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') done(false)
-      if (e.key === 'Enter') done(true)
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        done(false)
+      }
+      // two buttons, so Tab always means the other one
+      if (e.key === 'Tab') {
+        e.preventDefault()
+        ;(document.activeElement === ok ? cancel : ok).focus()
+      }
     }
     cancel.addEventListener('click', () => done(false))
     ok.addEventListener('click', () => done(true))

@@ -1,9 +1,9 @@
 // Dedicated speech-to-text providers; Gemini remains responsible for voice output.
 async function transcribe({ provider = 'openai', apiKey, localUrl, audioBuffer, mime = 'audio/webm' }) {
   try {
-    const local = provider === 'whisper-local'
+    const local = provider === 'local' || provider === 'whisper-local'
     if (!local && provider !== 'openai') throw new Error('Unknown transcription provider.')
-    if (!local && !apiKey) throw new Error('Enter your OpenAI API key under Voice → Transcription.')
+    if (!local && !apiKey) throw new Error('There is no OpenAI key yet. Add one in Settings → AI model.')
     const url = new URL(local ? localUrl || 'http://127.0.0.1:8080/inference' : 'https://api.openai.com/v1/audio/transcriptions')
     if (local && (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || !['http:', 'https:'].includes(url.protocol))) {
       throw new Error('Local Whisper requires a localhost address.')
@@ -25,7 +25,7 @@ async function transcribe({ provider = 'openai', apiKey, localUrl, audioBuffer, 
     return { ok: true, text: result.text.trim() }
   } catch (error) {
     let message = error?.message || 'Transcription failed.'
-    if (message === 'fetch failed' && provider === 'whisper-local') message = 'Whisper is unreachable. Start the local whisper.cpp server and check its address under Voice.'
+    if (message === 'fetch failed' && provider !== 'openai') message = 'Whisper does not answer. Start your Whisper server and check its address in Settings → Voice.'
     return { ok: false, text: '', error: message }
   }
 }

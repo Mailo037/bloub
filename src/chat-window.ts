@@ -7,8 +7,12 @@ import { initDictation } from './dictation'
 import { initModelSelector } from './model-selector'
 import { getBridge, createSvgIcon, frozenPreview, whenVisible, type AttachChip, type ChatEvent, type ChatRecord, type ChatSummary } from './shared'
 import { createMarkdownStream, type MarkdownStream } from './markdown-lite'
-import { activityLabel, formatBytes, friendlyError, isSystemNote, userMessageView } from './chat-format'
+import { activityLabel, formatBytes, friendlyError, isSystemNote, userMessageView, workedFor } from './chat-format'
 import { confirmDialog } from './ui/kit'
+import { iconSwap, uiIcon } from './ui/icons'
+import { attachMenu, closeMenu, openMenu, type MenuItem } from './ui/context-menu'
+import { faded, leave, resize } from './ui/motion'
+import './ui/keyboard'
 
 /** Prompt, mit dem main.cjs einen Datei-Drop auf den Bloub selbst ausloest. */
 const DROP_INSPECT_PROMPT = 'The user just dropped these files onto you. Inspect them and tell them what they are.'
@@ -33,7 +37,10 @@ interface RunState {
   text: string
   status: string
   steps: string[]
-  /** Turn wurde in diesem Fenster gestartet (accepted-Echo nicht doppelt rendern). */
+  startedAt: number
+  /** The answer began before this window was there. What came before is only in the stored chat. */
+  joined: boolean
+  /** Sent in this window, and the main process has not confirmed it yet. */
   selfSent: boolean
 }
 
@@ -48,6 +55,8 @@ interface PendingAttachment {
   chip: AttachChip
   /** Object-URL fuer Bild-Vorschauen (nur wenn eine Datei vorlag) */
   preview?: string
+  /** The chip in the tray, once it was rendered. */
+  el?: HTMLElement
 }
 
 function $(id: string): HTMLElement {
@@ -55,17 +64,6 @@ function $(id: string): HTMLElement {
   if (!el) throw new Error(`missing #${id}`)
   return el
 }
-
-function icon(svg: string): Element {
-  const t = document.createElement('template')
-  t.innerHTML = svg.trim()
-  return t.content.firstElementChild!
-}
-
-const ICON_COPY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>'
-const ICON_RETRY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>'
-const ICON_STEPS = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>'
-const ICON_MORE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>'
 
 function initStandaloneChat(): void {
   const bridge = getBridge()
@@ -106,6 +104,8 @@ function initStandaloneChat(): void {
   let renderQueued = false
   let hiddenRenderTimer: ReturnType<typeof setTimeout> | undefined
   let switchSerial = 0
+  /** How many answers have ended, to notice one that ends while its chat is being loaded. */
+  let ended = 0
   let dialogOpen = false
 
   const workingIndicator = document.createElement('div')
@@ -122,7 +122,7 @@ function initStandaloneChat(): void {
   function ensureRun(chatId: string): RunState {
     let r = runs.get(chatId)
     if (!r) {
-      r = { generating: false, working: false, text: '', status: '', steps: [], selfSent: false }
+      r = { generating: false, working: false, text: '', status: '', steps: [], startedAt: Date.now(), joined: false, selfSent: false }
       runs.set(chatId, r)
     }
     return r
@@ -147,23 +147,28 @@ function initStandaloneChat(): void {
   $('win-close').addEventListener('click', () => bridge.closeChatWindow?.())
   $('setup-open-settings').addEventListener('click', () => bridge.openSettingsTab?.('connections'))
 
-  /* ------------------------------------------------------------ drawer */
+  /* --------------------------------------------------------- chat list, open and close */
 
   const drawerOpen = () => !historyDrawer.classList.contains('hidden')
-  function openDrawer(focusSearch = true) {
+  const listIcon = iconSwap('menu', 'close', 18)
+  toggleHistoryBtn.append(listIcon.el)
+  function openDrawer() {
+    listIcon.show(true)
     historyDrawer.classList.remove('hidden')
     drawerScrim.classList.remove('hidden')
     toggleHistoryBtn.setAttribute('aria-expanded', 'true')
     void refreshHistory(historySearchInput.value)
-    if (focusSearch) historySearchInput.focus()
+    historySearchInput.focus()
   }
   function closeDrawer() {
+    // However the list was closed, one goes on writing.
+    input.focus()
+    listIcon.show(false)
     historyDrawer.classList.add('hidden')
     drawerScrim.classList.add('hidden')
     toggleHistoryBtn.setAttribute('aria-expanded', 'false')
   }
   toggleHistoryBtn.addEventListener('click', () => (drawerOpen() ? closeDrawer() : openDrawer()))
-  $('close-history-btn').addEventListener('click', closeDrawer)
   drawerScrim.addEventListener('click', closeDrawer)
   $('btn-show-all-chats').addEventListener('click', () => openDrawer())
   let searchTimer: ReturnType<typeof setTimeout> | undefined
@@ -187,6 +192,9 @@ function initStandaloneChat(): void {
       e.preventDefault()
       // Erst die Treffer zum aktuellen Suchwort laden, sonst landet der Fokus in der alten Liste.
       void searchNow().then(() => historyList.querySelector<HTMLElement>('.history-item-content')?.focus())
+    } else if (e.key === 'Enter' && !e.isComposing && historySearchInput.value.trim()) {
+      e.preventDefault()
+      void searchNow().then(() => historyList.querySelector<HTMLElement>('.history-item-content')?.click())
     }
   })
 
@@ -217,6 +225,8 @@ function initStandaloneChat(): void {
   }
   input.addEventListener('input', refreshComposerLayout)
   window.addEventListener('resize', refreshComposerLayout)
+  // The model button takes the room its name needs.
+  new ResizeObserver(refreshComposerLayout).observe(input.closest('.composer-pill')!.querySelector('.composer-actions')!)
   refreshComposerLayout()
 
   function setComposerText(text: string) {
@@ -227,9 +237,7 @@ function initStandaloneChat(): void {
   }
 
   function updateComposerHint() {
-    composerHint.textContent = isGenerating()
-      ? 'Bloub is answering · Esc or ■ to stop'
-      : 'Enter to send · Shift+Enter for a new line · drop files to attach'
+    composerHint.textContent = isGenerating() ? 'Press Esc to stop' : ''
   }
 
   input.addEventListener('keydown', (e) => {
@@ -237,7 +245,7 @@ function initStandaloneChat(): void {
       e.preventDefault()
       // Enter darf eine laufende Antwort nie abbrechen — nur der Stop-Knopf/Esc.
       if (isGenerating()) {
-        showToast('Bloub is still answering — press Esc or ■ to stop it first.')
+        showToast('Bloub is still answering. Press Esc to stop it first.')
         return
       }
       void send()
@@ -316,7 +324,7 @@ function initStandaloneChat(): void {
           if (res?.ok && res.chip) chips = [res.chip]
           else showToast(res?.error || 'Could not attach the pasted image.')
         } else {
-          showToast(`“${file.name || 'This item'}” can't be attached — save it as a file first.`)
+          showToast(`“${file.name || 'This item'}” can't be attached. Save it as a file first.`)
         }
         for (const chip of chips) {
           if (chip.kind === 'grant') {
@@ -338,7 +346,7 @@ function initStandaloneChat(): void {
   function attachmentChip(chip: AttachChip, preview?: string, onRemove?: () => void): HTMLElement {
     const el = document.createElement('span')
     el.className = `attach-chip${chip.note ? ' has-note' : ''}`
-    el.title = chip.note ? `${chip.name} — ${chip.note}` : chip.name
+    el.title = chip.note ? `${chip.name}: ${chip.note}` : chip.name
     if (preview) {
       const img = document.createElement('img')
       img.src = preview
@@ -367,24 +375,31 @@ function initStandaloneChat(): void {
       rm.className = 'attach-remove'
       rm.title = `Remove ${chip.name}`
       rm.setAttribute('aria-label', `Remove ${chip.name}`)
-      rm.textContent = '✕'
+      rm.append(uiIcon('close', 12))
       rm.addEventListener('click', onRemove)
+      attachMenu(el, () => [{ label: 'Remove', icon: 'close', run: onRemove }])
       el.append(rm)
     }
     return el
   }
 
+  /** Add what is new and fade out what is gone. The other chips stay untouched. */
   function renderAttachmentTray() {
+    for (const p of pending) {
+      if (p.el) continue
+      p.el = attachmentChip(p.chip, p.preview, () => {
+        pending = pending.filter((x) => x !== p)
+        renderAttachmentTray()
+        input.focus()
+      })
+      attachmentTray.append(p.el)
+    }
+    const shown = new Set(pending.map((p) => p.el))
+    const gone = Array.from(attachmentTray.querySelectorAll<HTMLElement>('.attach-chip')).filter((el) => !shown.has(el))
     attachmentTray.classList.toggle('hidden', pending.length === 0)
-    attachmentTray.replaceChildren(
-      ...pending.map((p) =>
-        attachmentChip(p.chip, p.preview, () => {
-          pending = pending.filter((x) => x !== p)
-          renderAttachmentTray()
-          input.focus()
-        })
-      )
-    )
+    if (pending.length) gone.forEach(leave)
+    // An empty tray fades as a whole, with its last chips still in it.
+    else void faded(attachmentTray).then(() => gone.forEach((el) => el.remove()))
   }
 
   /* ------------------------------------------------------------ scrolling */
@@ -450,8 +465,8 @@ function initStandaloneChat(): void {
       const opencode = cfg.chat?.backend === 'opencode' ? await bridge.getOpencodeStatus?.() : undefined
       const missing = opencode ? !opencode.installed : !cfg.chat?.model || (!local && keyStatus?.hasKey === false)
       document.getElementById('setup-text')!.textContent = opencode
-        ? opencode.error || 'opencode was not found on this PC. Install it or choose another provider.'
-        : 'Use opencode on this PC without an API key, or add a key from OpenAI, Gemini or another provider.'
+        ? opencode.error || 'opencode was not found on this PC. Install it or choose another service.'
+        : 'Use opencode on this PC without a key, or add a key from OpenAI, Gemini or another service.'
       setupCallout.classList.toggle('hidden', !missing)
     } catch {
       setupCallout.classList.add('hidden')
@@ -472,7 +487,8 @@ function initStandaloneChat(): void {
     button.className = 'message-copy'
     button.title = 'Copy message'
     button.setAttribute('aria-label', 'Copy message')
-    button.append(icon(ICON_COPY))
+    const mark = iconSwap('copy', 'check')
+    button.append(mark.el)
     const label = document.createElement('span')
     label.textContent = 'Copy'
     label.setAttribute('aria-live', 'polite')
@@ -486,10 +502,11 @@ function initStandaloneChat(): void {
       try {
         await navigator.clipboard.writeText(text)
         label.textContent = 'Copied'
+        mark.show(true)
       } catch {
         label.textContent = 'Copy failed'
       }
-      reset = setTimeout(() => { label.textContent = 'Copy' }, 1800)
+      reset = setTimeout(() => { label.textContent = 'Copy'; mark.show(false) }, 1800)
     })
     actions.append(button)
   }
@@ -499,7 +516,7 @@ function initStandaloneChat(): void {
     button.type = 'button'
     button.className = 'message-action message-retry'
     button.title = label === 'Retry' ? 'Send the last message again' : 'Ask Bloub to answer the last message again'
-    button.append(icon(ICON_RETRY))
+    button.append(uiIcon('retry', 14))
     const span = document.createElement('span')
     span.textContent = label
     button.append(span)
@@ -543,12 +560,12 @@ function initStandaloneChat(): void {
     return row
   }
 
-  function buildActivity(steps: string[], open: boolean): HTMLDetailsElement {
+  function buildActivity(steps: string[], open: boolean, time?: number): HTMLDetailsElement {
     const details = document.createElement('details')
     details.className = 'activity'
     details.open = open
     const summary = document.createElement('summary')
-    summary.append(icon(ICON_STEPS))
+    summary.append(uiIcon('chevron-right', 14))
     const label = document.createElement('span')
     label.className = 'activity-summary'
     summary.append(label)
@@ -556,7 +573,7 @@ function initStandaloneChat(): void {
     list.className = 'activity-list'
     details.append(summary, list)
     for (const step of steps) appendStep(details, step)
-    updateActivitySummary(details, open)
+    updateActivitySummary(details, open, time)
     return details
   }
 
@@ -568,19 +585,20 @@ function initStandaloneChat(): void {
     details.classList.remove('hidden')
   }
 
-  function updateActivitySummary(details: HTMLDetailsElement, running: boolean) {
+  /** `time` is how long the answer took, once it is there. */
+  function updateActivitySummary(details: HTMLDetailsElement, running: boolean, time?: number) {
     const n = details.querySelectorAll('.activity-list li').length
     details.classList.toggle('hidden', n === 0)
     details.classList.toggle('running', running)
     details.querySelector('.activity-summary')!.textContent = running
       ? 'Working on it…'
-      : `${n} ${n === 1 ? 'step' : 'steps'}`
+      : time === undefined ? 'What Bloub did' : workedFor(time)
   }
 
-  function appendAssistantRow(text: string, steps: string[], opts: { running?: boolean; truncated?: boolean; actions?: boolean } = {}): LiveRow {
+  function appendAssistantRow(text: string, steps: string[], opts: { running?: boolean; truncated?: boolean; time?: number } = {}): LiveRow {
     const row = document.createElement('div')
     row.className = 'message-row assistant'
-    const activity = buildActivity(steps, !!opts.running)
+    const activity = buildActivity(steps, !!opts.running, opts.time)
     const content = document.createElement('div')
     content.className = 'assistant-content'
     const markdown = createMarkdownStream()
@@ -603,7 +621,7 @@ function initStandaloneChat(): void {
     if (row.querySelector('.message-stopped')) return
     const note = document.createElement('div')
     note.className = 'message-stopped'
-    note.textContent = 'Stopped — this answer may be incomplete.'
+    note.textContent = 'Stopped. Part of this answer may be missing.'
     row.querySelector('.message-actions')?.before(note) ?? row.append(note)
   }
 
@@ -643,7 +661,7 @@ function initStandaloneChat(): void {
       const b = document.createElement('button')
       b.type = 'button'
       b.className = 'error-btn'
-      b.textContent = 'Open Connections'
+      b.textContent = 'Open settings'
       b.addEventListener('click', () => bridge.openSettingsTab?.('connections'))
       buttons.append(b)
     }
@@ -662,6 +680,27 @@ function initStandaloneChat(): void {
     const actions = last.querySelector<HTMLElement>('.message-actions')
     if (actions) addRetryButton(actions, last.classList.contains('is-empty') ? 'Retry' : 'Regenerate')
   }
+
+  /** Right click on a message: the same actions as the buttons below it. */
+  attachMenu(messagesContainer, (hit) => {
+    const row = hit.closest<HTMLElement>('.message-row')
+    if (!row) return null
+    const items: MenuItem[] = []
+    const selection = window.getSelection()
+    const picked = selection && !selection.isCollapsed && row.contains(selection.anchorNode) ? selection.toString() : ''
+    if (picked.trim()) {
+      items.push({
+        label: 'Copy selection',
+        icon: 'copy',
+        run: () => void navigator.clipboard.writeText(picked).then(() => showToast('Copied.'), () => showToast('Copy failed.'))
+      })
+    }
+    const copy = row.querySelector<HTMLButtonElement>('.message-copy')
+    if (copy && !row.classList.contains('is-empty')) items.push({ label: 'Copy message', icon: 'copy', run: () => copy.click() })
+    const retry = row.querySelector<HTMLButtonElement>('.message-retry')
+    if (retry) items.push({ label: retry.textContent || 'Regenerate', icon: 'retry', run: () => retry.click() })
+    return items
+  }, 'Message')
 
   /* -------------------------------------------------- history -> dom */
 
@@ -688,16 +727,19 @@ function initStandaloneChat(): void {
     }
     let turn: ChatRecord[] = []
     let open = false
+    let askedAt = 0
     const flushTurn = (isLast: boolean) => {
       if (!open) return
       const final = turn.find((r) => r.role === 'assistant' && !r.toolCalls?.length)
       const steps = stepsFromRecords(turn, toolErrors)
+      const answeredAt = turn.at(-1)?.ts
+      const time = askedAt && answeredAt ? answeredAt - askedAt : undefined
       if (isLast && liveTail?.generating) {
-        live = appendAssistantRow(liveTail.text, liveTail.steps.length ? liveTail.steps : steps, { running: true })
+        live = appendAssistantRow(liveTail.text, liveTail.steps.length && !liveTail.joined ? liveTail.steps : steps, { running: true })
       } else if (final && (final.content?.trim() || final.truncated)) {
-        appendAssistantRow(final.content ?? '', steps, { truncated: !!final.truncated })
+        appendAssistantRow(final.content ?? '', steps, { truncated: !!final.truncated, time })
       } else {
-        const row = appendAssistantRow('', steps)
+        const row = appendAssistantRow('', steps, { time })
         const missing = document.createElement('div')
         missing.className = 'message-missing'
         missing.textContent = final ? 'Bloub finished without writing an answer.' : 'No answer was received for this message.'
@@ -718,6 +760,7 @@ function initStandaloneChat(): void {
           label: dropped ? 'Dropped onto Bloub' : undefined
         })
         open = true
+        askedAt = rec.ts ?? 0
       } else if (open) {
         turn.push(rec)
       }
@@ -731,8 +774,13 @@ function initStandaloneChat(): void {
     const serial = ++switchSerial
     activeChatId = chatId
     await bridge.selectChat?.(chatId)
+    const endedBefore = ended
     const chat = await bridge.getChat?.(chatId)
     if (serial !== switchSerial) return
+    if (chat?.busy && ended === endedBefore && (!isGenerating(chatId) || run(chatId)?.joined)) {
+      const question = chat.records.filter((r) => r.role === 'user' && !isSystemNote(r)).at(-1)
+      Object.assign(ensureRun(chatId), { generating: true, working: true, joined: true, startedAt: question?.ts ?? Date.now() })
+    }
     currentChatTitleText.textContent = chat?.title || 'New chat'
     cancelRename()
     live = null
@@ -810,9 +858,18 @@ function initStandaloneChat(): void {
     return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
   }
 
+  const timeOfDay = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+
+  /** A chat without a title goes by what it began with. */
+  function chatName(chat: { title: string; firstMessage?: string }): string {
+    if (chat.title !== 'New Chat' || !chat.firstMessage) return chat.title
+    const line = chat.firstMessage.replace(/\s+/g, ' ')
+    return line.length > 60 ? `${line.slice(0, 59)}…` : line
+  }
+
   function shortDate(ts: number): string {
     const group = dateGroup(ts)
-    if (group === 'Today') return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    if (group === 'Today') return timeOfDay(ts)
     if (group === 'Yesterday') return 'Yesterday'
     return new Date(ts).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })
   }
@@ -826,6 +883,8 @@ function initStandaloneChat(): void {
     const items = query && bridge.searchChats ? await bridge.searchChats(query) : allChats
     if (serial !== historyRefreshSerial) return
     renderRecents(allChats)
+    const current = allChats.find((c) => c.id === activeChatId)
+    if (current && currentChatTitleText.textContent !== chatName(current)) currentChatTitleText.textContent = chatName(current)
     // Zugeklappt sieht niemand die Liste; openDrawer() laedt sie frisch.
     if (!drawerOpen()) return
 
@@ -847,13 +906,19 @@ function initStandaloneChat(): void {
         h.textContent = g
         nodes.push(h)
       }
-      const snippet = 'snippet' in chat ? (chat as { snippet?: string }).snippet : (chat as ChatSummary).lastSnippet
-      nodes.push(historyItem(chat.id, chat.title, snippet || '', ts))
+      const name = chatName(chat)
+      // Where the words were found, unless the name shows them. A row has room for about 28 letters.
+      const line = ('snippet' in chat && chat.snippet) || ''
+      const at = name.toLowerCase().indexOf(query.toLowerCase())
+      const inName = at >= 0 && (at + query.length <= 28 || line.startsWith('Title: '))
+      nodes.push(historyItem(chat.id, name, inName ? '' : line.replace(/^Title: /, ''), g === 'Yesterday' ? timeOfDay(ts) : shortDate(ts)))
     }
-    historyList.replaceChildren(...nodes)
+    // An open menu belongs to a row that is about to go.
+    closeMenu()
+    resize(historyDrawer, () => historyList.replaceChildren(...nodes))
   }
 
-  function historyItem(id: string, title: string, snippet: string, ts: number): HTMLElement {
+  function historyItem(id: string, title: string, found: string, when: string): HTMLElement {
     const item = document.createElement('div')
     item.className = `history-item${id === activeChatId ? ' active' : ''}`
     const content = document.createElement('div')
@@ -864,17 +929,20 @@ function initStandaloneChat(): void {
     const titleEl = document.createElement('span')
     titleEl.className = 'history-item-title'
     titleEl.textContent = title
-    const meta = document.createElement('span')
-    meta.className = 'history-item-meta'
-    meta.textContent = snippet ? snippet.replace(/\s+/g, ' ') : shortDate(ts)
-    content.append(titleEl, meta)
+    content.append(titleEl)
+    if (found) {
+      const meta = document.createElement('span')
+      meta.className = 'history-item-meta'
+      meta.textContent = found.replace(/\s+/g, ' ')
+      content.append(meta)
+    }
     const open = () => {
       void switchToChat(id)
       closeDrawer()
     }
     // Ganze Zeile klickbar — ausser Menue und Umbenennen-Feld
     item.addEventListener('click', (e) => {
-      if (!(e.target as Element).closest('.history-item-actions, .history-rename')) open()
+      if (!(e.target as Element).closest('.more, .history-rename')) open()
     })
     content.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open() }
@@ -887,87 +955,77 @@ function initStandaloneChat(): void {
       }
     })
 
-    const actions = document.createElement('div')
-    actions.className = 'history-item-actions'
+    const side = document.createElement('div')
+    side.className = 'history-item-side'
+    const time = document.createElement('span')
+    time.className = 'history-item-time'
+    time.textContent = when
     const more = document.createElement('button')
     more.type = 'button'
     more.className = 'item-action-btn more'
     more.title = 'Manage chat'
     more.setAttribute('aria-label', `Manage chat “${title}”`)
     more.setAttribute('aria-expanded', 'false')
-    more.append(icon(ICON_MORE))
-    const menu = document.createElement('div')
-    menu.className = 'history-action-menu hidden'
-    menu.setAttribute('role', 'menu')
-    const menuItem = (label: string, cls: string, handler: () => void) => {
-      const b = document.createElement('button')
-      b.type = 'button'
-      b.className = `item-action-btn ${cls}`
-      b.setAttribute('role', 'menuitem')
-      b.textContent = label
-      b.addEventListener('click', (e) => {
-        e.stopPropagation()
-        hideMenu()
-        handler()
-      })
-      menu.append(b)
-    }
-    const hideMenu = () => { menu.classList.add('hidden'); more.setAttribute('aria-expanded', 'false') }
-    menuItem('Rename', 'rename', () => renameInList(item, titleEl, id, title))
-    menuItem('Regenerate title', 'regen-title', async () => {
-      const fresh = await bridge.regenerateChatTitle?.(id)
-      if (fresh && id === activeChatId) currentChatTitleText.textContent = fresh
-      void refreshHistory(historySearchInput.value)
-    })
-    menuItem('Archive', 'archive', async () => {
-      await bridge.archiveChat?.(id)
-      showToast('Chat archived.')
-      if (id === activeChatId) await startNewChat()
-      else void refreshHistory(historySearchInput.value)
-    })
-    menuItem('Delete…', 'delete', async () => {
-      dialogOpen = true
-      const yes = await confirmDialog({
-        title: 'Delete this chat?',
-        message: `“${title}” will be deleted permanently. This can't be undone.`,
-        okLabel: 'Delete',
-        danger: true
-      })
-      // Das Esc/Enter, das den Dialog schliesst, darf nicht noch Drawer oder Stream treffen.
-      setTimeout(() => { dialogOpen = false })
-      if (!yes) return
-      if (isGenerating(id)) bridge.abortChat?.(id)
-      await bridge.deleteChat?.(id)
-      runs.delete(id)
-      showToast('Chat deleted.')
-      if (id === activeChatId) await switchToChat((await bridge.getActiveChat?.()) || 'default')
-      else void refreshHistory(historySearchInput.value)
-    })
+    more.setAttribute('aria-haspopup', 'menu')
+    more.append(uiIcon('more'))
+    const items = () => chatMenu(id, title, { open, rename: () => renameInList(item, titleEl, id, title) })
     more.addEventListener('click', (e) => {
       e.stopPropagation()
-      const willOpen = menu.classList.contains('hidden')
-      historyList.querySelectorAll('.history-action-menu').forEach((m) => m.classList.add('hidden'))
-      historyList.querySelectorAll('.more').forEach((b) => b.setAttribute('aria-expanded', 'false'))
-      if (!willOpen) return
-      menu.classList.remove('hidden')
-      more.setAttribute('aria-expanded', 'true')
-      const r = more.getBoundingClientRect()
-      menu.style.left = `${Math.max(8, Math.min(r.right - 190, window.innerWidth - 198))}px`
-      menu.style.top = `${Math.max(8, Math.min(r.bottom + 4, window.innerHeight - menu.offsetHeight - 8))}px`
-      menu.querySelector<HTMLElement>('button')?.focus()
+      openMenu(items(), more, 'Chat')
     })
-    item.addEventListener('focusout', (e) => { if (!item.contains(e.relatedTarget as Node)) hideMenu() })
-    item.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !menu.classList.contains('hidden')) {
-        e.stopPropagation()
-        hideMenu()
-        more.focus()
-      }
-    })
-    actions.append(more, menu)
-    item.append(content, actions)
+    attachMenu(item, (hit) => (hit.closest('.history-rename') ? null : items()), 'Chat')
+    side.append(time, more)
+    item.append(content, side)
     return item
   }
+
+  /** Everything you can do with a chat. Used by the list, the recent chats and the title. */
+  function chatMenu(id: string, title: string, on: { open?: () => void; rename: () => void }): MenuItem[] {
+    const items: MenuItem[] = []
+    if (on.open && id !== activeChatId) items.push({ label: 'Open', icon: 'open', id: 'open', run: on.open })
+    items.push(
+      { label: 'Rename', icon: 'edit', id: 'rename', run: on.rename },
+      { label: 'Regenerate title', icon: 'sparkle', id: 'regen-title', run: () => void regenerateTitle(id) },
+      { label: 'Archive', icon: 'archive', id: 'archive', run: () => void archiveChat(id) },
+      { label: 'Delete…', icon: 'trash', id: 'delete', danger: true, run: () => void deleteChat(id, title) }
+    )
+    return items
+  }
+
+  async function regenerateTitle(id: string) {
+    const fresh = await bridge.regenerateChatTitle?.(id)
+    if (fresh && id === activeChatId) currentChatTitleText.textContent = fresh
+    void refreshHistory(historySearchInput.value)
+  }
+
+  async function archiveChat(id: string) {
+    await bridge.archiveChat?.(id)
+    showToast('Chat archived.')
+    if (id === activeChatId) await startNewChat()
+    else void refreshHistory(historySearchInput.value)
+  }
+
+  async function deleteChat(id: string, title: string) {
+    dialogOpen = true
+    const yes = await confirmDialog({
+      title: 'Delete this chat?',
+      message: `“${title}” will be deleted permanently. This can't be undone.`,
+      okLabel: 'Delete',
+      danger: true
+    })
+    // The Esc or Enter that closes the dialog must not reach the drawer or a running answer.
+    setTimeout(() => { dialogOpen = false })
+    if (!yes) return
+    if (isGenerating(id)) bridge.abortChat?.(id)
+    await bridge.deleteChat?.(id)
+    runs.delete(id)
+    showToast('Chat deleted.')
+    if (id === activeChatId) await switchToChat((await bridge.getActiveChat?.()) || 'default')
+    else void refreshHistory(historySearchInput.value)
+  }
+
+  // The title belongs to the open chat, so it offers the same actions.
+  attachMenu(currentChatTitle, () => chatMenu(activeChatId, currentChatTitleText.textContent ?? '', { rename: beginRename }), 'Chat')
 
   function renameInList(item: HTMLElement, titleEl: HTMLElement, id: string, title: string) {
     const field = document.createElement('input')
@@ -1010,12 +1068,15 @@ function initStandaloneChat(): void {
         chip.className = 'recent-chat-chip'
         const title = document.createElement('div')
         title.className = 'recent-chat-chip-title'
-        title.textContent = c.title
+        title.textContent = chatName(c)
         const date = document.createElement('span')
         date.className = 'recent-chat-chip-date'
         date.textContent = shortDate(c.updatedAt || c.createdAt || 0)
         chip.append(title, date)
-        chip.addEventListener('click', () => void switchToChat(c.id))
+        const open = () => void switchToChat(c.id)
+        chip.addEventListener('click', open)
+        const rename = () => void switchToChat(c.id).then(beginRename)
+        attachMenu(chip, () => chatMenu(c.id, chatName(c), { open, rename }), 'Chat')
         return chip
       })
     )
@@ -1030,6 +1091,7 @@ function initStandaloneChat(): void {
     const label = r?.status || r?.steps[r.steps.length - 1]?.replace(/^⚠\s*/, '') || 'Thinking…'
     // Laeuft bei jedem Token mit: nur anfassen, was sich wirklich aendert.
     if (workingText.textContent !== label) workingText.textContent = label
+    // Appending it again would restart its fade.
     if (messagesContainer.lastElementChild !== workingIndicator) messagesContainer.append(workingIndicator)
     if (visible) {
       showConversation(true)
@@ -1086,16 +1148,16 @@ function initStandaloneChat(): void {
     const r = run()
     if (r) setLiveText(live, r.text)
     live.row.classList.toggle('is-empty', !live.content.textContent?.trim())
-    updateActivitySummary(live.activity, false)
+    updateActivitySummary(live.activity, false, r && Date.now() - r.startedAt)
     live.activity.open = false
     if (opts.truncated) appendStopped(live.row)
     if (opts.error !== undefined) live.row.querySelector('.message-actions')?.before(errorCard(opts.error, true))
     live = null
   }
 
-  function startLiveTurn(chatId: string, selfSent: boolean) {
+  function startLiveTurn(chatId: string, selfSent: boolean, joined = false) {
     const r = ensureRun(chatId)
-    Object.assign(r, { generating: true, working: true, text: '', status: '', steps: [], selfSent })
+    Object.assign(r, { generating: true, working: true, text: '', status: '', steps: [], startedAt: Date.now(), joined, selfSent })
     if (chatId === activeChatId) {
       live = appendAssistantRow('', [], { running: true })
       showConversation(true)
@@ -1165,6 +1227,7 @@ function initStandaloneChat(): void {
   function handleError(chatId: string, message: string) {
     const r = ensureRun(chatId)
     r.generating = false
+    ended++
     r.selfSent = false
     if (chatId !== activeChatId) return
     if (!live) live = appendAssistantRow('', [], { running: false })
@@ -1196,11 +1259,10 @@ function initStandaloneChat(): void {
       else openDrawer()
     } else if (e.key === 'Escape' && !e.defaultPrevented) {
       // Esc in Menues, Umbenennen oder Dialogen schliesst nur diese selbst.
-      if (dialogOpen || document.querySelector('.k-overlay')) return
+      if (dialogOpen || document.querySelector('.k-overlay:not(.leaving)')) return
       if ((e.target as Element | null)?.closest?.('.model-selector, .history-rename, #rename-chat-input')) return
       if (drawerOpen()) {
         closeDrawer()
-        toggleHistoryBtn.focus()
       } else if (isGenerating()) {
         stopGenerating()
       }
@@ -1216,15 +1278,18 @@ function initStandaloneChat(): void {
     switch (ev.type) {
       case 'accepted': {
         const r = ensureRun(chatId)
-        if (!r.selfSent && !r.generating) {
-          // Turn von aussen (Pet-Dock, Datei-Drop, Autopilot): Nachricht + Platzhalter zeigen.
+        if (!r.selfSent) {
+          // From elsewhere: the bar under Bloub, dropped files or a check-in. It replaces what runs here.
           if (active) {
+            if (r.generating) finishLiveRow({ truncated: true })
             if (ev.chipText) appendUserRow({ text: ev.chipText, files: [], images: [] })
             else if (ev.attachments?.length) appendUserRow({ text: '', files: [], images: [], label: 'Dropped onto Bloub' })
             else appendUserRow({ text: '', files: [], images: [], label: 'Bloub checked in on its own' })
           }
           startLiveTurn(chatId, false)
         } else {
+          // The echo of a message sent here. The next one may come from elsewhere.
+          r.selfSent = false
           r.generating = true
           r.working = true
           if (active) setGenerating(true)
@@ -1234,7 +1299,7 @@ function initStandaloneChat(): void {
       case 'status':
       case 'tools': {
         const r = ensureRun(chatId)
-        if (!r.generating) startLiveTurn(chatId, false)
+        if (!r.generating) startLiveTurn(chatId, false, true)
         r.working = true
         r.status = ev.type === 'status' ? ev.text : ''
         if (active) setGenerating(true)
@@ -1266,7 +1331,7 @@ function initStandaloneChat(): void {
       }
       case 'token': {
         const r = ensureRun(chatId)
-        if (!r.generating) startLiveTurn(chatId, false)
+        if (!r.generating) startLiveTurn(chatId, false, true)
         r.working = false
         r.status = ''
         r.text += ev.text
@@ -1289,14 +1354,22 @@ function initStandaloneChat(): void {
         const wasGenerating = r.generating
         r.generating = false
         r.selfSent = false
-        if (active) {
-          if (wasGenerating) finishLiveRow({ truncated: ev.truncated })
-          setGenerating(false)
-          refreshLastTurnActions()
-          scrollToBottom()
-          void refreshHistory(historySearchInput.value)
+        ended++
+        const finish = () => {
+          if (chatId === activeChatId) {
+            if (wasGenerating) finishLiveRow({ truncated: ev.truncated })
+            setGenerating(false)
+            refreshLastTurnActions()
+            scrollToBottom()
+            void refreshHistory(historySearchInput.value)
+          }
+          runs.delete(chatId)
         }
-        runs.delete(chatId)
+        if (active && r.joined && bridge.getChat) {
+          void bridge.getChat(chatId).then((chat) => {
+            r.text = chat?.records.at(-1)?.content || r.text
+          }).finally(finish)
+        } else finish()
         break
       }
       case 'error':
@@ -1309,15 +1382,16 @@ function initStandaloneChat(): void {
         void bridge.getActiveChat?.().then((id) => switchToChat(id || 'default'))
         break
       default:
-        // 'attachments' / 'pending-tail' gehoeren zum Pet-Dock
+        // 'attachments' belongs to the bar under Bloub
         break
     }
   })
 
   // Start with active chat
-  bridge.getActiveChat?.()
+  void bridge.getActiveChat?.()
     .then((id) => switchToChat(id || 'default'))
     .catch(() => switchToChat('default'))
+    .then(() => bridge.chatReady?.())
   updateComposerHint()
   input.focus()
 }

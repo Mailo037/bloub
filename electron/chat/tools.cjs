@@ -115,7 +115,12 @@ function resolveWithinGrants(grants, p) {
     const relReal = path.relative(realGrant, realTarget)
     // relReal === '' = exakt der Grant selbst (z. B. fs_tree auf C:\)
     if (relReal !== '' && (relReal.startsWith('..') || path.isAbsolute(relReal))) continue
-    return { ok: true, grant, resolved: realTarget }
+    // Folders can lie inside each other. The closest one says whether secret files are allowed.
+    const closest = (grants ?? [])
+      .map((g) => ({ g, root: realPathBestEffort(g.path) }))
+      .filter(({ root }) => { const r = path.relative(root, realTarget); return r === '' || !(r.startsWith('..') || path.isAbsolute(r)) })
+      .sort((a, b) => b.root.length - a.root.length)[0]?.g
+    return { ok: true, grant: closest ?? grant, resolved: realTarget }
   }
   return { ok: false, error: 'path outside granted folders' }
 }
@@ -211,7 +216,7 @@ const FS_READ = defineTool({
     const res = resolveWithinGrants(ctx.grants, args.path)
     if (!res.ok) return { ok: false, content: res.error, isError: true }
     if (isSecretName(path.basename(res.resolved)) && !res.grant.allowSecrets) {
-      return { ok: false, content: 'secret file refused (enable "allow secrets" on this folder shield)', isError: true }
+      return { ok: false, content: 'secret file refused. The user can turn on "Secret files" for this folder in Settings → Permissions', isError: true }
     }
     if (BINARY_EXT.has(path.extname(res.resolved).toLowerCase())) {
       return { ok: false, content: `binary file not readable as text: ${args.path}`, isError: true }
@@ -366,7 +371,7 @@ const WRITE_MAX_BYTES = 256 * 1024
 /** Write-Berechtigung: nur mit globalem fileAccess=readwrite. */
 function requireWrite(ctx) {
   if (ctx?.fileAccess !== 'readwrite') {
-    return { ok: false, content: 'write access disabled — enable "read/write" file access in Pad settings first', isError: true }
+    return { ok: false, content: 'write access is off. Set "File access" to "Read and change" in Settings → Permissions first', isError: true }
   }
   return null
 }
@@ -375,7 +380,7 @@ const FS_WRITE = defineTool({
   name: 'fs_write',
   description:
     'Write (create or overwrite) a text file inside a granted workspace. ' +
-    'Requires global file access set to read/write in the Pad settings. Content is written as UTF-8, max 256 KB.',
+    'Requires "File access" set to "Read and change" in Settings → Permissions. Content is written as UTF-8, max 256 KB.',
   parameters: {
     type: 'object',
     properties: {
@@ -392,7 +397,7 @@ const FS_WRITE = defineTool({
     const res = resolveWithinGrants(ctx.grants, args.path)
     if (!res.ok) return { ok: false, content: res.error, isError: true }
     if (isSecretName(path.basename(res.resolved)) && !res.grant.allowSecrets) {
-      return { ok: false, content: 'secret file refused (enable "allow secrets" on this folder shield)', isError: true }
+      return { ok: false, content: 'secret file refused. The user can turn on "Secret files" for this folder in Settings → Permissions', isError: true }
     }
     if (typeof args.content !== 'string' || args.content.length > WRITE_MAX_BYTES) {
       return { ok: false, content: `content too large (max ${WRITE_MAX_BYTES} bytes)`, isError: true }
@@ -411,7 +416,7 @@ const FS_EDIT = defineTool({
   name: 'fs_edit',
   description:
     'Replace a unique literal text fragment inside a file of a granted workspace. ' +
-    'Requires global file access set to read/write in the Pad settings. ' +
+    'Requires "File access" set to "Read and change" in Settings → Permissions. ' +
     'The old text must appear exactly once; the file must stay under 256 KB.',
   parameters: {
     type: 'object',
@@ -430,7 +435,7 @@ const FS_EDIT = defineTool({
     const res = resolveWithinGrants(ctx.grants, args.path)
     if (!res.ok) return { ok: false, content: res.error, isError: true }
     if (isSecretName(path.basename(res.resolved)) && !res.grant.allowSecrets) {
-      return { ok: false, content: 'secret file refused (enable "allow secrets" on this folder shield)', isError: true }
+      return { ok: false, content: 'secret file refused. The user can turn on "Secret files" for this folder in Settings → Permissions', isError: true }
     }
     if (BINARY_EXT.has(path.extname(res.resolved).toLowerCase())) {
       return { ok: false, content: `binary file not editable: ${args.path}`, isError: true }
@@ -619,15 +624,58 @@ const PET_SET_EXPRESSION = defineTool({
   }
 })
 
+/** Every id here must exist as a state in vendor/bot (checked by tools/test-animations.cjs). */
+const ANIMATIONS = {
+  wink: '',
+  bounce: 'three happy hops',
+  spin: 'pirouette',
+  wave: 'greets with a little hand',
+  dance: 'sways to music, notes float up',
+  juggle: 'juggles three balls',
+  love: 'heart eyes and floating hearts',
+  laugh: 'laughs out loud',
+  cry: 'sobs with tears',
+  celebrate: 'jumps in a confetti shower',
+  yawn: '',
+  sneeze: '',
+  melt: 'melts into a puddle and comes back',
+  nod: 'agreeing nod',
+  shake: 'head shake "no"',
+  burst: '',
+  orbit: '',
+  comet: '',
+  swirl: '',
+  exclaim: '',
+  notify: '',
+  wide: '',
+  alert: '',
+  thinking: '',
+  sleep: '',
+  wake: 'waking-up stretch',
+  lookaround: 'curious sideways eye sweep',
+  excited: 'big darting eyes + little hops',
+  focus: 'concentrated squinted stare',
+  sideeye: 'suspicious sideways glance',
+  stare: 'intense unblinking gaze',
+  scan: 'quick up-down scanning',
+  dizzy: 'eyes spinning in circles',
+  peek: 'shy ducking peek upward',
+  aha: 'joyful "got it!" hop with wide eyes and sparkles',
+  ohno: 'worried head shake when something went wrong',
+  idle: '',
+  stop: ''
+}
+const ANIMATION_LIST = Object.entries(ANIMATIONS).map(([id, what]) => (what ? `${id} (${what})` : id)).join(', ')
+
 const PET_ANIMATE = defineTool({
   name: 'pet_animate',
-  description: 'Play a physical animation or emotion reaction on Bloub the desktop pet, with optional duration in seconds, or stop animations. Available animations: wink, bounce, nod (agreeing nod), shake (head shake "no"), burst, orbit, comet, swirl, exclaim, notify, wide, alert, thinking, sleep, wake (waking-up stretch), lookaround (curious sideways eye sweep), excited (big darting eyes + little hops), focus (concentrated squinted stare), sideeye (suspicious sideways glance), stare (intense unblinking gaze), scan (quick up-down scanning), dizzy (eyes spinning in circles), peek (shy ducking peek upward), aha (joyful "got it!" hop with wide eyes and sparkles), ohno (worried head shake when something went wrong), idle, stop. REACTIONS: call `aha` the moment you figure something out or find what you were looking for, and `ohno` whenever something failed or went wrong — Bloub then shakes his head.',
+  description: `Play a physical animation or emotion reaction on Bloub the desktop pet, with optional duration in seconds, or stop animations. Available animations: ${ANIMATION_LIST}. REACTIONS: call \`aha\` the moment you figure something out or find what you were looking for, and \`ohno\` whenever something failed or went wrong — Bloub then shakes his head. Use \`celebrate\` for real successes, \`love\` when someone is kind to you.`,
   parameters: {
     type: 'object',
     properties: {
       animation: {
         type: 'string',
-        enum: ['wink', 'bounce', 'nod', 'shake', 'burst', 'orbit', 'comet', 'swirl', 'exclaim', 'notify', 'wide', 'alert', 'thinking', 'sleep', 'wake', 'lookaround', 'excited', 'focus', 'sideeye', 'stare', 'scan', 'dizzy', 'peek', 'aha', 'ohno', 'idle', 'stop'],
+        enum: Object.keys(ANIMATIONS),
         description: 'The animation or state to trigger, or "stop"/"idle" to stop current animations and return to idle.'
       },
       durationSeconds: {
@@ -843,6 +891,7 @@ function runSystemCmd(cmd, args, opts = {}) {
         maxBuffer: 8 * 1024 * 1024,
         cwd: opts.cwd,
         env: opts.env,
+        signal: opts.signal,
         encoding: 'utf8'
       },
       (err, stdout, stderr) => {
@@ -1029,7 +1078,7 @@ const SHELL_EXEC = defineTool({
   name: 'shell_exec',
   description:
     'Run a terminal command on the user\'s machine and return its output. ' +
-    'Requires the user to have enabled Terminal access in Pad settings. ' +
+    'Requires "Run commands" to be on in Settings → Permissions. ' +
     'The command runs in the user\'s home directory with a 30s timeout; output is capped at 32 KB. ' +
     'Use for practical requests like checking processes, disk space, git status, or system commands.',
   parameters: {
@@ -1043,14 +1092,15 @@ const SHELL_EXEC = defineTool({
   },
   async execute(args, ctx) {
     if (ctx?.shellEnabled !== true) {
-      return { ok: false, content: 'Terminal access is disabled — enable "Terminal access" in Pad settings first.', isError: true }
+      return { ok: false, content: 'Terminal commands are off. Turn on "Run commands" in Settings → Permissions first.', isError: true }
     }
     const shell = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'
     const shellArgs = process.platform === 'win32' ? ['/d', '/s', '/c', args.command] : ['-c', args.command]
     const res = await runSystemCmd(shell, shellArgs, {
       timeout: SHELL_TIMEOUT_MS,
       cwd: process.env.USERPROFILE || process.env.HOME || undefined,
-      maxBufferHandled: true
+      maxBufferHandled: true,
+      signal: ctx.signal
     })
     const output = (res.stdout || '').slice(0, SHELL_MAX_OUTPUT)
     const errOut = (res.stderr || '').slice(0, SHELL_MAX_OUTPUT)
@@ -1102,7 +1152,7 @@ const MEMORY_WRITE = defineTool({
     'Save a piece of information about the user or the world that should be remembered ACROSS chat sessions. ' +
     'Use this for stable facts: the user\'s name, preferences, projects, important dates, recurring requests. ' +
     'Store short factual values under a clear key (e.g. key="user.name", value="Alex"). ' +
-    'Overwrites the value if the key already exists. Requires the user to have enabled Memory in Pad settings.',
+    'Overwrites the value if the key already exists. Requires "Remember things about me" to be on in Settings → Chat.',
   parameters: {
     type: 'object',
     properties: {
@@ -1115,7 +1165,7 @@ const MEMORY_WRITE = defineTool({
   },
   async execute(args, ctx) {
     if (!ctx?.memoryFilePath || ctx?.memoryEnabled === false) {
-      return { ok: false, content: 'memory disabled — enable "Memory" in Pad settings first', isError: true }
+      return { ok: false, content: 'memory is off. Turn on "Remember things about me" in Settings → Chat first', isError: true }
     }
     const data = loadMemory(ctx) || {}
     if (!(args.key in data) && Object.keys(data).length >= MEMORY_MAX_KEYS) {
@@ -1136,7 +1186,7 @@ const MEMORY_GET = defineTool({
     'Read back what you have saved in the persistent memory (across chat sessions). ' +
     'Without a key, returns ALL saved entries; with a key, returns just that one. ' +
     'Use this at the start of a conversation to recall the user\'s name, preferences and past facts. ' +
-    'Requires the user to have enabled Memory in Pad settings.',
+    'Requires "Remember things about me" to be on in Settings → Chat.',
   parameters: {
     type: 'object',
     properties: {
@@ -1148,7 +1198,7 @@ const MEMORY_GET = defineTool({
   },
   async execute(args, ctx) {
     if (!ctx?.memoryFilePath || ctx?.memoryEnabled === false) {
-      return { ok: false, content: 'memory disabled — enable "Memory" in Pad settings first', isError: true }
+      return { ok: false, content: 'memory is off. Turn on "Remember things about me" in Settings → Chat first', isError: true }
     }
     const data = loadMemory(ctx) || {}
     if (args.key) {

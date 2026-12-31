@@ -1,4 +1,5 @@
-import { createSelect } from './ui/kit'
+import { createSelect, feedback } from './ui/kit'
+import { uiIcon } from './ui/icons'
 import { setupOpencodeSettings } from './opencode-settings'
 import type { PetBridge, PetConfigShape } from './shared'
 
@@ -25,20 +26,10 @@ function chatProvider(config: { chat?: { baseUrl?: string; backend?: string } })
 
 export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetConfigShape, switchTab: (tab: string) => void) {
   const providers = [{ value: 'openai', label: 'OpenAI' }, { value: 'gemini', label: 'Gemini' }]
-  let selection: Provider = 'openai'
-  let initialized = false
+  const nameOf = (provider: Provider) => (provider === 'openai' ? 'OpenAI' : 'Gemini')
   let voiceProvider: Provider = 'gemini'
   let statusRound = 0
   const keyStates = new Map<string, { input: HTMLInputElement; status: HTMLElement; busy: boolean; dirty: boolean }>()
-  function selectCredentials(provider: Provider) {
-    selection = provider
-    credentialSelect.setValue(provider)
-    show('openai-credential-row', provider === 'openai')
-    show('gemini-credential-row', provider === 'gemini')
-  }
-  const credentialSelect = createSelect({ options: providers, onChange: value => selectCredentials(value as Provider) })
-  element('credential-provider-slot').replaceChildren(credentialSelect.el)
-
   function bindKey(name: string, inputId: string, buttonId: string, statusId: string, save: (key: string) => Promise<{ ok: boolean; error?: string }> | undefined) {
     const field = input(inputId)
     const button = element(buttonId) as HTMLButtonElement
@@ -46,26 +37,26 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
     const state = { input: field, status, busy: false, dirty: false }
     keyStates.set(name, state)
     field.setAttribute('aria-describedby', statusId)
-    field.addEventListener('input', () => { state.dirty = true; status.textContent = 'Not saved yet — click Save key.' })
+    field.addEventListener('input', () => { state.dirty = true; status.textContent = field.value ? 'Not saved yet. Click Save.' : ''; if (!field.value) { state.dirty = false; void refreshStatus() } })
     const submit = async () => {
       if (state.busy) return
       const value = field.value.trim()
-      if (!value) { status.textContent = 'Enter a key first. Your saved key will not be removed.'; return }
+      if (!value) { status.textContent = 'Paste a key first.'; return }
       state.busy = true
       button.disabled = true
       field.readOnly = true
       status.textContent = 'Saving…'
       try {
         const result = await save(value)
-        if (!result?.ok) throw new Error(result?.error || 'Could not save the key. Restart Bloub after updating and retry.')
+        if (!result?.ok) throw new Error(result?.error || 'Could not save the key. Restart Bloub and try again.')
         field.value = ''
-        field.placeholder = 'Saved — enter a new key to replace'
+        field.placeholder = 'Saved'
         state.dirty = false
-        status.textContent = 'Saved securely on this device.'
+        status.textContent = 'Saved.'
       } catch (error) {
         // Keep the draft and the previous stored key after any failure.
         state.dirty = true
-        status.textContent = error instanceof Error ? error.message : 'Could not save the key. Please retry.'
+        status.textContent = error instanceof Error ? error.message : 'Could not save the key. Try again.'
       } finally {
         state.busy = false
         button.disabled = false
@@ -88,25 +79,39 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
         if (round !== statusRound) return
         const state = keyStates.get(provider)!
         const hasKey = !!result?.hasKey
-        state.input.placeholder = hasKey ? 'Saved — enter a new key to replace' : 'Not set'
-        if (!state.busy && !state.dirty) state.status.textContent = result ? (hasKey ? 'Saved securely on this device.' : 'No key saved yet.') : 'Key status unavailable. Restart Bloub after updating.'
-        if (provider === voiceProvider) element('voice-key-status').textContent = `${provider === 'openai' ? 'OpenAI' : 'Gemini'} key: ${hasKey ? 'saved in Connections' : 'not saved — add it in Connections'}.`
+        if (provider === 'gemini') show('audio-test-btn', hasKey)
+        state.input.placeholder = hasKey ? 'Saved' : 'No key yet'
+        if (!state.busy && !state.dirty) {
+          state.status.textContent = !result ? 'Restart Bloub to see this key.'
+            : hasKey ? 'Saved.'
+              : provider === 'custom' ? 'Leave it empty if the service needs none.'
+                : provider === chatProvider(getConfig()) ? 'No key yet. Bloub needs one to answer you.'
+                  : provider === voiceProvider ? 'No key yet. Bloub needs one to talk.' : 'No key yet.'
+        }
+        if (provider === voiceProvider) {
+          element('voice-key-status').textContent = hasKey ? `Your ${nameOf(provider)} key is saved.` : `There is no ${nameOf(provider)} key yet.`
+          element('voice-manage-key').textContent = hasKey ? 'Change key' : 'Add key'
+        }
       } catch {
         if (round !== statusRound) return
         const state = keyStates.get(provider)!
-        if (!state.busy && !state.dirty) state.status.textContent = 'Could not read key status. Please retry.'
+        if (!state.busy && !state.dirty) state.status.textContent = 'Restart Bloub to see this key.'
       }
     }
   }
 
   const opencode = setupOpencodeSettings(bridge, getConfig)
   let customFields: { baseUrl: string; model: string; protocol: string } | null = null
-  const chatSelect = createSelect({ options: [{ value: 'opencode', label: 'opencode on this PC', description: 'Free models or your subscriptions, no API key' }, ...providers.map(p => ({ ...p, description: 'With your API key' })), { value: 'custom', label: 'Custom endpoint', description: 'Any compatible server' }], onChange: async value => {
+  const chatSelect = createSelect({ options: [
+    { value: 'opencode', label: 'opencode', description: 'Free models or your subscriptions, without a key' },
+    ...providers.map(p => ({ ...p, description: 'With your key' })),
+    { value: 'custom', label: 'Other service', description: 'Any service with a web address' }
+  ], onChange: async value => {
     const previous = getConfig()
     if (value === 'opencode') {
       // The API provider stays configured, so switching back needs no new setup.
       try { await bridge.updateConfig({ chat: { ...previous.chat, backend: 'opencode' } } as Parameters<PetBridge['updateConfig']>[0]); sync() }
-      catch { element('chat-test-result').textContent = 'Could not save provider. Please retry.'; sync() }
+      catch { feedback(element('chat-test-result'), 'Could not save this. Try again.', 'err'); sync() }
       return
     }
     if (chatProvider(previous) === 'custom') customFields = { baseUrl: input('chat-baseurl').value, model: input('chat-model').value, protocol: previous.chat?.protocol || 'openai-completions' }
@@ -115,9 +120,8 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
     // Update visible values immediately so a queued text-field debounce cannot restore the old endpoint.
     input('chat-baseurl').value = fields.baseUrl
     input('chat-model').value = fields.model
-    if (value !== 'custom') selectCredentials(value as Provider)
     try { await bridge.updateConfig({ chat: { ...previous.chat, ...fields, backend: 'api' } }); sync() }
-    catch { element('chat-test-result').textContent = 'Could not save provider. Please retry.'; sync() }
+    catch { feedback(element('chat-test-result'), 'Could not save this. Try again.', 'err'); sync() }
   } })
   element('chat-provider-slot').replaceChildren(chatSelect.el)
 
@@ -127,12 +131,12 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
     try {
       await bridge.updateConfig({ audio, ...(value === 'openai' ? { chat: { ...previous.chat, voiceAlways: false } } : {}) } as Parameters<PetBridge['updateConfig']>[0])
       sync()
-    } catch { element('voice-key-status').textContent = 'Could not save voice provider. Please retry.' }
+    } catch { element('voice-key-status').textContent = 'Could not save this. Try again.' }
   } })
   element('voice-provider-slot').replaceChildren(voiceSelect.el)
-  const transcriptionSelect = createSelect({ options: [{ value: 'cloud', label: 'Selected voice provider' }, { value: 'local', label: 'Local Whisper' }], onChange: async value => {
+  const transcriptionSelect = createSelect({ options: [{ value: 'cloud', label: 'Voice service', description: 'The one chosen above' }, { value: 'local', label: 'On this PC', description: 'With your own Whisper server' }], onChange: async value => {
     try { await bridge.updateConfig({ audio: { ...getConfig().audio, transcriptionProvider: value === 'local' ? 'local' : voiceProvider } } as Parameters<PetBridge['updateConfig']>[0]); sync() }
-    catch { element('transcription-cloud-description').textContent = 'Could not save transcription mode.' }
+    catch { element('transcription-cloud-description').textContent = 'Could not save this. Try again.' }
   } })
   element('transcription-provider-slot').replaceChildren(transcriptionSelect.el)
   input('transcription-local-url').addEventListener('change', async () => {
@@ -142,13 +146,10 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error()
       field.setCustomValidity('')
       await bridge.updateConfig({ audio: { ...getConfig().audio, whisperUrl: url.href } } as Parameters<PetBridge['updateConfig']>[0])
-    } catch { field.setCustomValidity('Enter a valid HTTP or HTTPS server URL.'); field.reportValidity() }
+    } catch { field.setCustomValidity('This is not a full web address. It starts with http://'); field.reportValidity() }
   })
-  element('transcription-local-guide').addEventListener('click', () => void bridge.openExternal?.('https://github.com/ggml-org/whisper.cpp/tree/master/examples/server'))
   element('voice-manage-key').addEventListener('click', () => {
-    selectCredentials(voiceProvider)
     switchTab('connections')
-    element('provider-credentials').classList.add('open')
     element('provider-credentials').scrollIntoView({ block: 'center' })
     input(voiceProvider === 'openai' ? 'openai-apikey' : 'audio-apikey').focus()
   })
@@ -158,11 +159,11 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
     modelStatus.textContent = 'Saving…'
     try {
       const result = await bridge.editChatModels?.(action, id)
-      if (!result?.ok) throw new Error(result?.error || 'Could not save models. Restart Bloub after updating.')
+      if (!result?.ok) throw new Error(result?.error || 'Could not save this. Restart Bloub and try again.')
       if (action === 'add') modelDraft.value = ''
-      modelStatus.textContent = action === 'add' ? 'Model added to the chat menu.' : 'Model removed.'
+      modelStatus.textContent = action === 'add' ? 'Added. You can pick it in the chat window.' : 'Removed.'
       renderModels()
-    } catch (error) { modelStatus.textContent = error instanceof Error ? error.message : 'Could not save models.' }
+    } catch (error) { modelStatus.textContent = error instanceof Error ? error.message : 'Could not save this. Try again.' }
   }
   element('chat-model-add-btn').addEventListener('click', () => void editModel('add', modelDraft.value.trim()))
   modelDraft.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); void editModel('add', modelDraft.value.trim()) } })
@@ -171,12 +172,19 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
     const profile = chat?.modelProfiles?.find(p => p.baseUrl.replace(/\/$/, '') === (chat.baseUrl || '').replace(/\/$/, '') && p.protocol === chat.protocol)
     const ids = [...new Set([...(profile?.models || []), chat?.model || ''].filter(Boolean))]
     element('chat-saved-models').replaceChildren(...ids.map(id => {
-      const row = document.createElement('div'); row.className = 'row-between'
-      const name = document.createElement('span'); name.className = 'hint'; name.textContent = id + (id === chat?.model ? ' · active' : '')
-      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'k-action-btn'; remove.textContent = 'Remove'; remove.disabled = id === chat?.model
+      const row = document.createElement('div'); row.className = 'model-chip'
+      const name = document.createElement('span'); name.textContent = id
+      row.append(name)
+      if (id === chat?.model) {
+        const active = document.createElement('small'); active.textContent = 'In use'
+        row.append(active)
+        return row
+      }
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'icon-btn'; remove.title = 'Remove'
       remove.setAttribute('aria-label', `Remove ${id}`)
+      remove.append(uiIcon('close', 14))
       remove.onclick = () => void editModel('remove', id)
-      row.append(name, remove); return row
+      row.append(remove); return row
     }))
   }
   function sync() {
@@ -185,26 +193,23 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
     if (!cfg) return
     const chat = chatProvider(cfg)
     voiceProvider = cfg.audio?.liveProvider === 'openai' ? 'openai' : 'gemini'
-    if (!initialized) { selectCredentials(chat === 'custom' || chat === 'opencode' ? voiceProvider : chat); initialized = true }
     chatSelect.setValue(chat)
     show('custom-chat-fields', chat === 'custom')
     show('custom-chat-key-row', chat === 'custom')
     show('chat-model-row', chat !== 'opencode')
     show('chat-saved-models-group', chat !== 'opencode')
     opencode.sync(chat === 'opencode')
-    element('chat-credential-hint').textContent = chat === 'opencode' ? 'No API key needed. opencode uses its own logins.' : chat === 'custom' ? 'This endpoint uses its own key, not your OpenAI or Gemini key.' : `Uses your ${chat === 'openai' ? 'OpenAI' : 'Gemini'} key from Provider keys below.`
+    element('chat-credential-hint').textContent = chat === 'opencode' ? 'Checks opencode and the model.'
+      : chat === 'custom' ? 'Checks the web address, the key and the model.' : `Checks your ${nameOf(chat)} key and the model.`
     voiceSelect.setValue(voiceProvider)
     const gemini = voiceProvider === 'gemini'
     show('gemini-voice-settings', gemini)
-    show('gemini-key-guide', gemini)
     show('openai-voice-note', !gemini)
-    show('chat-voice-toggle-slot', gemini)
-    element('live-model-description').textContent = gemini ? 'Gemini · 3.1 Flash Live' : 'OpenAI · GPT-Live 1'
+    element('live-model-description').textContent = `For live talks and dictation. Live talks use ${gemini ? 'Gemini 3.1 Flash Live' : 'GPT-Live 1'}, without tools.`
     const local = cfg.audio?.transcriptionProvider === 'local'
     transcriptionSelect.setValue(local ? 'local' : 'cloud')
     show('transcription-local-fields', local)
-    show('transcription-cloud-description', !local)
-    element('transcription-cloud-description').textContent = gemini ? 'Audio is sent to Gemini using the key saved in Connections.' : 'gpt-4o-mini-transcribe · Audio is sent to OpenAI using the key saved in Connections.'
+    element('transcription-cloud-description').textContent = local ? 'Turns what you say into text. Your voice stays on this PC.' : `Turns what you say into text. Your voice goes to ${nameOf(voiceProvider)}.`
     if (document.activeElement !== input('transcription-local-url')) input('transcription-local-url').value = cfg.audio?.whisperUrl || 'http://127.0.0.1:8080/inference'
     void refreshStatus()
   }

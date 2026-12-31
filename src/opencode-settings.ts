@@ -6,7 +6,7 @@ import type { OpencodeStatus, PetBridge, PetConfigShape } from './shared'
 const element = (id: string) => document.getElementById(id)!
 const show = (id: string, visible: boolean) => element(id).classList.toggle('hidden', !visible)
 
-/** Local opencode in Connections: status, model, effort and path. */
+/** Local opencode on the page "AI model": status, model, effort and path. */
 export function setupOpencodeSettings(bridge: PetBridge, getConfig: () => PetConfigShape) {
   const path = element('opencode-path') as HTMLInputElement
   const refresh = element('opencode-refresh') as HTMLButtonElement
@@ -25,7 +25,7 @@ export function setupOpencodeSettings(bridge: PetBridge, getConfig: () => PetCon
     try {
       await bridge.updateConfig({ chat: { ...getConfig().chat, ...fields } } as Parameters<PetBridge['updateConfig']>[0])
     } catch {
-      statusText.textContent = 'Could not save. Please retry.'
+      statusText.textContent = 'Could not save this. Try again.'
     }
   }
 
@@ -35,7 +35,7 @@ export function setupOpencodeSettings(bridge: PetBridge, getConfig: () => PetCon
     const models = status?.models || []
     const automatic = models.find((m) => m.id === status?.automatic)
     element('opencode-model-hint').textContent =
-      `${automatic ? `Automatic uses ${automatic.name}. ` : ''}Free models need no login but have a usage limit. Some of their providers keep messages or use them to improve the model.`
+      `${automatic ? `Automatic uses ${automatic.name}. ` : ''}Free models have a limit, and some services keep your messages or learn from them.`
     const options = [
       { value: '', label: 'Automatic', description: automatic ? `Uses ${automatic.name}` : 'Muse Ember (free) if available' },
       ...[...models]
@@ -74,8 +74,8 @@ export function setupOpencodeSettings(bridge: PetBridge, getConfig: () => PetCon
     show('opencode-setup', active && !loading && status?.installed === false)
     show('opencode-model-row', active && status?.installed !== false)
     if (loading) statusText.textContent = 'Starting opencode …'
-    else if (!status) statusText.textContent = 'Status unavailable. Restart Bloub after updating.'
-    else if (!status.installed) statusText.textContent = status.error || 'Not found. Bloub needs opencode installed to use it.'
+    else if (!status) statusText.textContent = 'Restart Bloub to use opencode.'
+    else if (!status.installed) statusText.textContent = status.error || 'opencode is not on this PC yet.'
     else if (status.error) statusText.textContent = status.error
     else statusText.textContent = `Ready · version ${status.version || 'unknown'} · ${status.models.length} models`
     statusText.title = status?.path || ''

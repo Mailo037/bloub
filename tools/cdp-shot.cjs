@@ -17,13 +17,11 @@ async function main() {
   ws.onmessage = (m) => { const msg = JSON.parse(m.data); if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg.result); pending.delete(msg.id) } }
   const send = (method, params = {}) => new Promise((r) => { id++; pending.set(id, r); ws.send(JSON.stringify({ id, method, params })) })
 
-  // Dock oeffnen und eine Testfrage als Chip setzen
-  await send('Runtime.evaluate', { expression: `window.bloubPet.toggleChat()` })
-  await new Promise((r) => setTimeout(r, 600))
+  // An answer in progress, with a chip above it
   await send('Runtime.evaluate', { expression: `
     (() => {
       const root = document.getElementById('chat-dock')
-      root.classList.remove('hidden')
+      root.classList.remove('pet-compact')
       const row = document.getElementById('chip-row')
       const c = document.createElement('span')
       c.className = 'chip'
@@ -39,8 +37,11 @@ async function main() {
   const shot = await send('Page.captureScreenshot', { format: 'png' })
   fs.writeFileSync('tools/dock-preview.png', Buffer.from(shot.data, 'base64'))
   console.log('saved tools/dock-preview.png')
-  // Zustand zuruecksetzen
-  await send('Runtime.evaluate', { expression: `window.bloubPet.hideChat()` })
+  await send('Runtime.evaluate', { expression: `
+    document.querySelector('#chip-row .chip:last-child').remove()
+    document.getElementById('reply-body').classList.remove('glimmer')
+    document.getElementById('reply').classList.add('hidden')
+  ` })
   ws.close()
 }
 main().catch((e) => { console.error('FAIL:', e.message); process.exit(1) })
