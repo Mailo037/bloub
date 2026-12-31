@@ -344,6 +344,11 @@ export interface UpdateProgressPayload {
   status: string
 }
 
+/** What the introduction asks people to try. */
+export type OnboardingTask = 'chat' | 'move' | 'menu'
+/** During the introduction Bloub stands on its card, or is already on the desktop. */
+export type OnboardingPlace = 'off' | 'card' | 'desk'
+
 export interface PetBridge {
   setProviderApiKey?(provider: 'openai' | 'gemini', key: string): Promise<{ ok: boolean; error?: string }>
   getProviderKeyStatus?(provider: 'openai' | 'gemini'): Promise<{ hasKey: boolean }>
@@ -363,6 +368,20 @@ export interface PetBridge {
   closeSettings(): void
   resizeSettings(x: number, y: number, width: number, height: number): void
   onSettingsVisible(cb: (visible: boolean) => void): void
+  /* introduction */
+  openOnboarding?(): void
+  closeOnboarding?(): void
+  /** Bloub jumps onto the card, or from there to his place on the desktop. */
+  onboardingStand?(onTheCard: boolean): void
+  /** Bloub plays a move, see STATES in vendor/bot. */
+  onboardingPlay?(id: string): void
+  /** The card makes room for the browser. */
+  onboardingAside?(): void
+  /** Someone tried something with the real Bloub. The pet window says so, the card listens. */
+  onboardingTried?(what: OnboardingTask): void
+  onOnboardingTried?(cb: (what: OnboardingTask) => void): void
+  getOnboardingPlace?(): Promise<OnboardingPlace>
+  onOnboardingPlace?(cb: (place: OnboardingPlace) => void): void
   onQuitRequested?(cb: () => void): void
   confirmQuit?(): void
   quit(): void
@@ -390,7 +409,8 @@ export interface PetBridge {
   retryChat?(chatId: string): Promise<boolean>
   abortChat?(chatId?: string): void
   onChatEvent?(cb: (ev: ChatEvent) => void): void
-  testProvider?(): Promise<{ ok: boolean; error?: string }>
+  /** Tries the current service, or one with a key that is not saved yet. No key means the saved one. */
+  testProvider?(draft?: { provider: 'openai' | 'gemini'; key: string }): Promise<{ ok: boolean; error?: string }>
   clearMemory?(): Promise<string | null>
   getApiKeyStatus?(): Promise<{ hasKey: boolean }>
   setApiKey?(key: string): Promise<{ ok: boolean }>

@@ -194,7 +194,7 @@ h1 { max-width: 820px; margin: 14px 0 0; font-size: clamp(38px, 6vw, 62px); font
 .option:active { scale: 0.96; }
 .option[aria-pressed='true'], .option.is-playing { background: var(--active); color: var(--text); }
 
-/* src/settings.css #color-row: the swatch keeps its colour, a check selects */
+/* src/looks.css .swatch: the swatch keeps its colour, a check selects */
 .color-list { display: flex; flex-wrap: wrap; gap: 12px; padding: 4px; }
 .swatch { position: relative; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; transition: scale var(--t-fade) var(--ease); }
 .swatch::before { position: absolute; inset: -6px; content: ''; }

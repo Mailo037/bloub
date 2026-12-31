@@ -9,12 +9,13 @@ const EXPECTED = {
   hotkey: 'Shortcut', provider: 'AI service', transcription: 'Speech to text', verbosity: 'Answer length', autostart: 'Open when the PC starts',
   'random events': 'Little moves on its own', 'push to talk': 'Hold to talk', workspace: 'Folders', screenshot: 'See all screens', retention: 'Keep for',
   clipboard: 'Copied text', purge: 'Delete everything', cursor: 'Eyes follow the mouse', expression: 'Face', claude: 'AI service',
-  'voice sound': 'Voice', version: 'Bloub', update: 'Bloub', bug: 'Help',
+  'voice sound': 'Voice', version: 'Bloub', update: 'Bloub', bug: 'Help', tutorial: 'Introduction',
   // German
   tastenkürzel: 'Shortcut', schlüssel: 'OpenAI key', farbe: 'Color', größe: 'Size', grosse: 'Size', gesicht: 'Face', maus: 'Eyes follow the mouse',
   gedächtnis: 'Remember things about me', ordner: 'Folders', laufwerk: 'The whole C: drive', bildschirmfoto: 'See all screens', befehle: 'Run commands',
   vorlesen: 'Read answers aloud', spracherkennung: 'Speech to text', zwischenablage: 'Copied text', beenden: 'Quit Bloub', löschen: 'Delete everything',
   'mikrofon': 'Speech to text', aktualisieren: 'Bloub', anbieter: 'AI service', modell: 'Model', 'neu anfangen': 'Start fresh', aufnahmen: 'Recent recordings',
+  'einführung': 'Introduction', anleitung: 'Introduction',
   // typing mistakes
   shrotcut: 'Shortcut', permisions: 'File access', tastenkurzl: 'Shortcut', recordngs: 'Recent recordings', chorme: 'Browser',
   // several words, in any order

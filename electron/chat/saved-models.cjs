@@ -1,9 +1,11 @@
 // Non-secret provider/model preferences. Model IDs are scoped to an endpoint + protocol.
 const { trustedProvider } = require('../credentials.cjs')
 const PRESETS = [
-  { baseUrl: 'https://api.openai.com/v1', protocol: 'openai-completions', model: 'gpt-4o-mini' },
+  { baseUrl: 'https://api.openai.com/v1', protocol: 'openai-completions', model: 'gpt-6-luna', name: 'GPT-6 Luna' },
   { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', protocol: 'openai-completions', model: 'gemini-2.5-flash' }
 ]
+/** Models that OpenAI switches off, and what it names as the replacement. */
+const REPLACED = { 'gpt-4o-mini': 'gpt-6-luna' }
 const protocols = new Set(['openai-completions', 'openai-responses', 'anthropic-messages'])
 function endpoint(value) {
   try {
@@ -49,7 +51,7 @@ function choices(chat, hasProviderKey) {
     const provider = trustedProvider(p.baseUrl)
     if (provider && !hasProviderKey(provider)) return []
     const providerName = provider === 'openai' ? 'OpenAI' : provider === 'gemini' ? 'Gemini' : `Custom · ${new URL(p.baseUrl).host}`
-    return p.models.map(id => ({ key: choiceKey(p, id), id, name: id, provider: provider || 'custom', providerName, baseUrl: p.baseUrl, protocol: p.protocol, levels: [] }))
+    return p.models.map(id => ({ key: choiceKey(p, id), id, name: PRESETS.find(p => p.model === id && trustedProvider(p.baseUrl) === provider)?.name || id, provider: provider || 'custom', providerName, baseUrl: p.baseUrl, protocol: p.protocol, levels: [] }))
   })
 }
 function editModels(chat, action, id) {
@@ -68,6 +70,14 @@ function editModels(chat, action, id) {
     current.models = current.models.filter(m => m !== id)
   } else throw new Error('Unknown model action.')
   return { ...chat, modelProfiles: rows }
+}
+/** Old settings go on working when a model is gone. */
+function replaceOldModels(chat) {
+  const rows = [chat, ...profiles(chat)].map(p => {
+    const now = id => (trustedProvider(p.baseUrl) === 'openai' && REPLACED[id]) || id
+    return { ...p, model: now(p.model), ...(p.models && { models: [...new Set(p.models.map(now))] }) }
+  })
+  return { ...rows[0], ...(chat.modelProfiles && { modelProfiles: rows.slice(1) }) }
 }
 /** Settings that decide whether and how the local opencode answers. */
 function opencodeFields(chat = {}) {
@@ -100,4 +110,4 @@ function selection(row, level) {
   if (row.provider === 'opencode') return { backend: 'opencode', opencodeModel: row.id, opencodeEffort: picked }
   return { backend: 'api', baseUrl: row.baseUrl, protocol: row.protocol, model: row.id, reasoningLevel: picked }
 }
-module.exports = { opencodeFields, opencodeChoices, selection, profiles, remember, rememberTransition, choices, choiceKey, editModels, PRESETS }
+module.exports = { opencodeFields, opencodeChoices, selection, replaceOldModels, profiles, remember, rememberTransition, choices, choiceKey, editModels, PRESETS }

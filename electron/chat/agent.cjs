@@ -202,14 +202,14 @@ function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 're
 /** Vision-Heuristik: bekannte multimodale Modellfamilien. */
 function supportsVision(model) {
   const m = (model || '').toLowerCase()
-  return /gpt-4|gpt-5|gpt-4o|o3|o4|claude-[3-9]|gemini|llava|vl|vision|minicpm|pixtral/.test(m)
+  return /gpt-[4-9]|o3|o4|claude-[3-9]|gemini|llava|vl|vision|minicpm|pixtral/.test(m)
 }
 
 function chatDefaults() {
   return {
     baseUrl: 'https://api.openai.com/v1',
     protocol: 'openai-completions',
-    model: 'gpt-4o-mini',
+    model: 'gpt-6-luna',
     apiKeyEnc: '',
     // 'api' = Endpunkt oben mit Key, 'opencode' = lokal installiertes opencode
     backend: 'api',

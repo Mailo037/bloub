@@ -33,6 +33,7 @@
 .empty-state,
 .history-list,
 .k-select-options,
+.step,
 #reply-scroll {
   mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent);
   animation: scroll-fade-top linear both, scroll-fade-bottom linear both;

@@ -32,7 +32,8 @@ Get the latest version from the [releases page](https://github.com/Mailo037/blou
 - **Portable**: one file, starts without installing.
 - **Portable ZIP**: unpack and run.
 
-Then open Settings → AI model. Choose opencode, or add your key.
+On the first start Bloub introduces itself: you pick its look, connect an AI and decide
+what it may do. You can see it again in Settings → About.
 
 ## License
 

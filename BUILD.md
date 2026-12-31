@@ -29,7 +29,7 @@ pnpm run dev        # Vite dev server and Electron together
 | Path | Holds |
 |---|---|
 | `electron/` | main process, preload, chat agent and tools, activity recall |
-| `src/` | the three windows: pet (`index.html`), chat (`chat.html`), settings (`settings.html`) |
+| `src/` | the four windows: pet (`index.html`), chat (`chat.html`), settings (`settings.html`), introduction (`onboarding.html`) |
 | `src/ui/` | design tokens and shared components |
 | `vendor/bot/` | avatar engine, shapes, colours, animations |
 | `website/` | landing page |
@@ -66,6 +66,7 @@ pnpm exec electron tools/test-pet-toolbar.cjs      # opens the chat window, chat
 pnpm exec electron tools/test-chat-list.cjs        # chat list: mouse, search, names, working time
 pnpm exec electron tools/test-model-selector.cjs   # model and thinking: mouse, keyboard, small window
 pnpm exec electron tools/test-pet-composer-repro.cjs
+pnpm exec electron tools/test-onboarding.cjs       # first start, every step of the introduction, the jumps
 pnpm exec electron tools/test-check-in.cjs         # check-ins, drawings and dropped drives across the windows
 pnpm exec electron tools/test-settings-layout.cjs      # plain texts, nothing cut off, no lines
 pnpm exec electron tools/test-settings-search.cjs      # every setting can be found

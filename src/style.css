@@ -42,6 +42,7 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
   width: var(--ball-size);
   height: var(--ball-size);
   transform-origin: center center;
+  transition: translate var(--t-spring) var(--spring), scale var(--t-spring) var(--spring);
 }
 
 /* Moves with the drag and wobbles. Its own layer, so it never overwrites the
@@ -119,14 +120,20 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
   max-height: calc(100vh - (50% + var(--ball-size) * .35 + 14px) - 4px);
   transform: translateX(-50%);
   transform-origin: top center;
+  opacity: 1;
   animation: dock-in var(--t-spring) var(--spring);
-  transition: width var(--t-spring) var(--spring);
+  transition: width var(--t-spring) var(--spring), opacity var(--t-fade) var(--ease), display var(--t-fade) allow-discrete;
 }
 #chat-dock.closing { animation: dock-out var(--t-fade) ease-in forwards; pointer-events: none; }
 @keyframes dock-in { from { opacity: 0; translate: 0 -6px; scale: 0.96; } }
 @keyframes dock-out { to { opacity: 0; translate: 0 -6px; scale: 0.96; } }
 
 #chat-dock :is(#reply, #chip-row) { margin-top: 8px; }
+
+/* On the card of the introduction there is only him. The bar comes back once he is on the
+   desktop, or when someone talks to him already. */
+.on-card #chat-dock:not(:has(#reply:not(.hidden), #mic-row:not(.hidden), #voice-row:not(.hidden))) { display: none; opacity: 0; }
+.on-card #edit { display: none; }
 
 /* What Bloub is doing and what is attached. Both stay small, the answer needs the room. */
 #chip-row { display: flex; flex: none; flex-wrap: wrap; justify-content: center; gap: 4px; max-height: 62px; overflow: hidden auto; scrollbar-width: none; }

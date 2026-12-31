@@ -25,7 +25,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bloub-key-test-'))
 app.setPath('userData', dir)
 const file = path.join(dir, 'config.json')
 const dummy = 'dummy-integration-credential-not-a-real-key'
-let config = { ballSize: 200, expression: 'neutre', shape: 'cercle', color: 'encre', chat: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', protocol: 'openai-completions', verbosity: 'balanced', grants: [] }, audio: { liveProvider: 'openai', transcriptionProvider: 'openai' } }
+let config = { ballSize: 200, expression: 'neutre', shape: 'cercle', color: 'encre', chat: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-6-luna', protocol: 'openai-completions', verbosity: 'balanced', grants: [] }, audio: { liveProvider: 'openai', transcriptionProvider: 'openai' } }
 let failSave = false
 const store = createCredentialStore({ getConfig: () => config, setConfig: c => { config = c }, safeStorage, persist: c => { if (failSave) throw new Error('simulated disk failure'); writeConfigAtomic(file, c) } })
 let win

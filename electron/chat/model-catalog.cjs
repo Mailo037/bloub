@@ -55,7 +55,7 @@ async function describeChoices(rows) {
     return rows.map(row => {
       const provider = row.provider === 'gemini' ? 'google' : row.provider === 'openai' ? 'openai' : null
       const model = provider ? lib.getModels(provider).find(m => m.id === row.id) : null
-      return { ...row, name: model?.name || row.id, levels: model?.reasoning ? lib.getSupportedThinkingLevels(model) : [] }
+      return { ...row, name: model?.name || row.name, levels: model?.reasoning ? lib.getSupportedThinkingLevels(model) : [] }
     })
   } catch { return rows }
 }

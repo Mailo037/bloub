@@ -10,6 +10,8 @@
 // Events: { type:'token', text } | { type:'tool_call', id, name, argsJson }
 //       | { type:'done', usage? }
 
+const { trustedProvider } = require('../../credentials.cjs')
+
 function authHeaders(cfg) {
   const h = {}
   if (cfg.apiKey) h.Authorization = `Bearer ${cfg.apiKey}`
@@ -35,6 +37,19 @@ function toolsToWire(tools) {
   }))
 }
 
+/**
+ * OpenAI itself differs from the services that copy its format: the token limit has a new
+ * name there, and GPT-6 only takes tools here when it does not think first.
+ * https://developers.openai.com/api/docs/models/gpt-6-luna
+ */
+function options(cfg, maxTokens) {
+  if (trustedProvider(cfg.baseUrl) !== 'openai') return maxTokens ? { max_tokens: maxTokens } : {}
+  return {
+    ...(maxTokens && { max_completion_tokens: maxTokens }),
+    ...(/^gpt-6-(luna|sol)\b/.test(cfg.model) && { reasoning_effort: 'none' })
+  }
+}
+
 function buildRequest(req, cfg) {
   const base = cfg.baseUrl.replace(/\/+$/, '')
   const messages = []
@@ -55,8 +70,7 @@ function buildRequest(req, cfg) {
       messages.push({ role: 'tool', tool_call_id: m.toolCallId, content: m.content })
     }
   }
-  const body = { model: cfg.model, messages, stream: true, stream_options: { include_usage: true } }
-  if (req.maxTokens) body.max_tokens = req.maxTokens
+  const body = { model: cfg.model, messages, stream: true, stream_options: { include_usage: true }, ...options(cfg, req.maxTokens) }
   if (req.tools?.length) body.tools = toolsToWire(req.tools)
   return { url: `${base}/chat/completions`, headers: authHeaders(cfg), body }
 }
@@ -65,8 +79,8 @@ function pingRequest(cfg) {
   return {
     url: `${cfg.baseUrl.replace(/\/+$/, '')}/chat/completions`,
     headers: authHeaders(cfg),
-    // max_tokens 16: manche Endpoints (z.B. llama.cpp) lehnen Werte <= 2 ab
-    body: { model: cfg.model, messages: [{ role: 'user', content: 'ping' }], max_tokens: 16, stream: false }
+    // Some services (llama.cpp for example) refuse a limit of 2 or less
+    body: { model: cfg.model, messages: [{ role: 'user', content: 'ping' }], stream: false, ...options(cfg, 16) }
   }
 }
 

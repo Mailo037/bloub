@@ -108,7 +108,7 @@ Config (in `bloub-pet.config.json`):
   "chat": {
     "baseUrl": "https://api.openai.com/v1",   // user-entered, any endpoint
     "protocol": "openai-completions",         // openai-completions | openai-responses | anthropic-messages
-    "model": "gpt-4o-mini",
+    "model": "gpt-6-luna",
     "apiKeyEnc": "<safeStorage-encrypted>",   // never plaintext
     "maxHistoryTurns": 40,                    // context window guard
     "voiceAlways": false

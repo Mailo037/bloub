@@ -3,16 +3,16 @@ import { uiIcon } from './ui/icons'
 import { setupOpencodeSettings } from './opencode-settings'
 import type { PetBridge, PetConfigShape } from './shared'
 
-type Provider = 'openai' | 'gemini'
+export type Provider = 'openai' | 'gemini'
 type ChatProvider = Provider | 'custom' | 'opencode'
-const presets = {
-  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', protocol: 'openai-completions' },
+export const presets = {
+  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-6-luna', protocol: 'openai-completions' },
   gemini: { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', protocol: 'openai-completions' }
 }
 const element = (id: string) => document.getElementById(id)!
 const input = (id: string) => element(id) as HTMLInputElement
 const show = (id: string, visible: boolean) => element(id).classList.toggle('hidden', !visible)
-function chatProvider(config: { chat?: { baseUrl?: string; backend?: string } }): ChatProvider {
+export function chatProvider(config: { chat?: { baseUrl?: string; backend?: string } }): ChatProvider {
   if (config.chat?.backend === 'opencode') return 'opencode'
   try {
     const u = new URL(config.chat?.baseUrl || '')
