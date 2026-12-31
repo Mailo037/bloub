@@ -316,8 +316,9 @@ body.window-blurred .welcome-avatar { animation-play-state: paused; }
 .md-lite a.md-link:hover { text-decoration-color: currentColor; }
 .md-lite del { color: var(--text-3); }
 
-.md-table-wrap { margin: 0 0 12px; overflow-x: auto; border-radius: var(--radius-sm); background: var(--surface); }
-.md-lite table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.md-table-wrap { margin: 0 0 12px; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface); }
+.md-table-scroll { overflow-x: auto; }
+.md-lite table { width: 100%; border-collapse: collapse; font-size: 13px; word-break: normal; }
 .md-lite th, .md-lite td { padding: 8px 12px; text-align: left; vertical-align: top; }
 .md-lite th { background: var(--raised); font-weight: 600; }
 .md-lite tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--raised) 45%, transparent); }

@@ -93,6 +93,10 @@ export interface ChatConfig {
   maxToolCallsPerTurn: number
   /** Max. pet_draw_path-Calls pro Turn. */
   maxDrawCallsPerTurn: number
+  /** Mouse and keyboard: off, one question per task, or without a question. */
+  pcControl: 'never' | 'ask' | 'allowed'
+  /** How many clicks and other steps Bloub may do on the PC per answer. */
+  maxPcStepsPerTurn: number
   /** Autopilot: 'off' | 'silent' | 'visible' — periodische Selbst-Check-ins der AI. */
   autoPilot: string
   /** Autopilot-Intervall in Sekunden. */
@@ -376,6 +380,18 @@ export interface UpdateProgressPayload {
 export type OnboardingTask = 'chat' | 'move' | 'menu'
 /** During the introduction Bloub stands on its card, or is already on the desktop. */
 export type OnboardingPlace = 'off' | 'card' | 'desk'
+/** What the bar shows while Bloub uses the PC (src/control.ts). */
+export type ControlState =
+  | { view: 'off' }
+  | { view: 'work' | 'wait'; note: string; esc: boolean }
+  | {
+    view: 'ask'; id: number; title: string; detail: string; text: string; cut: boolean; said: string; risky: boolean; yes: string; no: string
+    /** The files it is about. Without a path there is nothing to open. */
+    items: { name: string; path: string; folder: boolean }[]
+    more: number
+    /** Enter says yes right now. */
+    enter: boolean
+  }
 
 export interface PetBridge {
   setProviderApiKey?(provider: KeyService, key: string): Promise<{ ok: boolean; error?: string }>
@@ -524,6 +540,14 @@ export interface PetBridge {
   checkForUpdates?(): Promise<UpdateCheckResult>
   installUpdate?(opts?: { downloadUrl?: string }): Promise<{ ok: boolean; message?: string; error?: string; updated?: boolean; openedBrowser?: boolean }>
   openExternal?(url: string): Promise<boolean>
+  /* the bar while Bloub uses the PC */
+  onControl?(cb: (state: ControlState) => void): void
+  controlReady?(): void
+  answerControl?(id: number, yes: boolean): void
+  /** Opens the folder of one of the files in the question. */
+  showControlFile?(id: number, index: number): void
+  stopControl?(): void
+  hoverControl?(over: boolean): void
   onUpdateProgress?(cb: (p: UpdateProgressPayload) => void): void
 }
 

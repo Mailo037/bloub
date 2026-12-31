@@ -60,7 +60,8 @@ function mountAvatar(host: SVGSVGElement): Avatar {
 const hero = mountAvatar(byId('hero-bot').querySelector('svg')!)
 const desk = mountAvatar(byId<SVGSVGElement>('desk-bot'))
 const studio = mountAvatar(byId<SVGSVGElement>('studio-bot'))
-const avatars = [hero, desk, studio]
+const helper = mountAvatar(byId<SVGSVGElement>('control-bot'))
+const avatars = [hero, desk, studio, helper]
 
 /** Ohne Bewegung: Blick der Pose, keine Drift. */
 const STILL: Look = { yaw: 0, pitch: 0, mix: 0, spin: 0, wander: 0 }
@@ -231,6 +232,42 @@ for (const row of toolRows) {
   })
 }
 syncToolCount()
+
+/* The bar from src/control.ts, with a few things Bloub could be doing. */
+const TASKS = ['Opening your music', 'Filling in the form', 'Tidying up the downloads', 'Looking for the setting']
+const CONTROL_MS = 2600
+let task = 0
+
+function say(id: string, text: string) {
+  const line = byId(id)
+  const old = [...line.children].filter((child) => !child.classList.contains('leaving'))
+  if (old.at(-1)?.textContent === text) return
+  for (const span of old) {
+    span.classList.add('leaving')
+    window.setTimeout(() => span.remove(), 300)
+  }
+  const span = document.createElement('span')
+  span.textContent = text
+  line.append(span)
+}
+
+let controlTimer = 0
+function control(stopped = false) {
+  window.clearTimeout(controlTimer)
+  say('control-title', stopped ? 'Stopped' : 'Bloub is using your PC')
+  say('control-note', stopped ? 'The mouse is all yours.' : TASKS[task++ % TASKS.length]!)
+  controlTimer = window.setTimeout(control, CONTROL_MS)
+}
+controlTimer = window.setTimeout(control, CONTROL_MS)
+byId('control-stop').addEventListener('click', () => {
+  play(helper, 'nod')
+  control(true)
+})
+byId('control-switch').addEventListener('click', () => {
+  const on = byId('control-switch').getAttribute('aria-checked') === 'true'
+  byId('control-demo').classList.toggle('off', !on)
+  byId('control-demo').inert = !on
+})
 
 /* --------------------------------------------------------- dock demo */
 

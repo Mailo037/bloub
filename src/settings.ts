@@ -35,8 +35,8 @@ function debounce(ms: number, fn: () => void): () => void {
 
 /* ------------------------------------------------------------- building blocks */
 
-function addSwitch(slot: string, label: string, description: string, onChange: (on: boolean) => void) {
-  const control = createSwitch({ label, description, onChange })
+function addSwitch(slot: string, label: string, description: string, onChange: (on: boolean) => void, { risky = false } = {}) {
+  const control = createSwitch({ label, description, onChange, risky })
   element(slot).replaceChildren(control.el)
   return control
 }
@@ -295,15 +295,21 @@ const fileAccess = addChoice('file-access-slot', [
 
 const driveSwitch = addSwitch('drive-toggle-slot', 'The whole C: drive',
   'Every file on this PC, private ones too. Only turn this on if you really need it.',
-  (fullDriveAccess) => saveChat({ fullDriveAccess }))
+  (fullDriveAccess) => saveChat({ fullDriveAccess }), { risky: true })
 const terminalSwitch = addSwitch('terminal-toggle-slot', 'Run commands',
   'Bloub may use the terminal, up to 30 seconds per command. Commands can change or delete things.',
-  (shellEnabled) => saveChat({ shellEnabled }))
+  (shellEnabled) => saveChat({ shellEnabled }), { risky: true })
+const pcControl = addChoice('pc-control-slot', [
+  { value: 'never', label: 'Never', description: 'Bloub only looks and explains' },
+  { value: 'ask', label: 'Ask every time', description: 'One question before each task' },
+  { value: 'allowed', label: 'Always allow', description: 'Still asks before it sends, buys or deletes', risky: true }
+], (value) => saveChat({ pcControl: value as ChatConfig['pcControl'] }))
 const screensSwitch = addSwitch('screenshot-all-slot', 'See all screens',
-  'When Bloub takes a look at your screen. When off, it sees only the screen it is on.',
+  'For a look without mouse and keyboard. When off, Bloub sees only the screen it is on.',
   (screenshotAllDisplays) => save({ screenshotAllDisplays }))
 
 const toolLimit = addNumber('max-tool-calls', 12, (maxToolCallsPerTurn) => saveChat({ maxToolCallsPerTurn }))
+const pcLimit = addNumber('max-pc-steps', 40, (maxPcStepsPerTurn) => saveChat({ maxPcStepsPerTurn }))
 const drawLimit = addNumber('max-draw-calls', 2, (maxDrawCallsPerTurn) => saveChat({ maxDrawCallsPerTurn }))
 
 element('add-folder-btn').addEventListener('click', () => {
@@ -351,7 +357,7 @@ function grantRow({ path, isRoot }: Grant) {
   copy.append(title, detail)
 
   const setSecrets = (allow: boolean) => void bridge.setGrantSecrets?.(path, allow)?.then(showGrants)
-  const secrets = createSwitch({ label: 'Secret files', onChange: setSecrets })
+  const secrets = createSwitch({ label: 'Secret files', onChange: setSecrets, risky: true })
   secrets.el.title = 'Files with passwords and keys, such as .env'
   const removeLabel = isRoot ? 'Turn off access' : 'Remove folder'
   const remove = document.createElement('button')
@@ -369,7 +375,7 @@ function grantRow({ path, isRoot }: Grant) {
 
   let allowed = false
   attachMenu(el, () => [
-    { label: allowed ? 'Block secret files' : 'Allow secret files', icon: 'open', run: () => setSecrets(!allowed) },
+    { label: allowed ? 'Block secret files' : 'Allow secret files', icon: allowed ? 'close' : 'warn', danger: !allowed, run: () => setSecrets(!allowed) },
     { label: removeLabel, icon: 'trash', danger: true, run: removeGrant }
   ], 'Folder actions')
   return {
@@ -566,7 +572,9 @@ function sync() {
   driveSwitch.setValue(!!chat.fullDriveAccess)
   terminalSwitch.setValue(!!chat.shellEnabled)
   screensSwitch.setValue(config.screenshotAllDisplays !== false)
+  pcControl.setValue(chat.pcControl ?? 'ask')
   toolLimit.setValue(chat.maxToolCallsPerTurn)
+  pcLimit.setValue(chat.maxPcStepsPerTurn)
   drawLimit.setValue(chat.maxDrawCallsPerTurn)
   showGrants(chat.grants ?? [])
 

@@ -8,7 +8,7 @@ and this one disagree, ask which one is right, then fix the other.
 - **Feel**: a quiet dark room with one lively character in it. The app steps back, Bloub does the acting.
 - **Surface**: things stand out by a lighter grey fill. No outlines and no lines: no borders around cards, buttons, inputs, menus or dialogs, no rings around what is selected, no rules between rows.
 - **Shape**: round, like Bloub. Whatever is one line high is a pill or a circle: buttons, inputs, tabs, menu entries, chips. Cards, menus and dialogs have 22 px corners, blocks inside them 16 px.
-- **Colour**: neutral greys, one text colour at four strengths, one blue accent for the main action and the "on" state. Red only for destructive actions and errors.
+- **Colour**: neutral greys, one text colour at four strengths, one blue accent for the main action and the "on" state. Red only for errors and for what destroys something or opens a lot.
 - **Type**: Segoe UI, 13 px in the windows, 14 px for chat text. Weights 400 to 650. Sentence case, never all caps.
 - **Motion**: like something with weight. Hover and fades are quick, whatever moves lands on a soft spring. Nothing is linear, nothing jumps, buttons give a little when pressed.
 - **Words**: short and plain, as if said to a friend. The person never needs to know a technical term.
@@ -28,7 +28,7 @@ and this one disagree, ask which one is right, then fix the other.
 | | `--text-2` / `-3` / `-4` | 72 / 56 / 36 % | labels / hints / disabled, scrollbar |
 | Accent | `--accent` | `#2563eb` | main action, switch on |
 | | `--accent-hover`, `-soft`, `-tint`, `-bubble` | derived | hover, links and focus ring, tinted fill, own chat bubble |
-| Status | `--danger` | `#ef4444` | destructive actions, errors |
+| Status | `--danger` | `#ef4444` | risky actions and settings, errors |
 | | `--danger-hover`, `-soft`, `-tint` | derived | hover, red text, tinted fill |
 | | `--ok`, `--warn` | `#3fa37c`, `#cf9a48` | saved or connected, partial problem |
 | Radius | `--round` | 999 px | everything one line high, circles |
@@ -55,7 +55,8 @@ glyphs get padding, not a bigger icon.
 |---|---|
 | Buttons, icon button, select, segmented control, switch, dialog | `src/ui/kit.css`, `src/ui/kit.ts` |
 | Menu and right-click menu | `src/ui/context-menu.ts`, look in `src/ui/chrome.css` |
-| Scrollbars, scroll-edge fades | `src/ui/chrome.css` |
+| Scrollbars, scroll-edge fades | `src/ui/chrome.css`, see "Scroll areas" |
+| Red sign and words for risky things | `sayRisky()` in `src/ui/kit.ts` |
 | Focus ring, only while someone moves with Tab | `src/ui/chrome.css`, `src/ui/keyboard.ts` |
 | Bar under Bloub | `src/chat.ts`, `src/live-voice.ts`, look in `src/style.css` |
 | Fades | `src/ui/motion.css`, `src/ui/motion.ts` |
@@ -67,6 +68,21 @@ A new variant is a class on the existing component, not a new component.
 menu. In the chat and settings windows a long press (480 ms) opens it on touch. A
 "..." button opens the same menu. New rows and cards get one through `attachMenu()`.
 Destructive entries are red, last, and ask before they act.
+
+**Scroll areas.** Whatever scrolls fades at the edge where more content waits, up and down as
+well as sideways. A new one goes into one of the two lists under "scroll fade" in `chrome.css`,
+`tools/test-ui-motion.cjs` fails without it. A surface with a colour of its own does not scroll
+itself, it holds the area that does. Its scrollbar ends before the round corners begin.
+
+**Risky.** What destroys something, costs money or opens a lot is red and has an exclamation
+mark in front, so that it does not depend on the colour alone.
+
+- Actions: "Delete everything", the question before something is deleted or bought. The
+  button that does it is red, everything else in the question stays as always.
+- Settings: "The whole C: drive", "Run commands", "Secret files", "Always allow" for the mouse.
+  `risky: true` in `createSwitch` or in an option of `createSelect`. The switch is red when on.
+- Rows in a menu are red too, with the icon of what they do (a bin) or the mark.
+- Not for things that are only important, such as sending a message. Red everywhere warns of nothing.
 
 **The bar under Bloub.** One bar does everything and never moves. Files, notes and
 the answer appear below it.
@@ -83,6 +99,20 @@ the answer appear below it.
 - With the mouse away it shrinks to a grip, but not while Bloub answers, a draft is
   being written or a fresh answer has not had time to be read. It never disappears.
 - Beside the bar the desktop gets the clicks. A new part goes into `DOCK_PARTS` in `src/pet.ts`.
+
+**The bar while Bloub uses the PC** (`src/control.*`). It stands at the top of the screen and
+says who has the mouse.
+
+- One line for the state, one for the step, in the words of the AI. Stop is always in the same place.
+- A question opens the bar into a card. The buttons do nothing for the first moment, so a
+  click that was meant for something else does not answer it. No answer means no.
+- What will be sent or typed stands in its own block, word for word. A long text scrolls. A
+  line below says when there is more than Bloub could read. What the AI says about the step comes after it, quieter.
+- Files stand there as rows with a file or a folder icon. A click leads to the folder.
+- "Enter to allow" fades in on the left while Enter counts. The buttons never move, so nobody hits the wrong one.
+- When something would be gone afterwards, data or money, the question and its button are red.
+- It never takes the focus, and beside it the desktop gets the clicks.
+- Bloub sits on a lighter circle, because it can be black.
 
 **The chat list.** A card that grows out of its button, like a menu. It is as tall as its
 chats, stays above the message field and dims nothing. The button turns into an X.
@@ -185,10 +215,10 @@ moves: the largest step per frame, sudden changes of speed, and whether the eyes
 | Segoe UI instead of a shipped font | Bloub is a Windows app and should read like part of the system. |
 | Check on the selected colour swatch | A lighter fill would change the colour that is being chosen. |
 | Focus ring after Tab | Without a mouse there is no other way to see where you are. Clicks, Esc and scripts never show it. |
-| Solid red button | Only the last confirm button in a dialog. Everywhere else red is text or a tint. |
+| Solid red | Only the last confirm button in a dialog or question, and the switch of a risky setting that is on. Everywhere else red is text or a tint. |
 | Round voice orb | It is a level meter that grows with the sound, not a button. |
 | Lines in Windows contrast themes | Such a theme replaces every fill, so without lines nothing could be told apart. One block in `src/ui/kit.css`, no other theme shows them. |
-| The settings sidebar, the activity list, the chat list, the model selector with its button and the bar under Bloub animate their size | The only layout animations, all on small trees. Heights, and the width of the model button, use `--t-move` with `--ease`, because a spring would cut off the last row for a moment. |
+| The settings sidebar, the activity list, the chat list, the model selector with its button, the bar under Bloub and the bar while it uses the PC animate their size | The only layout animations, all on small trees. Heights, and the width of the model button, use `--t-move` with `--ease`, because a spring would cut off the last row for a moment. |
 | Tray menu is native | The operating system draws it. |
 | `accentColor` on the chat, settings and introduction window | Windows 11 draws a line around every window. In the background colour it cannot be seen. |
 | `title` tooltips are native | The windows are small, a custom tooltip would be cut off at the edge. |

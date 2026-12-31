@@ -139,7 +139,8 @@ html, body {
 .setting-group { display: flex; flex-direction: column; gap: 14px; }
 .setting-group > p:empty, .setting-copy > :is(p, span):empty, .hint:empty, .recall-storage-msg:empty { display: none; }
 
-:is(.setting-copy > span:first-child, .setting-copy > label, .k-switch-label) { color: var(--text); font-size: 13px; font-weight: 500; }
+:is(.setting-copy > span:first-child, .setting-copy > label, .k-switch-label) { font-size: 13px; font-weight: 500; }
+:is(.setting-copy > span:first-child, .setting-copy > label, .k-switch-label):not(.risky) { color: var(--text); }
 .setting-copy > :is(span, label) { display: block; }
 :is(.setting-copy p, .hint, .recall-storage-msg) { color: var(--text-3); font-size: 12px; line-height: 1.45; }
 .setting-copy > :is(p, .test-feedback) { margin-top: 2px; }

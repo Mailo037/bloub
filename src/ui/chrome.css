@@ -20,15 +20,28 @@
 /* ---------------------------------------------------------------- scroll fade */
 
 /* The edges of a scroll area fade only on the side where more content waits.
-   Driven by the scroll position itself, so it costs no script. */
+   Driven by the scroll position itself, so it costs no script.
+   Every scroll area is in one of the two lists. A surface with a colour of its own does
+   not scroll itself, it holds an area that does. Otherwise the surface would fade too. */
 @property --fade-top { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --fade-bottom { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fade-left { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fade-right { syntax: '<length>'; inherits: false; initial-value: 0px; }
 
-@keyframes scroll-fade-top { to { --fade-top: 20px; } }
-@keyframes scroll-fade-bottom { from { --fade-bottom: 20px; } }
+@keyframes scroll-fade-top { to { --fade-top: var(--fade, 20px); } }
+@keyframes scroll-fade-bottom { from { --fade-bottom: var(--fade, 20px); } }
+@keyframes scroll-fade-left { to { --fade-left: 28px; } }
+@keyframes scroll-fade-right { from { --fade-right: 28px; } }
 
+/* Up and down */
 .main-content,
 .sidebar-nav,
+.update-notes,
+.control-text > p,
+.control-text > ul,
+#standalone-input,
+#chat-input,
+#chip-row,
 .messages-container,
 .empty-state,
 .history-list,
@@ -40,6 +53,22 @@
   animation-timeline: scroll(self), scroll(self);
   animation-range: 0 32px, calc(100% - 32px) 100%;
 }
+
+/* Only a few lines high */
+#chat-input, #chip-row { --fade: 10px; }
+
+/* Sideways */
+.md-lite pre,
+.md-table-scroll {
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
+  animation: scroll-fade-left linear both, scroll-fade-right linear both;
+  animation-timeline: scroll(self inline), scroll(self inline);
+  animation-range: 0 32px, calc(100% - 32px) 100%;
+}
+
+/* In a round surface the bar ends before the corners begin. */
+:is(.control-text > *, #reply-scroll)::-webkit-scrollbar-track { margin-block: 14px; }
+:is(.md-lite pre, .md-table-scroll)::-webkit-scrollbar-track { margin-inline: 14px; }
 
 /* ---------------------------------------------------------------------- menus */
 

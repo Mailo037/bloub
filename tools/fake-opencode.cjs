@@ -83,6 +83,12 @@ async function prompt(session, blocks) {
     say(`results=${results.map((r) => (r.isError ? 'error' : 'ok')).join(',')}`)
     return { stopReason: 'end_turn' }
   }
+  if (text.includes('COMPUTER')) {
+    let last = await tool('pc_look', {})
+    for (let i = 0; i < 15 && !last.isError; i++) last = await tool('pc_click', { element: i })
+    say(last.content.map((c) => c.type === 'image' ? `[${c.data}]` : c.text).join(' '))
+    return { stopReason: 'end_turn' }
+  }
   if (text.includes('LOOP')) {
     let refused = 0
     for (let i = 0; i < 30 && !session.cancelled; i++) if ((await tool('pet_get_state', { note: `n${i}` })).isError) refused++

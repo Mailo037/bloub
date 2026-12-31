@@ -60,7 +60,7 @@ function buildRequest(req, cfg) {
   // System darf String oder Blocks sein — wir schicken schlichten Text.
   const body = {
     model: cfg.model,
-    max_tokens: req.maxTokens || 1024,
+    max_tokens: req.maxTokens || 4096,
     stream: true,
     messages: messagesToWire(req.messages)
   }

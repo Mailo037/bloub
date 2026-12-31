@@ -16,7 +16,8 @@ export default defineConfig({
         main: resolve(src, 'index.html'),
         settings: resolve(src, 'settings.html'),
         chat: resolve(src, 'chat.html'),
-        onboarding: resolve(src, 'onboarding.html')
+        onboarding: resolve(src, 'onboarding.html'),
+        control: resolve(src, 'control.html')
       }
     }
   }

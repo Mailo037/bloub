@@ -201,8 +201,6 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 @keyframes breathe { from { opacity: 0.35; } }
 
 #reply-scroll { flex: 1 1 auto; min-height: 0; margin-right: 4px; padding: 11px 6px 11px 18px; overflow: hidden auto; scrollbar-gutter: stable; font-size: 13px; line-height: 1.55; text-align: center; overscroll-behavior: contain; }
-/* The bar ends before the round corners begin. */
-#reply-scroll::-webkit-scrollbar-track { margin-block: 14px; }
 
 /* Thinking: a sweep of light over the text. Children inherit the transparency,
    otherwise strong, em and code would break it. */
@@ -218,7 +216,6 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 #reply-body.error .error-title { display: block; font-weight: 600; }
 #reply-body.error .error-hint { display: block; color: var(--text-2); font-size: 12px; }
 .status-line { font-weight: 500; }
-.truncated-note { display: block; margin-top: 3px; color: var(--text-3); font-size: 11px; }
 
 /* Structured answers read left aligned, even though short ones are centred. */
 .md-lite p { margin: 0 0 0.45em; }
@@ -237,9 +234,10 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 .md-lite hr { width: 32px; height: 4px; margin: 0.8em auto; border: 0; border-radius: var(--round); background: var(--active); }
 .md-lite a.md-link { color: var(--accent-soft); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .md-lite code { padding: 0 4px; border-radius: var(--radius-sm); background: var(--raised); font-family: var(--mono); font-size: 11.5px; }
-.md-lite pre { margin: 0.35em 0; padding: 10px 14px; overflow-x: auto; border-radius: var(--radius-sm); background: var(--bg); }
+.md-lite pre { margin: 0; padding: 6px 14px 10px; overflow-x: auto; }
 .md-lite pre code { padding: 0; background: none; white-space: pre; }
-.md-table-wrap { margin: 0.35em 0; overflow-x: auto; border-radius: var(--radius-sm); background: var(--bg); }
+.md-table-wrap { margin: 0.35em 0; overflow: hidden; border-radius: var(--radius-sm); background: var(--bg); }
+.md-table-scroll { overflow-x: auto; }
 .md-lite table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
 .md-lite :is(th, td) { padding: 6px 14px; }
 .md-lite tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--raised) 45%, transparent); }
@@ -321,7 +319,7 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 /* -------------------------------------------------------- pet menu */
 
 /* Surface and rows look like .menu in ui/chrome.css. */
-#pet-menu { position: absolute; z-index: 1000; display: flex; flex-direction: column; min-width: 168px; max-height: calc(100% - 24px); overflow-y: auto; }
+#pet-menu { position: absolute; z-index: 1000; display: flex; flex-direction: column; min-width: 168px; }
 
 /* -------------------------------------------------- monitor-id tag */
 

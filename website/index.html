@@ -233,10 +233,22 @@
   <div class="wrap split split-top">
     <div class="intro tools-intro">
       <h2>Helpful hands, on a short leash.</h2>
-      <p class="lead">Bloub can work on your machine, within limits you set. It only sees folders you grant, edits nothing until you allow it, and has no terminal unless you switch it on. One switch turns all tools off.</p>
-      <span class="tool-count" id="tool-count">6 of 7 tools enabled</span>
+      <p class="lead">Bloub can work on your machine, within limits you set. It asks before it takes the mouse, only sees folders you grant, edits nothing until you allow it, and has no terminal unless you switch it on. One switch turns all tools off.</p>
+      <div class="control" id="control-demo">
+        <span class="control-bot"><svg id="control-bot" viewBox="-130 -130 260 260" aria-hidden="true"></svg></span>
+        <span class="control-copy">
+          <strong class="control-line" id="control-title"><span>Bloub is using your PC</span></strong>
+          <span class="control-line" id="control-note"><span>Opening your music</span></span>
+        </span>
+        <button type="button" class="btn" id="control-stop">Stop<kbd>Esc</kbd></button>
+      </div>
+      <span class="tool-count" id="tool-count">7 of 8 tools enabled</span>
     </div>
     <div class="tool-list" id="tool-list">
+      <button type="button" class="tool-row" role="switch" aria-checked="true" id="control-switch">
+        <span class="tool-text"><span class="tool-name">Mouse and keyboard</span><span class="tool-desc">Clicks, types, scrolls and opens apps for you. Asks before each task, and again before it sends, buys or deletes. Never types passwords. Take the mouse and it waits, press Esc and it stops.</span></span>
+        <span class="k-track"><span class="k-knob"></span></span>
+      </button>
       <button type="button" class="tool-row" role="switch" aria-checked="true">
         <span class="tool-text"><span class="tool-name">Read &amp; edit files</span><span class="tool-desc">Only inside folders you grant. It only reads until you choose “Read and change”. Secrets stay hidden unless you allow them.</span></span>
         <span class="k-track"><span class="k-knob"></span></span>

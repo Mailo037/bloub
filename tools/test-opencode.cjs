@@ -29,14 +29,26 @@ const lastPrompt = () => logged('session/prompt').pop().params.prompt.map((b) =>
 
 const config = {
   shape: 'cercle', color: 'encre', expression: 'neutre', ballSize: 200,
-  chat: { ...chatDefaults(), backend: 'opencode', opencodePath: fakeBinary }
+  chat: { ...chatDefaults(), backend: 'opencode', opencodePath: fakeBinary, pcControl: 'never' }
 }
 const petActions = []
+/** Mouse and keyboard, without a PC behind them. */
+const pcSteps = []
+const pc = {
+  turn: ({ vision }) => ({
+    usable: true,
+    run: async (name, args) => { pcSteps.push(name); return { ok: true, content: `did ${name} ${args.element ?? ''}`.trim() } },
+    afterRound: async () => ({ text: `<screen>${pcSteps.length}</screen>`, picture: vision ? { mime: 'image/png', data: `shot${pcSteps.length}` } : null }),
+    miss() {},
+    end() { pcSteps.push('end') }
+  })
+}
 const chat = createChat({
   userData: root,
   getCfg: () => config,
   onPetAction: async (action) => { petActions.push(action) },
-  memoryFilePath: path.join(root, 'memory.json')
+  memoryFilePath: path.join(root, 'memory.json'),
+  pc
 })
 
 async function ask(text, chatId, { stopOnText } = {}) {
@@ -145,6 +157,23 @@ const tests = {
     config.chat.maxToolCallsPerTurn = 12
     assert.equal(events.filter((e) => e.type === 'note' && /^n\d/.test(e.text)).length, 3)
     assert.equal(events.at(-1).type, 'done')
+  },
+
+  'mouse and keyboard work with opencode, and only when they are on': async () => {
+    const written = () => JSON.parse(fs.readFileSync(path.join(root, 'opencode', 'opencode.json'), 'utf8')).agent.bloub.prompt
+    assert.doesNotMatch(written(), /Using the PC of the user/)
+    const id = newChat()
+    await ask('COMPUTER', id)
+    assert.match(history.loadRecords(root, 0, id)[2].content, /Using the PC is off/)
+    assert.deepEqual(pcSteps, [])
+    config.chat.pcControl = 'ask'
+    const { answer } = await ask('COMPUTER', newChat())
+    config.chat.pcControl = 'never'
+    assert.match(written(), /### Using the PC of the user/)
+    assert.doesNotMatch(written(), /desktop_screenshot/)
+    // More steps than other tools get, and with every result the screen as it is now
+    assert.deepEqual(pcSteps, ['pc_look', ...Array(15).fill('pc_click'), 'end'])
+    assert.match(answer, /^did pc_click 14\s+<screen>16<\/screen> .*\[shot16\]$/)
   },
 
   'stopping keeps the partial answer and the next message has the context': async () => {

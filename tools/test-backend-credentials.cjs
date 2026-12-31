@@ -170,6 +170,7 @@ function mainFixture(t) {
       if (name === './chat/gemini-audio.cjs') return audio
       if (name === './chat/provider.cjs') return { ...require('../electron/chat/provider.cjs'), pingProvider: async args => { calls.push({ name: 'ping', args }); return { ok: true } } }
       if (name === './chat/agent.cjs') return { createChat: () => ({}) }
+      if (name === './computer/index.cjs') return { available: () => false }
       if (name === './onboarding.cjs') return { createOnboarding: () => ({ window: () => null, tell() {}, update() {}, release() {} }) }
       if (name === './chat/transcription.cjs') return { transcribe: args => { calls.push({ name: 'cloudOrLocal', args }); return Promise.resolve({ ok: true, text: 'offline transcript' }) } }
       if (name === './speech/index.cjs') return require('../electron/speech/index.cjs')

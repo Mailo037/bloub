@@ -495,7 +495,10 @@ function renderTable(part: Extract<TextPart, { kind: 'table' }>, opts: MarkdownR
     tbody.appendChild(tr)
   }
   table.append(thead, tbody)
-  wrap.appendChild(table)
+  const scroll = document.createElement('div')
+  scroll.className = 'md-table-scroll'
+  scroll.appendChild(table)
+  wrap.appendChild(scroll)
   return wrap
 }
 

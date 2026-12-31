@@ -5,6 +5,7 @@ Notes for AI coding agents working in this repo.
 - [BUILD.md](BUILD.md): setup, commands, tests, releases.
 - [DESIGN.md](DESIGN.md): design language, tokens, motion and every exception. Read it before you touch a screen.
 - [docs/ICONS.md](docs/ICONS.md): how icons are drawn.
+- [docs/COMPUTER.md](docs/COMPUTER.md): how Bloub uses mouse, keyboard and windows.
 - `README.md` describes the product only. Technical details go into `BUILD.md`.
 
 ## Ground rules
@@ -14,6 +15,8 @@ Notes for AI coding agents working in this repo.
 - **Tokens only**: colours, radii, durations and fonts come from `src/ui/theme.css`. Never write a raw value in a component.
 - **Shared components first**: use `src/ui/kit.ts`, `src/ui/context-menu.ts` and `src/ui/icons.ts`. Do not build a second select, menu or dialog.
 - **Nothing pops**: show and hide with the `hidden` class, remove with `leave(el)`. See "Motion" in `DESIGN.md`.
+- **Soft scroll edges**: whatever scrolls fades at its edges. Add it to the list in `src/ui/chrome.css`.
+- **Risky is red**: what deletes, costs money or allows a lot is red with an exclamation mark, see "Risky" in `DESIGN.md`.
 - **Right-click menus**: a new row, card or message gets one through `attachMenu()`.
 - **Settings**: one row per setting in `src/settings.html`, saved through `updateConfig`, plain words, search words in English and German in `data-search`. See "Settings" in `DESIGN.md`.
 - **Round, no outlines**: `--round` for everything one line high, `--radius` for surfaces, no borders.
@@ -25,6 +28,11 @@ Notes for AI coding agents working in this repo.
 2. If the AI may play it, add it to `ANIMATIONS` in `electron/chat/tools.cjs`.
 3. If Bloub should play it on its own, add a trigger in `src/pet.ts` and a row to the table in `DESIGN.md`.
 4. Run `node tools/test-animations.cjs`. The landing page lists the move by itself.
+
+### Changing how Bloub uses the PC
+
+Read [docs/COMPUTER.md](docs/COMPUTER.md) first. Rules about what Bloub never does and what it
+asks for belong into `electron/computer/guard.cjs`, never into a prompt alone.
 
 ## Landing page
 
@@ -39,6 +47,7 @@ screens on purpose:
 | Chat window showcase | `src/chat.html`, `src/chat.css` |
 | Models | `electron/chat/provider.cjs`, `electron/chat/protocols/*`, `electron/chat/opencode/` |
 | Agent tools | `electron/chat/tools.cjs` |
+| Agent tools, the bar while Bloub uses the PC | `src/control.html`, `src/control.css` |
 | Menu | `src/ui/chrome.css` |
 | Switches, buttons | `src/ui/kit.css` |
 | Colors, radii, durations, fonts | imported from `src/ui/theme.css`, nothing to copy |

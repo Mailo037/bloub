@@ -1,6 +1,6 @@
 /** Settings, Activity: what Bloub notes about your day on this PC. */
 import type { PetBridge, PetConfigShape } from './shared'
-import { confirmDialog, createSelect, createSwitch, feedback } from './ui/kit'
+import { confirmDialog, createSelect, createSwitch, feedback, sayRisky } from './ui/kit'
 
 const ADDON_URL = 'https://github.com/Mailo037/bloub/releases/tag/bloub-link-v1.0.0'
 
@@ -90,6 +90,7 @@ export function setupRecall(bridge: PetBridge, getConfig: () => PetConfigShape):
     })
   })
 
+  sayRisky(element('recall-purge-label'), 'Delete everything')
   button('recall-purge-btn').addEventListener('click', async () => {
     const yes = await confirmDialog({
       title: 'Delete all recorded activity?',

@@ -1,0 +1,61 @@
+name: PC control on Windows
+
+# Mouse, keyboard and windows only work on real Windows. This tests the helper there,
+# and then the whole app with a replaced AI, whenever one of the files changes.
+
+on:
+  push:
+    paths:
+      - 'electron/computer/**'
+      - 'package.json'
+      - 'tools/test-computer-*.cjs'
+      - 'tools/computer-test-window.ps1'
+      - 'src/control.*'
+      - '.github/workflows/computer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: computer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: node tools/test-computer-host.cjs
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: node tools/test-computer.cjs
+      - run: pnpm exec electron tools/test-computer-bar.cjs
+      - name: The whole app
+        run: |
+          mkdir shots
+          pnpm exec electron tools/test-computer-app.cjs
+        env:
+          SHOTS: shots
+      - name: The packed app finds its helper
+        if: always()
+        shell: bash
+        run: |
+          pnpm run pack
+          ELECTRON_RUN_AS_NODE=1 "release/win-unpacked/Bloub Pet.exe" -e "
+            const { createHost } = require(require('path').resolve('release/win-unpacked/resources/app.asar/electron/computer/host.cjs'))
+            createHost().call('windows').then(({ windows }) => { console.log('ok   packed,', windows.length, 'windows'); process.exit(0) }, (error) => { console.error(error); process.exit(1) })"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
+          if-no-files-found: ignore

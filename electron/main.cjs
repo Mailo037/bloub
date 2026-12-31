@@ -32,6 +32,7 @@ const recallSpool = require('./recall/spool.cjs')
 const browserLinkMod = require('./recall/browser-link.cjs')
 const geminiAudio = require('./chat/gemini-audio.cjs')
 const { createSpeech } = require('./speech/index.cjs')
+const computer = require('./computer/index.cjs')
 const { createCredentialStore, trustedProvider, publicConfig, mergeRendererConfig, writeConfigAtomic, GEMINI_BASE_URL } = require('./credentials.cjs')
 
 Menu.setApplicationMenu(null)
@@ -1452,6 +1453,44 @@ ipcMain.on('pet:custom-anim-done', (_e, id) => {
   }
 })
 
+/* ------------------------------------------------------- using the PC */
+
+/** Runs in a page: would Enter send, save or answer something there? */
+const WAITS_FOR_ENTER = `(() => {
+  const at = document.activeElement
+  const typed = at?.isContentEditable || (at?.matches('textarea, input:not([type]), input[type="text"], input[type="search"], input[type="password"], input[type="url"], input[type="email"], input[type="number"]') && at.value.trim())
+  return !!typed || !!document.querySelector('.k-overlay:not(.leaving) .k-dialog, #attachment-tray:not(.hidden) > :not(.leaving), .chip.clickable:not(.leaving)')
+})()`
+
+let pcControl = null
+/** What the pet wants: true lets the mouse through to the desktop. */
+let petLetsThrough = false
+
+/** Mouse and keyboard for the AI, null where that does not work. Nothing starts before the first use. */
+function getPcControl() {
+  if (!pcControl && computer.available()) {
+    pcControl = computer.createPcControl({
+      electron: { BrowserWindow, screen, globalShortcut, ipcMain, desktopCapturer, powerMonitor, shell },
+      options: (extra) => overlayWindowOptions({
+        ...extra,
+        webPreferences: { preload: rendererPreload(), contextIsolation: true, nodeIntegration: false }
+      }),
+      load: (window, file) => { applyOverlayChrome(window); loadRenderer(window, file) },
+      windows: () => ({ pet: win, others: [chatWin, settingsWin, onboarding.window()] }),
+      petIgnores: () => petLetsThrough,
+      onStop: () => getChat().abort(),
+      openUrl: (url) => (/^ms-settings:/i.test(url) ? shell.openExternal(url) : openSafeExternal(url)),
+      ownShortcuts: () => [activeHotkey, 'Ctrl+Alt+P'],
+      drafting: async () => {
+        const focused = BrowserWindow.getFocusedWindow()
+        const pages = focused ? [focused] : [win, chatWin, settingsWin, onboarding.window()].filter((window) => window && !window.isDestroyed() && window.isVisible())
+        return (await Promise.all(pages.map((window) => window.webContents.executeJavaScript(WAITS_FOR_ENTER)))).some(Boolean)
+      }
+    })
+  }
+  return pcControl
+}
+
 let chat = null
 
 function getChat() {
@@ -1511,7 +1550,8 @@ function getChat() {
         }
       },
       takeScreenshot,
-      onDrawPath: (payload) => drawPathOnScreen(payload)
+      onDrawPath: (payload) => drawPathOnScreen(payload),
+      pc: getPcControl()
     })
   }
   return chat
@@ -1824,6 +1864,7 @@ function registerHotkeys() {
   }
   // Recall-Pause-Hotkey (Default Ctrl+Alt+P): friert Aufnahme sofort ein.
   globalShortcut.register('Ctrl+Alt+P', () => toggleRecallPause())
+  pcControl?.bar.keepShortcuts()
 }
 
 /* Push-to-Talk: pttHotkey (Default Alt+X) im fokussierten Pet-Fenster ->
@@ -2527,7 +2568,9 @@ ipcMain.on('pet:dragEnd', () => {
 // when it comes back over the ball.
 ipcMain.on('pet:setIgnore', (_e, ignore) => {
   if (!win) return
-  win.setIgnoreMouseEvents(!!ignore, { forward: true })
+  petLetsThrough = !!ignore
+  if (pcControl) pcControl.bar.petMouse()
+  else win.setIgnoreMouseEvents(petLetsThrough, { forward: true })
 })
 
 /* --------------------------------------- globaler Cursor-Follow (Multi-Monitor) */
@@ -3193,6 +3236,7 @@ function requestQuit() {
   // Laufende Agent-Arbeit sauber beenden: Provider-Stream + Tool-Calls abbrechen
   if (chat) chat.abort()
   opencode.shutdown({ now: true })
+  pcControl?.close()
   // Custom-Animation-Waiter freigeben, damit kein Promise haengen bleibt
   for (const resolve of customAnimWaiters.values()) resolve()
   customAnimWaiters.clear()

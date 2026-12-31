@@ -682,7 +682,8 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
         scheduleStreamRender()
         break
       case 'done': {
-        if (stopTimer) {
+        // Esc and the bar on the screen stop it from outside.
+        if (stopTimer || ev.truncated) {
           finishStopped()
           break
         }
@@ -691,12 +692,6 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
           // Fehler bleibt sichtbar
         } else if (buffer) {
           renderReply()
-          if (ev.truncated) {
-            const note = document.createElement('span')
-            note.className = 'truncated-note'
-            note.textContent = '[truncated]'
-            replyBody.appendChild(note)
-          }
         } else {
           replyBody.replaceChildren(document.createTextNode("Bloub didn't answer this time. Try again. If it keeps happening, check Settings → AI model."))
         }

@@ -29,7 +29,9 @@
       "output": "release"
     },
     "asarUnpack": [
-      "node_modules/sherpa-onnx-*/**"
+      "node_modules/sherpa-onnx-*/**",
+      "electron/computer/*.ps1",
+      "electron/computer/*.cs"
     ],
     "files": [
       "dist-renderer/**/*",

@@ -34,6 +34,10 @@ function isSecretName(basename) {
   )
 }
 
+/** Bloub's own settings hold what it may do. Only the person changes them. */
+const isOwnSettings = (basename) => basename.toLowerCase().startsWith('bloub-pet.config.json')
+const OWN_SETTINGS = { ok: false, content: "These are Bloub's own settings. Only the user can change them, in the settings window.", isError: true }
+
 /* --------------------------------------------------------- schema-check */
 
 /**
@@ -396,6 +400,7 @@ const FS_WRITE = defineTool({
     if (denied) return denied
     const res = resolveWithinGrants(ctx.grants, args.path)
     if (!res.ok) return { ok: false, content: res.error, isError: true }
+    if (isOwnSettings(path.basename(res.resolved))) return OWN_SETTINGS
     if (isSecretName(path.basename(res.resolved)) && !res.grant.allowSecrets) {
       return { ok: false, content: 'secret file refused. The user can turn on "Secret files" for this folder in Settings → Permissions', isError: true }
     }
@@ -434,6 +439,7 @@ const FS_EDIT = defineTool({
     if (denied) return denied
     const res = resolveWithinGrants(ctx.grants, args.path)
     if (!res.ok) return { ok: false, content: res.error, isError: true }
+    if (isOwnSettings(path.basename(res.resolved))) return OWN_SETTINGS
     if (isSecretName(path.basename(res.resolved)) && !res.grant.allowSecrets) {
       return { ok: false, content: 'secret file refused. The user can turn on "Secret files" for this folder in Settings → Permissions', isError: true }
     }
@@ -1301,13 +1307,20 @@ const CHAT_SET_TITLE = defineTool({
   }
 })
 
+/** Mouse, keyboard and windows. The steps themselves are in electron/computer/control.cjs. */
+const PC_TOOLS = require('../computer/tools.cjs').PC_TOOLS.map((tool) => defineTool({
+  ...tool,
+  execute: (args, ctx) => ctx?.pc?.run(tool.name, args) ??
+    { ok: false, content: 'Using the PC is off. The user can turn it on in Settings → Permissions → "Mouse and keyboard".', isError: true }
+}))
+
 const PET_TOOLS = [PET_GET_STATE, PET_SET_SHAPE, PET_SET_EXPRESSION, PET_ANIMATE, PET_STOP_ANIMATION, PET_SET_COLOR, PET_SET_SIZE, PET_CUSTOM_ANIMATE, PET_DRAW_PATH]
 const SYS_TOOLS = [SYS_INFO, SYS_FOCUSED_APP, SYS_MEDIA_INFO, SYS_SCREENSHOT, SHELL_EXEC, CHAT_SET_TITLE]
 const MEMORY_TOOLS = [MEMORY_WRITE, MEMORY_GET]
 const FS_READ_TOOLS = [FS_TREE, FS_READ, FS_SEARCH]
 const FS_WRITE_TOOLS = [FS_WRITE, FS_EDIT]
 const FS_TOOLS = [...FS_READ_TOOLS, ...FS_WRITE_TOOLS]
-const ALL_TOOLS = [...PET_TOOLS, ...SYS_TOOLS, ...MEMORY_TOOLS, ...FS_TOOLS]
+const ALL_TOOLS = [...PET_TOOLS, ...SYS_TOOLS, ...PC_TOOLS, ...MEMORY_TOOLS, ...FS_TOOLS]
 
 // Recall-Tools kommen aus dem eigenen Modul (kein Zirkelbezug: die pruefen
 // ihren Aktiv-Zustand selbst ueber den Orchestrator und antworten mit
@@ -1347,11 +1360,13 @@ function actionAllowed(actions, category) {
  * none -> gar keine FS-Tools, read -> nur lesen, readwrite -> lesen + schreiben.
  * System-Tools (info/app/media/screenshot) sind immer verfuegbar; shell_exec nur,
  * wenn der User Terminal-Zugriff aktiviert hat; Memory-Tools nur bei memoryEnabled.
+ * `pc`: mouse and keyboard, with their own view of the screen instead of a screenshot.
  */
 function TOOLS_FOR_MODEL(grants, fileAccess = 'read', opts = {}) {
   const acts = opts.actions || {}
   const petTools = PET_TOOLS.filter((t) => actionAllowed(acts, ACTION_OF_PET_TOOL.get(t.name)))
-  const tools = [...petTools, ...SYS_TOOLS.filter((t) => t.name !== 'shell_exec')]
+  const tools = [...petTools, ...SYS_TOOLS.filter((t) => t.name !== 'shell_exec' && !(opts.pc && t === SYS_SCREENSHOT))]
+  if (opts.pc) tools.push(...PC_TOOLS)
   if (opts.shellEnabled) tools.push(SHELL_EXEC)
   if (opts.memoryEnabled) tools.push(...MEMORY_TOOLS)
   if (grants && grants.length > 0 && fileAccess !== 'none') {
@@ -1380,10 +1395,14 @@ async function executeTool(name, argsJson, grantsOrCtx) {
   try {
     args = JSON.parse(argsJson || '{}')
   } catch (err) {
+    if (PC_TOOLS.includes(tool)) ctxEarly.pc?.miss()
     return { ok: false, content: `invalid JSON arguments: ${err?.message ?? err}`, isError: true }
   }
   const check = validateArgs(tool.parameters, args)
-  if (!check.ok) return { ok: false, content: `invalid arguments: ${check.error}`, isError: true }
+  if (!check.ok) {
+    if (PC_TOOLS.includes(tool)) ctxEarly.pc?.miss()
+    return { ok: false, content: `invalid arguments: ${check.error}`, isError: true }
+  }
 
   const ctx = Array.isArray(grantsOrCtx) ? { grants: grantsOrCtx } : (grantsOrCtx || {})
   let result
@@ -1408,6 +1427,7 @@ module.exports = {
   PET_TOOLS,
   FS_TOOLS,
   ALL_TOOLS,
+  PC_TOOLS,
   TOOLS_FOR_MODEL,
   executeTool,
   petStateFromConfig

@@ -29,7 +29,8 @@ pnpm run dev        # Vite dev server and Electron together
 | Path | Holds |
 |---|---|
 | `electron/` | main process, preload, chat agent and tools, activity recall |
-| `src/` | the four windows: pet (`index.html`), chat (`chat.html`), settings (`settings.html`), introduction (`onboarding.html`) |
+| `electron/computer/` | using mouse, keyboard and windows, see [docs/COMPUTER.md](docs/COMPUTER.md) |
+| `src/` | the windows: pet (`index.html`), chat (`chat.html`), settings (`settings.html`), introduction (`onboarding.html`), the bar while Bloub uses the PC (`control.html`) |
 | `src/ui/` | design tokens and shared components |
 | `vendor/bot/` | avatar engine, shapes, colours, animations |
 | `website/` | landing page |
@@ -54,6 +55,8 @@ node tools/test-recall-pause.cjs          # nothing is recorded while it is off 
 node tools/test-recall-index.cjs          # the search index of the activity
 node tools/test-search-stop.cjs           # a long file search can be stopped
 node tools/test-chat-tools.cjs            # expects Windows paths
+node tools/test-computer.cjs              # using the PC: rules, steps, questions, Stop. Mouse and windows are replaced
+node tools/test-computer-host.cjs         # the helper with real windows, only on Windows
 ```
 
 Electron, after `pnpm run build`:
@@ -75,6 +78,8 @@ pnpm exec electron tools/test-settings-search.cjs      # every setting can be fo
 pnpm exec electron tools/test-settings-controls.cjs    # shortcuts, speech models, folders, recordings
 pnpm exec electron tools/test-settings-sidebar.cjs
 pnpm exec electron tools/test-settings-credentials.cjs   # needs the system's encryption
+pnpm exec electron tools/test-computer-bar.cjs        # the bar while Bloub uses the PC
+pnpm exec electron tools/test-computer-app.cjs        # the whole app moves the real mouse, only on Windows
 ```
 
 Against a running app (`pnpm exec electron . --remote-debugging-port=9222`):
@@ -83,6 +88,8 @@ Against a running app (`pnpm exec electron . --remote-debugging-port=9222`):
 node tools/test-drag-smoothing.cjs
 node tools/test-pet-recovery.cjs
 ```
+
+`.github/workflows/computer.yml` runs the four `test-computer` files on real Windows.
 
 With a real speech model (several hundred MB to download) and a recording of your own, mono
 WAV with 16 kHz:
