@@ -288,6 +288,43 @@ test('a key can be tried before it is saved and only goes to its own service', a
   assert.equal(f.calls.at(-1).args.baseUrl, 'https://custom.invalid/v1')
 })
 
+test('settings with gpt-4o-mini, which OpenAI switches off, move on to its replacement', async t => {
+  const f = mainFixture(t)
+  const openai = { baseUrl: 'https://api.openai.com/v1', protocol: 'openai-completions' }
+  const own = { baseUrl: 'http://localhost:1234/v1', protocol: 'openai-completions', model: 'gpt-4o-mini' }
+  const load = chat => {
+    fs.writeFileSync(path.join(f.dir, 'bloub-pet.config.json'), JSON.stringify({ chat }))
+    vm.runInContext("agentMod.chatDefaults = () => ({}); recallMod.recallDefaults = () => ({}); syncSystemDriveGrant = applyAutoStart = () => {}; loadConfig()", f.context)
+    return JSON.parse(JSON.stringify(f.config().chat))
+  }
+  let chat = load({ ...openai, model: 'gpt-4o-mini', verbosity: 'brief', modelProfiles: [{ ...openai, model: 'gpt-4o-mini', models: ['gpt-4o-mini', 'gpt-5.6-terra', 'gpt-6-luna'] }, { ...own, models: ['gpt-4o-mini'] }] })
+  assert.equal(chat.model, 'gpt-6-luna')
+  assert.equal(chat.verbosity, 'brief')
+  assert.deepEqual(chat.modelProfiles.map(p => [p.model, p.models]), [['gpt-6-luna', ['gpt-6-luna', 'gpt-5.6-terra']], ['gpt-4o-mini', ['gpt-4o-mini']]])
+  assert.equal(load(own).model, 'gpt-4o-mini', 'another service may still have it')
+  assert.equal(load({ ...openai, model: 'gpt-5.6-terra' }).model, 'gpt-5.6-terra')
+  load({ ...openai, model: 'gpt-4o-mini' })
+  f.invoke('provider:set-api-key', 'openai', 'fake-openai')
+  assert.equal((await f.invoke('chat:models')).find(m => m.id === 'gpt-6-luna').name, 'GPT-6 Luna')
+})
+
+test('OpenAI gets the request its models want, other services the common one', () => {
+  const { buildRequest, pingRequest } = require('../electron/chat/protocols/openai-completions.cjs')
+  const request = { messages: [{ role: 'user', content: 'Hi' }], tools: [{ name: 'fs_read', description: '', parameters: {} }], maxTokens: 16 }
+  const sent = (baseUrl, model) => [buildRequest(request, { baseUrl, model }), pingRequest({ baseUrl, model })]
+    .map(({ body }) => [body.max_tokens, body.max_completion_tokens, body.reasoning_effort])
+  const both = value => [value, value]
+  assert.deepEqual(sent('https://api.openai.com/v1', 'gpt-6-luna'), both([undefined, 16, 'none']))
+  assert.deepEqual(sent('https://api.openai.com/v1', 'gpt-5.6-terra'), both([undefined, 16, undefined]))
+  assert.deepEqual(sent(`${GEMINI_BASE_URL}/openai`, 'gemini-2.5-flash'), both([16, undefined, undefined]))
+  assert.deepEqual(sent('http://localhost:1234/v1', 'gpt-6-luna'), both([16, undefined, undefined]))
+  const { chatDefaults, supportsVision } = require('../electron/chat/agent.cjs')
+  const { PRESETS } = require('../electron/chat/saved-models.cjs')
+  const { baseUrl, protocol, model } = chatDefaults()
+  assert.deepEqual({ baseUrl, protocol, model, name: 'GPT-6 Luna' }, PRESETS[0])
+  assert.ok(PRESETS.every(p => supportsVision(p.model)), 'the models Bloub starts with see pictures')
+})
+
 test('main rejects Gemini TTS for OpenAI voice selection before calling provider', async t => {
   const f = mainFixture(t)
   f.invoke('provider:set-api-key', 'gemini', 'fake-gemini')

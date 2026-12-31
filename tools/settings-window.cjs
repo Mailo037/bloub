@@ -6,7 +6,7 @@ const path = require('node:path')
 if (process.type === 'renderer') {
   let config = {
     ballSize: 200, expression: 'neutre', shape: 'cercle', color: 'bleu', eventsEnabled: true,
-    chat: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', protocol: 'openai-completions', chatHotkey: 'Super+Alt+X', verbosity: 'balanced', fileAccess: 'read', autoPilot: 'silent', grants: [] },
+    chat: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-6-luna', protocol: 'openai-completions', chatHotkey: 'Super+Alt+X', verbosity: 'balanced', fileAccess: 'read', autoPilot: 'silent', grants: [] },
     audio: { liveProvider: 'gemini', pttHotkey: 'Alt+X' },
     recall: { enabled: true, browserLink: 'extension' }
   }

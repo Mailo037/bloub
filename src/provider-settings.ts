@@ -5,7 +5,7 @@ import type { PetBridge, PetConfigShape } from './shared'
 export type Provider = 'openai' | 'gemini'
 type ChatProvider = Provider | 'custom'
 export const presets = {
-  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', protocol: 'openai-completions' },
+  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-6-luna', protocol: 'openai-completions' },
   gemini: { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', protocol: 'openai-completions' }
 }
 const element = (id: string) => document.getElementById(id)!

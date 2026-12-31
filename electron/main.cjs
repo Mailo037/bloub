@@ -417,7 +417,7 @@ function loadConfig() {
     config = { ...fallback, onboarded: !!module.parent?.filename }
   }
   // chat-Abschnitt tief verschmelzen, damit neue Schluessel nach Updates da sind
-  config.chat = { ...agentMod.chatDefaults(), ...(config.chat ?? {}) }
+  config.chat = savedModels.replaceOldModels({ ...agentMod.chatDefaults(), ...(config.chat ?? {}) })
   if (!Array.isArray(config.chat.grants)) config.chat.grants = []
   // recall-Abschnitt ebenso (OFF by default — nichts vor Consent)
   config.recall = { ...recallMod.recallDefaults(), ...(config.recall ?? {}) }
