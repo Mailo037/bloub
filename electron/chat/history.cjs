@@ -585,7 +585,7 @@ async function generateAndSetTitle(userData, chatId, cfg, force = false) {
     if (!firstUserText) return chat.title
 
     let newTitle = null
-    if (cfg && cfg.baseUrl) {
+    if (cfg && (cfg.baseUrl || provider.usesOpencode(cfg))) {
       try {
         newTitle = await provider.requestTitle(cfg, firstUserText)
       } catch {

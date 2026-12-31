@@ -1,5 +1,5 @@
 import { chevron } from './ui/icons'
-import { getBridge, whenVisible } from './shared'
+import { EFFORT_LABELS, getBridge, whenVisible } from './shared'
 export function initModelSelector(bridge: ReturnType<typeof getBridge>) {
   const root = document.getElementById('model-selector-slot')
   if (!root) return
@@ -15,19 +15,24 @@ export function initModelSelector(bridge: ReturnType<typeof getBridge>) {
   let loadVersion = 0
   let selected = ''
   let effort = ''
-  const labels: Record<string, string> = { off: 'Instant', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high' }
+  let listOpen = false
+  let shown = ''
+  const labels = EFFORT_LABELS
   const close = () => { popup.classList.add('hidden'); trigger.setAttribute('aria-expanded', 'false') }
   async function save(model: string, level: string) {
+    listOpen = false
+    shown = ''
     const result = await bridge.selectChatModel?.(model, level)
     if (!result?.ok) throw new Error(result?.error || 'Could not save selection')
     selected = model; effort = level
     await load()
   }
   function render(list = false) {
+    listOpen = list
     const model = models.find(m => m.key === selected)
     const label = document.createElement('span')
     label.className = 'effort-trigger-label'
-    label.textContent = model?.levels.length ? labels[effort] || 'Reasoning effort' : model?.name || selected || 'Model'
+    label.textContent = model?.levels.length && effort !== 'default' ? labels[effort] || 'Reasoning effort' : model?.name || selected || 'Model'
     trigger.title = `${model?.name || selected || 'Model'} · Model and reasoning effort · Ctrl+Shift+M`
     trigger.replaceChildren(label, chevron())
     popup.replaceChildren()
@@ -51,7 +56,7 @@ export function initModelSelector(bridge: ReturnType<typeof getBridge>) {
         option.className = 'model-option'
         option.textContent = m.name + (m.key === selected ? ' ✓' : '')
         option.title = `${m.providerName} · ${m.id}`
-        option.onclick = () => void save(m.key, m.levels.includes(effort) ? effort : m.levels.includes('medium') ? 'medium' : m.levels[0] || '').catch(showError)
+        option.onclick = () => void save(m.key, m.levels.includes(effort) ? effort : m.levels.includes('default') ? 'default' : m.levels.includes('medium') ? 'medium' : m.levels[0] || '').catch(showError)
         popup.append(option)
       }
     } else {
@@ -87,7 +92,7 @@ export function initModelSelector(bridge: ReturnType<typeof getBridge>) {
     }
   }
   function showError() { trigger.title = 'Could not save selection'; }
-  trigger.onclick = () => { const open = popup.classList.contains('hidden'); popup.classList.toggle('hidden', !open); trigger.setAttribute('aria-expanded', String(open)); if (open) render() }
+  trigger.onclick = () => { const open = popup.classList.contains('hidden'); popup.classList.toggle('hidden', !open); trigger.setAttribute('aria-expanded', String(open)); if (open) { render(); void load(true).catch(showError) } }
   // Rendering another view removes the clicked button. The original event path
   // still identifies this as an inside click after that DOM replacement.
   document.addEventListener('click', e => { if (!e.composedPath().includes(root)) close() })
@@ -95,15 +100,24 @@ export function initModelSelector(bridge: ReturnType<typeof getBridge>) {
     if (e.key === 'Escape') close()
     if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'm') { e.preventDefault(); trigger.click(); popup.querySelector<HTMLInputElement>('input')?.focus() }
   })
-  async function load() {
+  /** `start`: the menu is open and wants the current list from opencode. */
+  async function load(start = false) {
     const version = ++loadVersion
     const cfg = await bridge.getConfig()
-    const rows = await bridge.listChatModels?.() || []
+    const rows = await bridge.listChatModels?.({ start }) || []
     if (version !== loadVersion) return
     models = rows
-    const current = models.find(m => m.id === cfg.chat?.model && m.protocol === cfg.chat?.protocol && m.baseUrl.replace(/\/$/, '') === (cfg.chat?.baseUrl || '').replace(/\/$/, ''))
-    selected = current?.key || ''; effort = cfg.chat?.reasoningLevel || ''
-    render()
+    const local = cfg.chat?.backend === 'opencode'
+    // Without a chosen model opencode's automatic one is active: it carries the levels.
+    const current = local
+      ? models.find(m => m.protocol === 'opencode' && (cfg.chat?.opencodeModel ? m.id === cfg.chat.opencodeModel : m.automatic))
+      : models.find(m => m.id === cfg.chat?.model && m.protocol === cfg.chat?.protocol && m.baseUrl.replace(/\/$/, '') === (cfg.chat?.baseUrl || '').replace(/\/$/, ''))
+    selected = current?.key || ''; effort = (local ? cfg.chat?.opencodeEffort || 'default' : cfg.chat?.reasoningLevel) || ''
+    // Nothing new: leave an open menu alone instead of rebuilding it under the cursor.
+    const state = JSON.stringify([rows, selected, effort])
+    if (state === shown) return
+    shown = state
+    render(listOpen && !popup.classList.contains('hidden'))
   }
   bridge.onConfigChanged(whenVisible(() => { void load().catch(showError) }))
   void load().catch(showError)

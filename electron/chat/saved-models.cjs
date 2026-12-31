@@ -69,4 +69,35 @@ function editModels(chat, action, id) {
   } else throw new Error('Unknown model action.')
   return { ...chat, modelProfiles: rows }
 }
-module.exports = { profiles, remember, rememberTransition, choices, choiceKey, editModels, PRESETS }
+/** Settings that decide whether and how the local opencode answers. */
+function opencodeFields(chat = {}) {
+  return {
+    backend: chat.backend === 'opencode' ? 'opencode' : 'api',
+    opencodePath: chat.opencodePath || '',
+    opencodeModel: chat.opencodeModel || '',
+    opencodeEffort: chat.opencodeEffort || ''
+  }
+}
+/** Chat menu rows for the models the local opencode offers. */
+function opencodeChoices(chat, status) {
+  const row = (id, name, providerName, levels = []) => ({
+    key: JSON.stringify(['opencode', id]), id, name, provider: 'opencode', providerName: providerName ? `opencode · ${providerName}` : 'opencode',
+    baseUrl: '', protocol: 'opencode', levels, automatic: id === status.automatic
+  })
+  const efforts = status.levels.filter(level => level !== 'default')
+  const levels = efforts.length ? ['default', ...efforts] : []
+  const selected = modelId(chat.opencodeModel) || status.automatic
+  const rows = status.models.map(m => row(m.id, m.name, m.providerName, m.id === selected ? levels : []))
+  // Not running or not offered right now: keep the chosen model visible.
+  if (selected && !rows.some(m => m.id === selected)) rows.unshift(row(selected, selected.split('/').slice(1).join('/') || selected, selected.split('/')[0]))
+  // Not started yet and nothing chosen: opencode picks the model later.
+  if (!rows.length) rows.push(row('', 'opencode', ''))
+  return rows
+}
+/** Config change for a picked row from the chat menu. */
+function selection(row, level) {
+  const picked = row.levels.includes(level) ? level : ''
+  if (row.provider === 'opencode') return { backend: 'opencode', opencodeModel: row.id, opencodeEffort: picked }
+  return { backend: 'api', baseUrl: row.baseUrl, protocol: row.protocol, model: row.id, reasoningLevel: picked }
+}
+module.exports = { opencodeFields, opencodeChoices, selection, profiles, remember, rememberTransition, choices, choiceKey, editModels, PRESETS }

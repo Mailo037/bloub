@@ -23,6 +23,7 @@ const agentMod = require('./chat/agent.cjs')
 const history = require('./chat/history.cjs')
 const toolsMod = require('./chat/tools.cjs')
 const provider = require('./chat/provider.cjs')
+const opencode = require('./chat/opencode/index.cjs')
 const recallMod = require('./recall/orchestrator.cjs')
 const shellHook = require('./recall/shell-hook.cjs')
 const recallStore = require('./recall/store.cjs')
@@ -775,6 +776,11 @@ function closeSettings() {
 /* ------------------------------------------------------- chat window */
 
 function openChatWindow() {
+  // opencode braucht ein bis drei Sekunden: vor der ersten Nachricht starten
+  if (provider.usesOpencode(config.chat)) {
+    getChat()
+    void opencode.warmUp(config.chat).then(started => { if (started) broadcastConfig() })
+  }
   if (chatWin && !chatWin.isDestroyed()) {
     if (chatWin.isMinimized()) chatWin.restore()
     chatWin.show()
@@ -1542,6 +1548,11 @@ function classifyDroppedPath(p) {
   return { kind: 'unknown', name: path.basename(p), path: p, size: st.size }
 }
 
+/** opencode kennt seine Modelle selbst und meldet, wenn eines keine Bilder sieht. */
+function chatSeesImages() {
+  return provider.usesOpencode(config.chat) || agentMod.supportsVision(config.chat.model)
+}
+
 /**
  * Dateien anhaengen. Vom Pet (Drop auf den Ball) mit Vortex + automatischer
  * Inspektion; aus dem Chatfenster mit { inspect: false } — dort landen die
@@ -1580,7 +1591,7 @@ ipcMain.handle('chat:attach', (_e, paths, opts) => {
       absorbedSomething = true
     } else {
       const id = `a${chatState.nextAttachmentId++}`
-      const visionOk = info.kind !== 'image' || agentMod.supportsVision(config.chat.model)
+      const visionOk = info.kind !== 'image' || chatSeesImages()
       chatState.attachments.set(id, { ...info, id })
       chips.push({
         kind: info.kind,
@@ -1644,7 +1655,7 @@ ipcMain.handle('chat:attach-data', (_e, payload) => {
     fs.writeFileSync(file, buf)
     const name = String(payload?.name || '').trim().slice(0, 120) || `pasted-image${ext}`
     chatState.attachments.set(id, { kind: 'image', id, name, path: file, size: buf.length, temp: true })
-    const visionOk = agentMod.supportsVision(config.chat.model)
+    const visionOk = chatSeesImages()
     return { ok: true, chip: { kind: 'image', id, name, size: buf.length, note: visionOk ? undefined : 'needs vision model' } }
   } catch (err) {
     return { ok: false, error: err?.message || String(err) }
@@ -1667,7 +1678,7 @@ async function buildUserParts(text, attachmentIds) {
           text: `\n\n[attached file: ${att.name}]\n${capped.toString('utf8')}${buf.length > ATTACH_TEXT_MAX ? '\n[file truncated]' : ''}`
         })
       } else if (att.kind === 'image') {
-        if (agentMod.supportsVision(config.chat.model)) {
+        if (chatSeesImages()) {
           const ext = path.extname(att.path).toLowerCase()
           const mime = ext === '.png' ? 'image/png' : ext === '.gif' ? 'image/gif' : ext === '.webp' ? 'image/webp' : 'image/jpeg'
           parts.push({ type: 'image', mime, data: fs.readFileSync(att.path).toString('base64') })
@@ -1839,11 +1850,24 @@ ipcMain.on('chat:abort', (_e, payload) => {
 })
 
 const savedModels = require('./chat/saved-models.cjs')
-async function configuredModels() {
-  const rows = savedModels.choices(config.chat, name => credentials.providerStatus(name).hasKey)
-  return require('./chat/model-catalog.cjs').describeChoices(rows)
+
+/** opencode-Status fuer Settings und Modellmenue. Der Prompt kommt vom Chat-Controller. */
+function opencodeStatus(options) {
+  getChat()
+  return opencode.status(config.chat, options)
 }
-ipcMain.handle('chat:models', configuredModels)
+
+async function configuredModels({ start = false } = {}) {
+  const rows = await require('./chat/model-catalog.cjs').describeChoices(
+    savedModels.choices(config.chat, name => credentials.providerStatus(name).hasKey))
+  // Im Menue nur, wenn der User opencode nutzt oder schon eingerichtet hat.
+  const active = provider.usesOpencode(config.chat)
+  if (!active && !config.chat.opencodeModel) return rows
+  return [...savedModels.opencodeChoices(config.chat, await opencodeStatus({ start: start && active })), ...rows]
+}
+ipcMain.handle('opencode:status', (_e, options) => opencodeStatus({ start: !!options?.start, refresh: !!options?.refresh }))
+// `start`: das Menue wird geoeffnet und braucht die aktuelle Liste von opencode
+ipcMain.handle('chat:models', (_e, options) => configuredModels({ start: !!options?.start }))
 ipcMain.handle('chat:edit-models', (_e, action, id) => {
   try {
     const next = { ...config, chat: savedModels.editModels(config.chat, action, id) }
@@ -1856,7 +1880,7 @@ ipcMain.handle('chat:edit-models', (_e, action, id) => {
 ipcMain.handle('chat:select-model', async (_e, key, level) => {
   const row = (await configuredModels()).find(m => m.key === key)
   if (!row) return { ok: false, error: 'This model is no longer configured.' }
-  const next = mergeRendererConfig(config, { chat: { baseUrl: row.baseUrl, protocol: row.protocol, model: row.id, reasoningLevel: row.levels.includes(level) ? level : '' } })
+  const next = mergeRendererConfig(config, { chat: savedModels.selection(row, level) })
   next.chat.modelProfiles = savedModels.rememberTransition(config.chat, next.chat)
   if (!saveConfigNow(next)) return { ok: false, error: 'Could not save model selection.' }
   config = next
@@ -1875,15 +1899,20 @@ ipcMain.handle('chat:select', (_e, id) => {
 })
 ipcMain.handle('chat:rename', (_e, id, title) => history.renameChat(app.getPath('userData'), id, title, true))
 ipcMain.handle('chat:archive', (_e, id) => history.archiveChat(app.getPath('userData'), id))
-ipcMain.handle('chat:delete', (_e, id) => history.deleteChat(app.getPath('userData'), id))
+ipcMain.handle('chat:delete', (_e, id) => {
+  opencode.forget(id)
+  return history.deleteChat(app.getPath('userData'), id)
+})
 ipcMain.handle('chat:search', (_e, query) => history.searchChats(app.getPath('userData'), query))
 ipcMain.handle('chat:regenerate-title', async (_e, id) => {
   const cfgChat = {
     baseUrl: config.chat.baseUrl,
     protocol: config.chat.protocol,
     model: config.chat.model,
-    apiKey: getApiKey()
+    apiKey: getApiKey(),
+    ...savedModels.opencodeFields(config.chat)
   }
+  getChat()
   return history.generateAndSetTitle(app.getPath('userData'), id, cfgChat)
 })
 ipcMain.handle('chat:get-active', () => history.getActiveChatId(app.getPath('userData')))
@@ -1907,8 +1936,10 @@ ipcMain.handle('chat:test-provider', async () => {
     baseUrl: config.chat.baseUrl,
     protocol: config.chat.protocol,
     model: config.chat.model,
-    apiKey: getApiKey()
+    apiKey: getApiKey(),
+    ...savedModels.opencodeFields(config.chat)
   }
+  getChat()
   return provider.pingProvider(cfgChat)
 })
 
@@ -2467,6 +2498,7 @@ ipcMain.handle('config:set', (_e, partial) => {
   const previousAutostart = !!config.autostart
   config = mergeRendererConfig(config, partial)
   config.chat.modelProfiles = savedModels.rememberTransition(previousChat, config.chat)
+  if (!provider.usesOpencode(config.chat)) opencode.shutdown()
   syncSystemDriveGrant()
   // Schreibt unter Windows in die Registry: nicht bei jedem Schieberegler-Schritt.
   if (!!config.autostart !== previousAutostart) applyAutoStart()
@@ -2609,6 +2641,7 @@ async function installGitUpdate(gitRoot) {
   broadcastUpdateProgress(90, 'Restarting app...')
   await new Promise((r) => setTimeout(r, 400))
   broadcastUpdateProgress(100, 'Updated — restarting...')
+  opencode.shutdown({ now: true })
   setTimeout(() => {
     app.relaunch()
     app.exit(0)
@@ -2999,6 +3032,7 @@ function requestQuit() {
   stopPetRendererHealthCheck()
   // Laufende Agent-Arbeit sauber beenden: Provider-Stream + Tool-Calls abbrechen
   if (chat) chat.abort()
+  opencode.shutdown({ now: true })
   // Custom-Animation-Waiter freigeben, damit kein Promise haengen bleibt
   for (const resolve of customAnimWaiters.values()) resolve()
   customAnimWaiters.clear()
