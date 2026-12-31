@@ -14,11 +14,12 @@ const EXPECTED = {
   tastenkürzel: 'Shortcut', schlüssel: 'OpenAI key', farbe: 'Color', größe: 'Size', grosse: 'Size', gesicht: 'Face', maus: 'Eyes follow the mouse',
   gedächtnis: 'Remember things about me', ordner: 'Folders', laufwerk: 'The whole C: drive', bildschirmfoto: 'See all screens', befehle: 'Run commands',
   vorlesen: 'Read answers aloud', spracherkennung: 'Speech to text', zwischenablage: 'Copied text', beenden: 'Quit Bloub', löschen: 'Delete everything',
-  'mikrofon': 'Speech to text', aktualisieren: 'Bloub', anbieter: 'AI service', modell: 'Model', 'neu anfangen': 'Start fresh', aufnahmen: 'Recent recordings',
+  'mikrofon': 'Speech to text', transkribieren: 'Speech to text', 'ohne internet': 'Speech to text', whisper: 'Speech model', sprachmodell: 'Speech model', aktualisieren: 'Bloub', anbieter: 'AI service', modell: 'Model', 'neu anfangen': 'Start fresh', aufnahmen: 'Recent recordings',
   'einführung': 'Introduction', anleitung: 'Introduction',
   // typing mistakes
   shrotcut: 'Shortcut', permisions: 'File access', tastenkurzl: 'Shortcut', recordngs: 'Recent recordings', chorme: 'Browser',
   // several words, in any order
+  groq: 'Groq key', 'groq transcribe': 'Speech to text', parakeet: 'Speech model',
   'files change': 'File access', 'key gemini': 'Gemini key', 'record terminal': 'Terminal commands'
 }
 
@@ -59,7 +60,7 @@ async function main() {
   })`)
   let now = await state()
   assert.deepEqual(now.pages, ['pane-connections', 'pane-audio'])
-  assert.equal(now.hits.connections, '4')
+  assert.equal(now.hits.connections, '5')
   assert.equal(now.hits.look, '0')
   assert.match(now.status, /^\d+ settings found$/)
   await search('key')

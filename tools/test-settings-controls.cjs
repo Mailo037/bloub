@@ -48,6 +48,76 @@ async function main() {
   assert.deepEqual(await calls('setAudioPttHotkey'), [[null]])
   console.log('PASS shortcuts are recorded, checked and kept')
 
+  // Who turns speech into text, and the models for this PC
+  const speech = () => run(`({
+    choice: document.querySelector('#speech-service-slot .k-select-trigger').textContent.trim(),
+    models: [...document.querySelectorAll('.speech-model')].map((row) => [...row.querySelectorAll('.grant-name, small, button')].filter((e) => e.checkVisibility()).map((e) => e.textContent).filter(Boolean)),
+    shown: ['speech-key-row', 'speech-local', 'speech-server'].filter((id) => !document.getElementById(id).classList.contains('hidden')),
+    key: document.getElementById('speech-key-name').textContent
+  })`)
+  const press1 = (model) => run(`document.querySelectorAll('.speech-model')[${model}].querySelector('.k-action-btn').click()`)
+  const more = async (model) => {
+    await run(`document.querySelectorAll('.speech-model')[${model}].querySelector('[title="More"]').click()`)
+    return run(`[...document.querySelectorAll('.menu:not(.leaving) .menu-item')].map(e => e.textContent)`)
+  }
+  let now = await speech()
+  assert.deepEqual(now.shown, ['speech-local'], 'without anything chosen it happens on this PC')
+  const [first, second] = now.models
+  assert.deepEqual([first[2], first[3], second[3]], ['671 MB to download, once', 'Download', 'Download'])
+  const pressKey = (model) => run(`(() => { const b = document.querySelectorAll('.speech-model')[${model}].querySelector('.k-action-btn'); b.focus(); b.click(); return document.activeElement === b })()`)
+  // A double click starts it and does not stop it again
+  await run(`[1, 2].forEach((detail) => document.querySelector('.speech-model .k-action-btn').dispatchEvent(new MouseEvent('click', { detail, bubbles: true })))`)
+  await wait(50)
+  assert.equal((await calls('cancelSpeechDownload')).length, 0)
+  await run(`speechTest.setModel('parakeet', { received: 335.5e6 })`)
+  now = await speech()
+  assert.deepEqual(now.models[0].slice(2), ['336 MB of 671 MB', 'Stop'])
+  assert.equal(await run(`document.querySelector('.speech-model .update-progress-fill').style.width`), '50%')
+  await press1(0)
+  await wait(50)
+  assert.deepEqual((await speech()).models[0].slice(2), ['336 MB of 671 MB', 'Go on'], 'what is there is kept')
+  await pressKey(0)
+  await run(`speechTest.endDownload('parakeet', { installed: true, received: 671e6 }, { ok: true })`)
+  await wait(50)
+  assert.deepEqual((await speech()).models[0].slice(2), ['In use'])
+  const spoken = () => run(`({ focus: document.activeElement.title, news: [...document.querySelectorAll('.speech-news')].map((n) => n.textContent) })`)
+  assert.deepEqual(await spoken(), { focus: 'More', news: ['Parakeet is in use', ''] }, 'the focus stays in the row')
+  await run(`speechTest.setModel('whisper', { installed: true, received: 375e6 })`)
+  await press1(1)
+  await wait(50)
+  now = await speech()
+  assert.deepEqual([now.models[0].slice(2), now.models[1].slice(2)], [['Use'], ['In use']])
+  const { transcriptionProvider, speechModel } = (await calls('updateConfig')).at(-1)[0].audio
+  assert.deepEqual([transcriptionProvider, speechModel], ['local', 'whisper'], 'choosing a model is also choosing this PC')
+  assert.deepEqual(await more(1), ['Delete'])
+  await run(`document.querySelector('.menu:not(.leaving) .danger').click()`)
+  await wait(100)
+  assert.equal((await calls('removeSpeechModel')).length, 0, 'asks first')
+  await run(`[...document.querySelectorAll('.k-dialog button, [role="alertdialog"] button, [role="dialog"] button')].find((b) => b.textContent === 'Delete').click()`)
+  await wait(400)
+  assert.deepEqual(await calls('removeSpeechModel'), [['whisper']])
+  assert.deepEqual((await speech()).models.map((row) => row.at(-1)), ['In use', 'Download'], 'the other one steps in')
+  // Another service: its key, no models
+  await run(`document.querySelector('#speech-service-slot .k-select-trigger').click()`)
+  await run(`[...document.querySelectorAll('#speech-service-slot .k-option')].find((o) => o.textContent.startsWith('Groq')).click()`)
+  await wait(600)
+  now = await speech()
+  assert.deepEqual([now.choice, now.shown, now.key], ['Groq', ['speech-key-row'], 'Groq key'])
+  await run(`document.getElementById('speech-key-btn').click()`)
+  await wait(100)
+  assert.equal(await run('document.activeElement.id'), 'groq-apikey', 'the button leads to the field for the key')
+  await page('audio')
+  // The server has to run on this PC
+  await run(`document.querySelector('#speech-service-slot .k-select-trigger').click()`)
+  await run(`[...document.querySelectorAll('#speech-service-slot .k-option')].find((o) => o.textContent.startsWith('Your own')).click()`)
+  await wait(100)
+  const server = (url) => run(`(() => { const i = document.getElementById('speech-server-url'); i.value = '${url}'; i.dispatchEvent(new Event('change')); return i.validationMessage })()`)
+  assert.match(await server('http://192.168.1.5:8080/inference'), /has to run on this PC/)
+  assert.match(await server('127.0.0.1'), /full web address/)
+  assert.equal(await server('http://127.0.0.1:9000/inference'), '')
+  assert.deepEqual((await calls('updateConfig')).map(([c]) => c.audio?.whisperUrl).filter(Boolean), ['http://127.0.0.1:9000/inference'])
+  console.log('PASS speech to text: download, stop, go on, use, delete, other services')
+
   // Recent recordings
   assert.deepEqual(await run(`[...document.querySelectorAll('.recording-text')].map(e => e.textContent)`),
     ['Water the plants tomorrow', 'Bloub could not understand this one.'])
@@ -69,7 +139,7 @@ async function main() {
   assert.match(await text('#grant-list'), /No folders yet/)
   await run(`document.getElementById('add-folder-btn').click()`)
   await wait(50)
-  assert.equal(await text('.grant-name'), 'Notes')
+  assert.equal(await text('#grant-list .grant-name'), 'Notes')
   await run(`window.kept = document.querySelector('.grant-chip'); document.querySelector('.grant-chip .k-switch').click()`)
   await wait(50)
   assert.equal(await run(`window.kept === document.querySelector('.grant-chip')`), true, 'the row stays the same')

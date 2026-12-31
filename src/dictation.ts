@@ -3,12 +3,13 @@ export function initDictation(bridge: ReturnType<typeof getBridge>, input: HTMLT
   const composer = input.closest<HTMLElement>('.composer-pill')!
   const panel = document.createElement('div')
   panel.className = 'dictation-panel hidden'
-  panel.innerHTML = `<button class="dictation-cancel" aria-label="Cancel dictation"><svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg></button><canvas class="dictation-wave"></canvas><span class="dictation-status" role="status"></span><button class="dictation-stop" aria-label="Stop recording"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" fill="currentColor" stroke="none"/></svg></button><button class="dictation-send" aria-label="Send dictation"><svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>`
+  panel.innerHTML = `<button class="dictation-cancel" aria-label="Cancel dictation"><svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg></button><canvas class="dictation-wave"></canvas><span class="dictation-status" role="status"></span><button class="dictation-settings reveal hidden">Settings</button><button class="dictation-stop" aria-label="Stop recording"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" fill="currentColor" stroke="none"/></svg></button><button class="dictation-send" aria-label="Send dictation"><svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>`
   composer.append(panel)
   const canvas = panel.querySelector('canvas')!
   const status = panel.querySelector<HTMLElement>('.dictation-status')!
   const stopButton = panel.querySelector<HTMLButtonElement>('.dictation-stop')!
   const sendButton = panel.querySelector<HTMLButtonElement>('.dictation-send')!
+  const settingsButton = panel.querySelector<HTMLButtonElement>('.dictation-settings')!
   let state = 'idle', serial = 0, stream: MediaStream | null = null, recorder: MediaRecorder | null = null
   let audio: AudioContext | null = null, frame = 0, sendAfter = false
   function ui(next: string, message = '') {
@@ -17,6 +18,8 @@ export function initDictation(bridge: ReturnType<typeof getBridge>, input: HTMLT
     panel.classList.toggle('hidden', next === 'idle')
     panel.dataset.state = next
     status.textContent = message
+    // A message that names a page of the settings also leads there.
+    settingsButton.classList.toggle('hidden', !message.includes('Settings →'))
     canvas.hidden = next !== 'recording'
     stopButton.disabled = next !== 'recording'
     sendButton.disabled = next !== 'recording'
@@ -39,6 +42,9 @@ export function initDictation(bridge: ReturnType<typeof getBridge>, input: HTMLT
     sendAfter = false
     ui('starting', 'Starting dictation…')
     try {
+      const ready = await bridge.prepareSpeech?.()
+      if (token !== serial) return
+      if (ready && !ready.ok) throw new Error(ready.error)
       const acquired = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true } })
       if (token !== serial) { acquired.getTracks().forEach(t => t.stop()); return }
       stream = acquired
@@ -109,6 +115,11 @@ export function initDictation(bridge: ReturnType<typeof getBridge>, input: HTMLT
   }
   function stop() { if (state === 'recording') recorder?.stop(); else if (state === 'starting') cancel() }
   panel.querySelector<HTMLButtonElement>('.dictation-cancel')!.onclick = cancel
+  settingsButton.onclick = () => {
+    const page = status.textContent!.includes('AI model') ? 'connections' : 'audio'
+    cancel()
+    bridge.openSettingsTab?.(page)
+  }
   stopButton.onclick = stop
   sendButton.onclick = () => { sendAfter = true; stop() }
   mic?.addEventListener('click', () => void start())

@@ -123,7 +123,7 @@
 
           <section class="well" id="provider-credentials" data-search="api key keys token password secret schlüssel passwort zugang">
             <h2 class="well-head">Keys</h2>
-            <p class="well-note">A key is like a password for an AI service. Chat and voice share it. Bloub stores it encrypted on this PC.</p>
+            <p class="well-note">A key is like a password for an AI service. Bloub stores it encrypted on this PC. Chat and voice share the OpenAI and Gemini keys.</p>
             <div class="well-body">
               <div id="openai-credential-row" class="preference-row" data-search="chatgpt gpt">
                 <div class="setting-copy"><label for="openai-apikey">OpenAI key</label><p id="openai-key-status" role="status">No key yet.</p><button type="button" class="k-link-btn" data-open="https://platform.openai.com/api-keys">Get a key</button></div>
@@ -132,6 +132,10 @@
               <div id="gemini-credential-row" class="preference-row" data-search="google ai studio free tts voice stimme">
                 <div class="setting-copy"><label for="audio-apikey">Gemini key</label><p id="gemini-key-status" role="status">No key yet.</p><span id="audio-test-result" class="test-feedback" role="status"></span></div>
                 <div class="preference-controls"><button type="button" id="audio-test-btn" class="k-action-btn hidden">Test</button><input type="password" id="audio-apikey" autocomplete="off" placeholder="No key yet" /><button type="button" id="gemini-key-save" class="k-action-btn">Save</button></div>
+              </div>
+              <div id="groq-credential-row" class="preference-row" data-search="whisper dictation speech to text free diktat spracherkennung kostenlos gratis">
+                <div class="setting-copy"><label for="groq-apikey">Groq key</label><p id="groq-key-status" role="status">No key yet.</p><button type="button" class="k-link-btn" data-open="https://console.groq.com/keys">Get a free key</button></div>
+                <div class="preference-controls"><input type="password" id="groq-apikey" autocomplete="off" placeholder="No key yet" /><button type="button" id="groq-key-save" class="k-action-btn">Save</button></div>
               </div>
             </div>
           </section>
@@ -224,14 +228,22 @@
           <section class="well" data-search="microphone mikrofon diktat diktieren">
             <h2 class="well-head">Dictation</h2>
             <div class="well-body">
-              <div class="preference-row" data-search="transcription stt whisper local offline privacy transkription spracherkennung lokal datenschutz">
-                <div class="setting-copy"><span>Speech to text</span><p id="transcription-cloud-description"></p></div>
-                <div id="transcription-provider-slot"></div>
+              <div class="preference-row" data-search="transcription transcribe stt whisper groq local offline without internet free privacy transkription transkribieren spracherkennung lokal ohne internet kostenlos gratis datenschutz">
+                <div class="setting-copy"><span>Speech to text</span><p id="speech-service-about"></p></div>
+                <div id="speech-service-slot"></div>
               </div>
-              <div id="transcription-local-fields" class="reveal setting-group hidden" data-search="whisper server url address ffmpeg convert guide adresse anleitung">
+              <div id="speech-key-row" class="reveal preference-row hidden" data-search="api key schlüssel kostenlos">
+                <div class="setting-copy"><span id="speech-key-name">Key</span><p id="speech-key-status" role="status"></p></div>
+                <button type="button" id="speech-key-btn" class="k-action-btn">Add key</button>
+              </div>
+              <div id="speech-local" class="reveal setting-group hidden" data-search="model download whisper parakeet nvidia language offline without internet sprachmodell modell herunterladen sprache sprachen ohne internet löschen">
+                <div class="setting-copy"><span>Speech model</span><p>The part that understands you. Bloub needs one of them.</p></div>
+                <div id="speech-models"></div>
+              </div>
+              <div id="speech-server" class="reveal setting-group hidden" data-search="whisper server url address ffmpeg convert guide adresse anleitung">
                 <div class="preference-row">
-                  <div class="setting-copy"><label for="transcription-local-url">Whisper address</label><p>Where your whisper.cpp server runs.</p></div>
-                  <div class="preference-controls"><input id="transcription-local-url" type="url" class="wide" spellcheck="false" placeholder="http://127.0.0.1:8080/inference" /></div>
+                  <div class="setting-copy"><label for="speech-server-url">Whisper address</label><p>Where your whisper.cpp server runs on this PC.</p></div>
+                  <div class="preference-controls"><input id="speech-server-url" type="url" class="wide" spellcheck="false" placeholder="http://127.0.0.1:8080/inference" /></div>
                 </div>
                 <p class="hint">Start the server with a multilingual model and the option <code>--convert</code>, which needs FFmpeg. <button type="button" class="k-link-btn" data-open="https://github.com/ggml-org/whisper.cpp/tree/master/examples/server">How to set it up</button></p>
               </div>

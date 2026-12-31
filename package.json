@@ -28,6 +28,9 @@
     "directories": {
       "output": "release"
     },
+    "asarUnpack": [
+      "node_modules/sherpa-onnx-*/**"
+    ],
     "files": [
       "dist-renderer/**/*",
       "electron/**/*",
@@ -77,6 +80,7 @@
   },
   "dependencies": {
     "@mariozechner/pi-ai": "^0.73.1",
+    "sherpa-onnx-node": "2.0.4",
     "ws": "^8.21.3"
   }
 }

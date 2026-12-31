@@ -1,5 +1,19 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
+// The speech model on this PC wants plain samples, 16000 a second, and only a page can read a WebM recording.
+ipcRenderer.on('audio:decode', async (_e, id, recording) => {
+  let samples = null
+  try {
+    const audio = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(new Uint8Array(recording).buffer)
+    samples = audio.getChannelData(0)
+    for (let channel = 1; channel < audio.numberOfChannels; channel++) {
+      const other = audio.getChannelData(channel)
+      for (let i = 0; i < samples.length; i++) samples[i] += (other[i] - samples[i]) / (channel + 1)
+    }
+  } catch { /* Not a recording. */ }
+  ipcRenderer.send('audio:decoded', id, samples)
+})
+
 contextBridge.exposeInMainWorld('bloubPet', {
   // pet window
   moveBy: (dx, dy) => ipcRenderer.send('pet:moveBy', dx, dy),
@@ -112,6 +126,13 @@ contextBridge.exposeInMainWorld('bloubPet', {
   selectChatModel: (key, level) => ipcRenderer.invoke('chat:select-model', key, level),
   listDictations: () => ipcRenderer.invoke('audio:dictations'),
   transcribeAudio: (payload) => ipcRenderer.invoke('audio:transcribe', payload),
+  // speech to text: what it uses, and the models on this PC
+  getSpeechStatus: () => ipcRenderer.invoke('speech:status'),
+  onSpeechChanged: (cb) => ipcRenderer.on('speech:changed', (_e, status) => cb(status)),
+  prepareSpeech: () => ipcRenderer.invoke('speech:prepare'),
+  downloadSpeechModel: (id) => ipcRenderer.invoke('speech:download', id),
+  cancelSpeechDownload: (id) => ipcRenderer.invoke('speech:cancel', id),
+  removeSpeechModel: (id) => ipcRenderer.invoke('speech:remove', id),
   // TTS: Text in base64-Audio umwandeln
   speakText: (text) => ipcRenderer.invoke('audio:speak', text),
   startSpeechStream: (text) => ipcRenderer.invoke('audio:speak-stream', text),

@@ -460,6 +460,7 @@ code { font-family: var(--mono); font-size: 12.5px; }
 .dictation-panel button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .dictation-panel .dictation-send { background: var(--accent); color: var(--on-accent); }
 .dictation-panel .dictation-send:hover { background: var(--accent-hover); }
+.dictation-panel .dictation-settings { width: auto; padding: 0 14px; font: 13px var(--font); transition: background var(--t-fast) ease, opacity var(--t-fade) var(--ease); }
 .dictation-panel button:disabled { opacity: 0.4; cursor: default; }
 .dictation-wave { flex: 1; width: 0; min-width: 0; height: 30px; }
 .dictation-wave[hidden] { display: none; }

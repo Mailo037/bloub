@@ -15,6 +15,26 @@ if (process.type === 'renderer') {
     { id: 'b', text: '', createdAt: Date.now() - 86_400_000, hasAudio: true }
   ]
   const calls = []
+  // Speech models: a download goes on for as long as the test lets it
+  const megabytes = { parakeet: 671, whisper: 375 }
+  const models = Object.entries({ parakeet: ['Parakeet', 'Best choice. German, English and 23 more languages of Europe.'], whisper: ['Whisper', 'About 100 languages, also outside of Europe. Makes more mistakes.'] })
+    .map(([id, [name, about]]) => ({ id, name, about, size: megabytes[id] * 1e6, received: 0, installed: false, downloading: false, error: '' }))
+  let speechChanged = () => {}
+  const downloads = new Map()
+  const speechStatus = () => {
+    const service = config.audio.transcriptionProvider ?? 'local'
+    const used = models.find((m) => m.id === config.audio.speechModel && m.installed) ?? models.find((m) => m.installed) ?? models[0]
+    return { service, problem: '', model: used.id, models: models.map((m) => ({ ...m })) }
+  }
+  const setModel = (id, change) => { Object.assign(models.find((m) => m.id === id), change); speechChanged(speechStatus()) }
+  // The app itself uses what it got
+  const endDownload = (id, change, result) => {
+    if (result.ok) merge({ audio: { ...config.audio, transcriptionProvider: 'local', speechModel: id } })
+    setModel(id, { downloading: false, ...change })
+    downloads.get(id)?.(result)
+    downloads.delete(id)
+  }
+  contextBridge.exposeInMainWorld('speechTest', { setModel, endDownload })
   let changed = () => {}
   const merge = (partial) => { config = { ...config, ...partial }; setTimeout(() => changed(config), 0) }
   const call = (name, result) => async (...args) => { calls.push([name, ...args]); return typeof result === 'function' ? result(...args) : result }
@@ -37,6 +57,11 @@ if (process.type === 'renderer') {
     addGrant: call('addGrant', () => { merge({ chat: { ...config.chat, grants: [{ path: 'C:\\Users\\me\\Notes' }] } }); return config.chat.grants }),
     setGrantSecrets: call('setGrantSecrets', (folder, allowSecrets) => { merge({ chat: { ...config.chat, grants: [{ path: folder, allowSecrets }] } }); return config.chat.grants }),
     removeGrant: call('removeGrant', () => { merge({ chat: { ...config.chat, grants: [] } }); return [] }),
+    getSpeechStatus: async () => speechStatus(),
+    onSpeechChanged: (cb) => { speechChanged = cb },
+    downloadSpeechModel: call('downloadSpeechModel', (id) => new Promise((resolve) => { downloads.set(id, resolve); setModel(id, { downloading: true, error: '' }) })),
+    cancelSpeechDownload: call('cancelSpeechDownload', (id) => endDownload(id, {}, { ok: false, stopped: true })),
+    removeSpeechModel: call('removeSpeechModel', (id) => { setModel(id, { installed: false, received: 0 }); return true }),
     listDictations: async () => recordings,
     copyDictation: call('copyDictation', true),
     deleteDictation: call('deleteDictation', (id) => { recordings = recordings.filter((entry) => entry.id !== id); return true }),

@@ -1,6 +1,6 @@
 import { createSelect, feedback } from './ui/kit'
 import { uiIcon } from './ui/icons'
-import type { PetBridge, PetConfigShape } from './shared'
+import type { KeyService, PetBridge, PetConfigShape } from './shared'
 
 export type Provider = 'openai' | 'gemini'
 type ChatProvider = Provider | 'custom'
@@ -67,22 +67,27 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
   }
   bindKey('openai', 'openai-apikey', 'openai-key-save', 'openai-key-status', key => bridge.setProviderApiKey?.('openai', key))
   bindKey('gemini', 'audio-apikey', 'gemini-key-save', 'gemini-key-status', key => bridge.setProviderApiKey?.('gemini', key))
+  bindKey('groq', 'groq-apikey', 'groq-key-save', 'groq-key-status', key => bridge.setProviderApiKey?.('groq', key))
   bindKey('custom', 'chat-apikey', 'custom-key-save', 'custom-key-status', key => bridge.setApiKey?.(key))
 
   async function refreshStatus() {
     const round = ++statusRound
-    for (const provider of ['openai', 'gemini', 'custom'] as const) {
+    for (const provider of ['openai', 'gemini', 'groq', 'custom'] as const) {
       try {
         const result = provider === 'custom' ? await bridge.getApiKeyStatus?.() : await bridge.getProviderKeyStatus?.(provider)
         if (round !== statusRound) return
         const state = keyStates.get(provider)!
         const hasKey = !!result?.hasKey
+        const waits = provider === 'groq' && hasKey && (await bridge.getSpeechStatus?.())?.service !== 'groq'
+        if (round !== statusRound) return
         if (provider === 'gemini') show('audio-test-btn', hasKey)
         state.input.placeholder = hasKey ? 'Saved' : 'No key yet'
         if (!state.busy && !state.dirty) {
           state.status.textContent = !result ? 'Restart Bloub to see this key.'
+            : waits ? 'Saved. Choose Groq on the Voice page to use it.'
             : hasKey ? 'Saved.'
               : provider === 'custom' ? 'Leave it empty if the service needs none.'
+                : provider === 'groq' ? 'No key yet. Only for turning what you say into text.'
                 : provider === chatProvider(getConfig()) ? 'No key yet. Bloub needs one to answer you.'
                   : provider === voiceProvider ? 'No key yet. Bloub needs one to talk.' : 'No key yet.'
         }
@@ -114,32 +119,22 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
 
   const voiceSelect = createSelect({ options: providers, onChange: async value => {
     const previous = getConfig()
-    const audio = { ...previous.audio, liveProvider: value, transcriptionProvider: previous.audio?.transcriptionProvider === 'local' ? 'local' : value, ...(value === 'openai' ? { voiceEnabled: false } : {}) }
+    // Dictation goes along if it used the same service.
+    const follows = previous.audio?.transcriptionProvider === voiceProvider
+    const audio = { ...previous.audio, liveProvider: value, ...(follows ? { transcriptionProvider: value as Provider } : {}), ...(value === 'openai' ? { voiceEnabled: false } : {}) }
     try {
       await bridge.updateConfig({ audio, ...(value === 'openai' ? { chat: { ...previous.chat, voiceAlways: false } } : {}) } as Parameters<PetBridge['updateConfig']>[0])
       sync()
     } catch { element('voice-key-status').textContent = 'Could not save this. Try again.' }
   } })
   element('voice-provider-slot').replaceChildren(voiceSelect.el)
-  const transcriptionSelect = createSelect({ options: [{ value: 'cloud', label: 'Voice service', description: 'The one chosen above' }, { value: 'local', label: 'On this PC', description: 'With your own Whisper server' }], onChange: async value => {
-    try { await bridge.updateConfig({ audio: { ...getConfig().audio, transcriptionProvider: value === 'local' ? 'local' : voiceProvider } } as Parameters<PetBridge['updateConfig']>[0]); sync() }
-    catch { element('transcription-cloud-description').textContent = 'Could not save this. Try again.' }
-  } })
-  element('transcription-provider-slot').replaceChildren(transcriptionSelect.el)
-  input('transcription-local-url').addEventListener('change', async () => {
-    const field = input('transcription-local-url')
-    try {
-      const url = new URL(field.value.trim())
-      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error()
-      field.setCustomValidity('')
-      await bridge.updateConfig({ audio: { ...getConfig().audio, whisperUrl: url.href } } as Parameters<PetBridge['updateConfig']>[0])
-    } catch { field.setCustomValidity('This is not a full web address. It starts with http://'); field.reportValidity() }
-  })
-  element('voice-manage-key').addEventListener('click', () => {
+  /** Goes to the field where the key belongs. */
+  function editKey(service: KeyService) {
     switchTab('connections')
     element('provider-credentials').scrollIntoView({ block: 'center' })
-    input(voiceProvider === 'openai' ? 'openai-apikey' : 'audio-apikey').focus()
-  })
+    keyStates.get(service)!.input.focus()
+  }
+  element('voice-manage-key').addEventListener('click', () => editKey(voiceProvider))
   const modelDraft = input('chat-model-add')
   const modelStatus = element('chat-models-status')
   async function editModel(action: 'add' | 'remove', id: string) {
@@ -188,13 +183,8 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
     const gemini = voiceProvider === 'gemini'
     show('gemini-voice-settings', gemini)
     show('openai-voice-note', !gemini)
-    element('live-model-description').textContent = `For live talks and dictation. Live talks use ${gemini ? 'Gemini 3.1 Flash Live' : 'GPT-Live 1'}, without tools.`
-    const local = cfg.audio?.transcriptionProvider === 'local'
-    transcriptionSelect.setValue(local ? 'local' : 'cloud')
-    show('transcription-local-fields', local)
-    element('transcription-cloud-description').textContent = local ? 'Turns what you say into text. Your voice stays on this PC.' : `Turns what you say into text. Your voice goes to ${nameOf(voiceProvider)}.`
-    if (document.activeElement !== input('transcription-local-url')) input('transcription-local-url').value = cfg.audio?.whisperUrl || 'http://127.0.0.1:8080/inference'
+    element('live-model-description').textContent = `For live talks with ${gemini ? 'Gemini 3.1 Flash Live' : 'GPT-Live 1'}, without tools.`
     void refreshStatus()
   }
-  return { sync }
+  return { sync, editKey }
 }

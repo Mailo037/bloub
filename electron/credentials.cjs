@@ -1,8 +1,8 @@
 // Main-process only: renderer config is never an authority for credentials.
 const fs = require('node:fs')
 const { randomUUID } = require('node:crypto')
-const PROVIDER_FIELDS = { openai: 'transcriptionKeyEnc', gemini: 'apiKeyEnc' }
-const PRIVATE_FIELDS = new Set(['apiKeyEnc', 'transcriptionKeyEnc', 'apiKeyEndpoint', 'apiKey', 'transcriptionKey', '__proto__', 'constructor', 'prototype'])
+const PROVIDER_FIELDS = { openai: 'transcriptionKeyEnc', gemini: 'apiKeyEnc', groq: 'groqKeyEnc' }
+const PRIVATE_FIELDS = new Set(['apiKeyEnc', 'transcriptionKeyEnc', 'groqKeyEnc', 'apiKeyEndpoint', 'apiKey', 'transcriptionKey', '__proto__', 'constructor', 'prototype'])
 const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta'
 
 function trustedProvider(endpoint) {

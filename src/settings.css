@@ -190,6 +190,18 @@ html, body {
 .recording small { color: var(--text-3); font-size: 12px; }
 .recording-actions { display: flex; flex: none; }
 
+#speech-models { display: flex; flex-direction: column; gap: 6px; }
+.speech-model { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 52px; padding: 10px 10px 10px 14px; border-radius: var(--radius-sm); background: var(--raised); }
+.speech-model-copy { display: flex; flex: 1; flex-direction: column; min-width: 160px; }
+.speech-model small { color: var(--text-3); font-size: 12px; }
+.speech-model small.err { color: var(--danger-soft); }
+.speech-model small:empty { display: none; }
+/* Only for screen readers */
+.speech-news { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.speech-model .k-action-btn:not(.primary) { background: var(--hover); }
+.speech-model .k-action-btn:not(.primary):hover { background: var(--active); }
+.speech-model .update-progress-bar { flex: 1 0 100%; margin: 4px 4px 4px 0; }
+
 /* ----------------------------------------------------------------- appearance */
 
 .size-row { display: flex; align-items: center; gap: 16px; }

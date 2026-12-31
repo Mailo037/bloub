@@ -831,6 +831,13 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
     micStarting = true
     if (!holdStartedAt) holdStartedAt = Date.now()
     showMic('starting', 'Starting microphone, keep holding')
+    const ready = await bridge.prepareSpeech?.().catch(() => null)
+    if (ready && !ready.ok) {
+      micStarting = false
+      holdStartedAt = 0
+      endMic(ready.error, 7000)
+      return
+    }
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({

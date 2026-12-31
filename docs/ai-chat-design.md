@@ -201,7 +201,7 @@ New "Chat" section in `settingsWin`:
 
 ## 9. Voice mode (phase 2, local-only)
 
-- **STT**: hold-to-talk — press the hotkey again while chatWin is open (or a mic button) → record via renderer `getUserMedia`, send PCM chunks to main → **whisper.cpp** (`base`/`small` GGML, CPU) → transcript into the input bar for confirm-or-send.
+- **STT**: hold-to-talk — press the hotkey again while chatWin is open (or a mic button) → record via renderer `getUserMedia`, send PCM chunks to main → **whisper.cpp** (`base`/`small` GGML, CPU) → transcript into the input bar for confirm-or-send. Built differently from this plan: see "Speech to text" in [BUILD.md](../BUILD.md).
 - **TTS**: reply text → **Piper** voice (~20–60 MB) or **Kokoro-82M** (~330 MB, better quality) → WAV streamed to renderer → play. While speaking, the bloub plays a new `talk` state (mouth pulse synced by amplitude).
 - Both engines run as child processes in main; model files live in `userData/models/` with a "download models" button in settings (shows sizes before download).
 - `voiceAlways` setting: every reply auto-speaks; a small speaker icon in the bubble mutes per-reply.

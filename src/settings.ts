@@ -12,6 +12,7 @@ import { setupRecall } from './settings-recall'
 import { setupRecordings } from './settings-recordings'
 import { setupSettingsSearch } from './settings-search'
 import { setupSettingsSidebar } from './settings-sidebar'
+import { setupSpeech } from './settings-speech'
 
 const bridge = getBridge()
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -570,12 +571,14 @@ function sync() {
   showGrants(chat.grants ?? [])
 
   provider.sync()
+  speech.sync()
   recall.sync()
 }
 
 const about = setupAbout(bridge)
 const recall = setupRecall(bridge, () => config)
 let provider: ReturnType<typeof setupProviderSettings>
+const speech = setupSpeech(bridge, () => config, (service) => provider.editKey(service))
 
 async function init() {
   config = await bridge.getConfig()

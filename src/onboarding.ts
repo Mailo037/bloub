@@ -350,12 +350,11 @@ function connectKey(provider: Provider) {
 async function useForVoice(provider: Provider) {
   const current = config.audio?.liveProvider === 'openai' ? 'openai' : 'gemini'
   if (current === provider || (await bridge.getProviderKeyStatus?.(current))?.hasKey) return
-  const local = config.audio?.transcriptionProvider === 'local'
   await save({
     audio: {
       ...config.audio!,
       liveProvider: provider,
-      transcriptionProvider: local ? 'local' : provider
+      ...(config.audio?.transcriptionProvider === current && { transcriptionProvider: provider })
     }
   })
 }
@@ -464,13 +463,12 @@ bridge.onOnboardingTried?.((id) => {
   play([...tasks.keys()].every(isDone) ? 'celebrate' : 'nod')
 })
 
-/** The shortcuts that work right now. Talking needs a key for the voice service. */
+/** The shortcuts that work right now. Talking needs a key or a speech model. */
 async function showShortcuts() {
-  const voice = config.audio?.liveProvider === 'openai' ? 'openai' : 'gemini'
-  const [open, key] = await Promise.all([bridge.getHotkeyStatus?.(), bridge.getProviderKeyStatus?.(voice)])
+  const [open, speech] = await Promise.all([bridge.getHotkeyStatus?.(), bridge.getSpeechStatus?.()])
   const rows: Array<[string, string]> = []
   if (open?.activeHotkey) rows.push([open.activeHotkey, 'opens the chat from anywhere'])
-  if (key?.hasKey && config.audio?.pttHotkey) rows.push([config.audio.pttHotkey, 'hold it to talk to me'])
+  if (speech && !speech.problem && config.audio?.pttHotkey) rows.push([config.audio.pttHotkey, 'hold it to talk to me'])
   element('shortcuts').replaceChildren(...rows.flatMap(([keys, what]) => {
     const dt = document.createElement('dt')
     dt.textContent = keyLabel(keys)
