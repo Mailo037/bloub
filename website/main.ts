@@ -186,7 +186,7 @@ for (const color of COLORS) {
   btn.setAttribute('aria-label', label)
   btn.style.background = color.hex
   btn.style.color = markOn(color.hex)
-  btn.append(uiIcon('check', 14))
+  btn.append(uiIcon('check', 16))
   btn.addEventListener('click', () => pickColor(color.id))
   colorList.append(btn)
 }
