@@ -32,7 +32,11 @@
       "dist-renderer/**/*",
       "electron/**/*",
       "vendor/**/*",
-      "package.json"
+      "package.json",
+      "!**/*.map",
+      "!node_modules/**/*.{ts,mts,cts}",
+      "!node_modules/{@google,@mistralai,@aws,@aws-sdk,@aws-crypto,@smithy,@opentelemetry,@protobufjs}/**/*",
+      "!node_modules/{protobufjs,google-auth-library,gaxios,web-streams-polyfill}/**/*"
     ],
     "win": {
       "target": [

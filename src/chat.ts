@@ -6,8 +6,11 @@ import { initLiveVoice } from './live-voice'
  */
 import { getBridge, createSvgIcon, type ChatEvent, type AttachChip, type Grant } from './shared'
 import { COLOR_BY_ID, DEFAULT_COLOR } from '../vendor/bot/skins'
-import { renderMarkdownLite } from './markdown-lite'
+import { createMarkdownStream } from './markdown-lite'
 import { friendlyError } from './chat-format'
+
+/** Abstand der Schimmer-Schritte: rund 30 pro Sekunde sehen genauso fluessig aus. */
+const GLIMMER_STEP_MS = 33
 
 export interface MountChatCallbacks {
   onThinkingStart?: () => void
@@ -261,8 +264,35 @@ function renderChips() {
 
   /* ---------------------------------------------------------- antworten */
 
+  /**
+   * Der Schimmer animiert background-position hinter dem Text, und das malt bei
+   * jedem Schritt neu. Frei laufend tut er das mit jedem Monitor-Bild und kostete
+   * mehr als der ganze Bloub. Deshalb steht die CSS-Animation und wird von hier
+   * aus weitergeschoben.
+   */
+  let glimmerTimer: ReturnType<typeof setInterval> | undefined
+  const glimmerSweeps = () =>
+    replyBody.getAnimations().filter((a) => a instanceof CSSAnimation && a.animationName === 'glimmerSweep')
+
+  function stepGlimmer() {
+    const hidden = document.body.classList.contains('pet-hidden')
+    for (const sweep of glimmerSweeps()) {
+      if (hidden && sweep.playState === 'paused') continue
+      sweep.pause()
+      sweep.currentTime = performance.now()
+    }
+  }
+
   function setGlimmer(on: boolean) {
     replyBody.classList.toggle('glimmer', on)
+    clearInterval(glimmerTimer)
+    if (!on) {
+      // Angehaltene CSS-Animationen raeumt Chromium nicht immer selbst weg.
+      for (const sweep of glimmerSweeps()) sweep.cancel()
+      return
+    }
+    stepGlimmer()
+    glimmerTimer = setInterval(stepGlimmer, GLIMMER_STEP_MS)
   }
 
   function setStatusLine(text: string) {
@@ -318,12 +348,22 @@ function renderChips() {
   replyScroll.addEventListener('scroll', updateReplyScrollGradients, { passive: true })
   new ResizeObserver(updateReplyScrollGradients).observe(replyScroll)
 
+  const replyMarkdown = createMarkdownStream({ codeClass: 'code-block' })
+
+  /** Antwort auf den Stand von `buffer` bringen. */
+  function renderReply() {
+    if (replyBody.childNodes.length !== 1 || replyBody.firstChild !== replyMarkdown.root) {
+      replyBody.replaceChildren(replyMarkdown.root)
+    }
+    replyMarkdown.update(buffer)
+  }
+
   function scheduleStreamRender() {
     if (rafPending) return
     rafPending = true
     requestAnimationFrame(() => {
       rafPending = false
-      replyBody.replaceChildren(renderMarkdownLite(buffer, { codeClass: 'code-block' }))
+      renderReply()
       scrollReply(false)
     })
   }
@@ -579,7 +619,7 @@ function renderChips() {
         if (replyBody.classList.contains('error')) {
           // Fehler bleibt sichtbar
         } else if (buffer) {
-          replyBody.replaceChildren(renderMarkdownLite(buffer, { codeClass: 'code-block' }))
+          renderReply()
           if (ev.truncated) {
             const note = document.createElement('span')
             note.className = 'truncated-note'

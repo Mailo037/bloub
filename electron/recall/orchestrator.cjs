@@ -22,6 +22,8 @@ const DEFAULTS = {
   retentionDays: 14
 }
 
+const FIRST_INDEX_DELAY_MS = 5000
+
 let state = null
 
 function recallDefaults() {
@@ -40,6 +42,7 @@ function startRecall({ userData, getCfg, hooks = {} }) {
     manualPaused: false, // Tray/Hotkey "Pause recall"
     autoPaused: false, // Passwort-Titel erkannt
     stopFns: [],
+    firstIndexTimer: null,
     indexTimer: null,
     engine: indexEngine.createQueryEngine(userData),
     lastFocusAt: {}
@@ -51,8 +54,9 @@ function startRecall({ userData, getCfg, hooks = {} }) {
   applyShellTailer()
   applyFocusPoller()
 
-  // Indexierung: stuendlich + einmal beim Start
-  runIndex()
+  // Indexierung: stuendlich + einmal kurz nach dem Start (nicht waehrend das
+  // Pet-Fenster gerade zum ersten Mal zeichnet)
+  state.firstIndexTimer = setTimeout(() => runIndex(), FIRST_INDEX_DELAY_MS)
   state.indexTimer = setInterval(() => runIndex(), 3600_000)
 
   // Optionale Producer laut Config
@@ -186,6 +190,7 @@ function applyFocusPoller() {
 function stopRecall() {
   if (!state) return
   state.stopped = true
+  clearTimeout(state.firstIndexTimer)
   clearInterval(state.indexTimer)
   for (const stop of state.stopFns) {
     try {

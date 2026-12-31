@@ -7,7 +7,9 @@ import { clamp } from '../vendor/bot/math'
 import { YAW_MAX, PITCH_MAX, PITCH, SPIN } from '../vendor/ui/gaze'
 import { getBridge, makeBotSvg, type PetConfig, type CustomAnimSpec, type CustomAnimKeyframe, type GlobalCursorInfo } from './shared'
 import { BotEngine } from '../vendor/bot/engine'
+import { liveliness } from '../vendor/bot/face'
 import { mountChat } from './chat'
+import { createFramePacer, type FramePace } from './frame-pacer'
 
 const bridge = getBridge()
 
@@ -63,6 +65,18 @@ let isListening = false
 let lastActivityAt = 0
 let lastPointerMoveTime = performance.now()
 let lastMoveTime = 0
+/** Bis zu diesem Zeitpunkt (clock) laeuft noch ein Uebergang: weiter im vollen Takt zeichnen. */
+let livelyUntil = 0
+let pacedState: StateId | null = null
+let lastAimX = 0
+let lastAimY = 0
+
+const pacer = createFramePacer(tick)
+
+/** Ein Uebergang (Morph, Blickwechsel) beginnt: `seconds` lang fluessig zeichnen. */
+function stayLively(seconds: number) {
+  livelyUntil = Math.max(livelyUntil, clock + seconds)
+}
 
 const TIME_TO_SLEEPY = 90 // 1:30 min — erst danach schlaeft die Expression ein, davor laufen Custom-Events
 const TIME_TO_SLEEP = 120 // 2:00 min — Deep-Sleep kommt NACH der Sleepy-Expression
@@ -97,11 +111,13 @@ function applyConfig() {
     activeExprId = config.expression
     engine.setExpression(EXPRESSION_BY_ID.get(config.expression) ?? null, clock)
   }
+  stayLively(0.7)
 }
 
 /* --------------------------------------------------- zustands-maschine */
 
 function playOnce(id: string, customDuration?: number) {
+  pacer.wake()
   if (id === 'stop' || id === 'idle') {
     engine.setState('idle', clock)
     busyUntil = animHold ? Infinity : 0
@@ -291,6 +307,12 @@ function isExpressionCustomAnim(): boolean {
 
 function startCustomAnim(spec: CustomAnimSpec) {
   if (activeCustomAnim) finishCustomAnim(activeCustomAnim.spec.id)
+  if (pacer.paused) {
+    // Ausgeblendet laeuft keine Schleife: gleich fertig melden, der Agent wartet darauf.
+    if (spec.id) bridge.notifyCustomAnimDone?.(spec.id)
+    return
+  }
+  pacer.wake()
   activeCustomAnim = { spec, startedAt: clock }
   lastActivityAt = clock
   lastInteraction = clock
@@ -397,7 +419,7 @@ function tickDragFollow(dt: number) {
     dragVisualX = 0
     dragVisualY = 0
     dragVisualRot = 0
-    dragWrap.style.transform = ''
+    if (dragWrap.style.transform) dragWrap.style.transform = ''
     return
   }
 
@@ -451,6 +473,7 @@ function tickDisplayTag(
 }
 
 const caretMeasure = document.createElement('canvas').getContext('2d')!
+let chatInput: HTMLTextAreaElement | null = null
 function tickGaze(dt: number) {
   // Waehrend einer Custom-Expression-Animation steuert die Animation das
   // Gesicht — der Cursor-Suchlauf darf nicht dazwischenfunken.
@@ -535,7 +558,7 @@ function tickGaze(dt: number) {
   const inGracePeriod = clock < dragGraceUntil
   const nowMs = performance.now()
   const gFresh = globalCursor && nowMs - globalCursor.at < GLOBAL_CURSOR_FRESH_MS ? globalCursor : null
-  const writing = document.querySelector<HTMLTextAreaElement>('#chat-input')
+  const writing = (chatInput ??= document.querySelector<HTMLTextAreaElement>('#chat-input'))
   let contentLook: { x: number; y: number } | null = null
   if (writing && document.activeElement === writing && !chatDock.classList.contains('pet-compact')) {
     const rect = writing.getBoundingClientRect()
@@ -560,6 +583,11 @@ function tickGaze(dt: number) {
     // Fallback) gilt wie bisher die enge Radius-Regel des eigenen Fensters.
     const nearEnough = gFresh ? true : dist <= Math.max(geo.r * 4.5, 340)
     active = !!contentLook || (nearEnough && pointerIsRecent) || settingsOpen
+    if (active && Math.abs(nx - lastAimX) + Math.abs(ny - lastAimY) > 0.002) {
+      lastAimX = nx
+      lastAimY = ny
+      stayLively(0.4)
+    }
   }
 
   hoverT = clamp(hoverT + (active ? dt / 0.5 : -dt / 0.9))
@@ -585,6 +613,7 @@ function tickGaze(dt: number) {
   } else if (aiming) {
     engine.setLook(null, clock, 0.9)
     aiming = false
+    stayLively(0.9)
   }
 }
 
@@ -595,7 +624,22 @@ function rectsContain(el: Element, x: number, y: number, pad = 6): boolean {
   return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad
 }
 
+/** Cursor klar ausserhalb des Pet-Fensters: dort liegt nichts Klickbares. */
+function pointerOffWindow(): boolean {
+  if (!pointer) return true
+  const pad = 24
+  return pointer.x < -pad || pointer.y < -pad || pointer.x > window.innerWidth + pad || pointer.y > window.innerHeight + pad
+}
+
 function updateIgnore(overUi: boolean) {
+  if (!overUi && !dragging && pointerOffWindow()) {
+    // Haeufigster Fall (Maus irgendwo auf dem Desktop): ohne Layout-Abfragen entscheiden.
+    if (!ignoring) {
+      ignoring = true
+      bridge.setIgnore(true)
+    }
+    return
+  }
   const geo = ballGeometry()
   let overBall = false
   if (geo && pointer) {
@@ -626,6 +670,7 @@ hostSvg.addEventListener('pointerdown', (e) => {
     /* ignore */
   }
   dragging = true
+  pacer.wake()
   dragMovedTotal = 0
   lastDragScreen = { x: e.screenX, y: e.screenY }
   dragPointerId = e.pointerId
@@ -1029,17 +1074,38 @@ function updateDragExpression(dt: number) {
   if (targetKey !== activeExprId) {
     activeExprId = targetKey
     engine.setExpression(targetExpr, clock)
+    stayLively(0.7)
   }
 }
 
 /* ---------------------------------------------------------------- loop */
 
-let raf = 0
 let lastMs = 0
 
-function tick(ms: number) {
-  raf = requestAnimationFrame(tick)
-  const dt = lastMs ? Math.min((ms - lastMs) / 1000, 0.064) : 0
+/** Blinzelt er gerade oder gleich? Ein Blinzeln dauert nur 0,18 s und wirkt im Ruhetakt abgehackt. */
+function blinking(): boolean {
+  return liveliness(clock).lid < 1 || liveliness(clock + 0.05).lid < 1
+}
+
+/**
+ * Tempo bis zum naechsten Bild. Ruhig ist der Bloub nur, solange er atmet und
+ * den Blick treiben laesst; alles andere bleibt fluessig.
+ */
+function framePace(): FramePace {
+  if (dragging || dragInertiaT > 0.001) return 'full'
+  if (engine.state !== pacedState) {
+    pacedState = engine.state
+    stayLively(0.8)
+  }
+  const resting = engine.state === 'idle' || engine.state === 'sleep'
+  const gazeFading = hoverT > 0.001 && hoverT < 0.999
+  const springing = dragVisualX !== 0 || dragVisualY !== 0 || dragVisualRot !== 0
+  if (!resting || gazeFading || springing || activeCustomAnim || clock < livelyUntil || blinking()) return 'smooth'
+  return 'calm'
+}
+
+function tick(ms: number): FramePace {
+  const dt = lastMs ? Math.min((ms - lastMs) / 1000, 0.1) : 0
   lastMs = ms
   clock += dt
 
@@ -1100,7 +1166,18 @@ function tick(ms: number) {
   tickDragFollow(dt)
   tickCustomAnim()
   bot.update(engine.sample(clock), ink())
+  return framePace()
 }
+
+// Ausgeblendetes Fenster: nichts zeichnen. backgroundThrottling ist fuer das
+// Pet aus, Chromium pausiert die Schleife deshalb nicht von selbst.
+bridge.onPetShown?.((shown) => {
+  if (!shown && activeCustomAnim) finishCustomAnim(activeCustomAnim.spec.id)
+  lastMs = 0
+  // Fuer CSS-Animationen: die laufen ausgeblendet sonst ebenfalls weiter.
+  document.body.classList.toggle('pet-hidden', !shown)
+  pacer.setPaused(!shown)
+})
 
 let isExiting = false
 
@@ -1142,7 +1219,7 @@ async function init() {
   playOnce('wink')
 
   bot.update(engine.sample(0), ink())
-  raf = requestAnimationFrame(tick)
+  pacer.start()
 
   // Debug-Hook (CDP/Selbstkontrolle): Zustaende und Anims von aussen erzwingen.
   ;(window as unknown as Record<string, unknown>).__bloubDebug = {

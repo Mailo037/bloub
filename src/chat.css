@@ -432,6 +432,11 @@ button { font-family: inherit; }
   50% { transform: translateY(-4px); }
 }
 
+/* Das Fenster liegt immer oben: unbenutzt soll es nicht pausenlos neu zeichnen. */
+body.window-blurred .welcome-avatar {
+  animation-play-state: paused;
+}
+
 .welcome-title {
   font-size: 21px;
   font-weight: 600;

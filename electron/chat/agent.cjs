@@ -347,8 +347,10 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
   }
 
   /** Tool-Kontext fuer executeTool — von User-Turns und Autopilot-Ticks geteilt. */
-  function buildToolCtx(cfgChat, targetChatId, sendWithChatId) {
+  function buildToolCtx(cfgChat, targetChatId, sendWithChatId, signal) {
     return {
+      // Stop: laufende Tools duerfen vorzeitig aufhoeren
+      signal,
       grants: cfgChat.grants,
       fileAccess: cfgChat.fileAccess || 'read',
       shellEnabled: !!cfgChat.shellEnabled,
@@ -387,11 +389,13 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
 
   async function runTurn(userParts, send, chatId) {
     const targetChatId = chatId || history.getOrCreateActiveChat(userData, { preferVisible: true }).id
-    if (activeRuns.has(targetChatId)) {
-      activeRuns.get(targetChatId).abort()
-    }
+    const previous = activeRuns.get(targetChatId)
+    previous?.abort()
     const ac = new AbortController()
     activeRuns.set(targetChatId, ac)
+    // Eine abgebrochene Suche schreibt ihr Tool-Ergebnis noch in den Chat. Das muss
+    // vor der neuen Nachricht stehen, sonst lehnen die Provider den Verlauf ab.
+    if (previous) await new Promise((resolve) => setImmediate(resolve))
 
     const sendWithChatId = (ev) => {
       send({ ...ev, chatId: targetChatId })
@@ -508,7 +512,7 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
           const serial = runnable.filter((tc) => SERIAL_TOOLS.has(tc.name))
           const parallel = runnable.filter((tc) => !SERIAL_TOOLS.has(tc.name))
 
-          const toolCtx = buildToolCtx(cfgChat, targetChatId, sendWithChatId)
+          const toolCtx = buildToolCtx(cfgChat, targetChatId, sendWithChatId, ac.signal)
 
           // Ergebnisse rueckfuehren an die Original-Reihenfolge der Calls
           const results = new Array(toolCalls.length)
@@ -530,18 +534,20 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
             await runOne(tc, toolCalls.indexOf(tc))
           }
 
-          // Tool-Ergebnisse in Original-Reihenfolge persistieren
-          for (let i = 0; i < toolCalls.length; i++) {
-            const tc = toolCalls[i]
+          // Chat inzwischen geloescht? Schreiben wuerde ihn neu anlegen.
+          if (!history.getChat(userData, targetChatId)) return
+          // Tool-Ergebnisse in Original-Reihenfolge persistieren — in einem Rutsch,
+          // jedes Speichern schreibt den ganzen Chat (samt Bildern) neu.
+          history.appendRecords(userData, toolCalls.map((tc, i) => {
             const result = results[i] || { ok: false, content: '(tool not executed)', isError: true }
-            history.appendRecord(userData, {
+            return {
               role: 'tool',
               toolCallId: tc.id,
               name: tc.name,
               content: result.content ?? '',
               isError: result.isError
-            }, targetChatId)
-          }
+            }
+          }), targetChatId)
           if (++hop >= MAX_TOOL_HOPS) {
             history.appendRecord(userData, { role: 'user', parts: [{ type: 'text', text: '(system note: tool budget exhausted — answer now)' }] }, targetChatId)
             sendWithChatId({ type: 'note', text: '… tool budget reached — answering now' })
@@ -550,6 +556,7 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
         }
 
         // Finaler Text-Turn (oder Abbruch): persistieren + abschliessen
+        if (!history.getChat(userData, targetChatId)) return
         history.appendRecord(userData, {
           role: 'assistant',
           content: assistantText,
@@ -649,7 +656,7 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
         if (!silent) send({ type: 'tools' })
         // Budgets auch im Autopilot anwenden
         const { runnable, skipped } = budgetBatch(toolCalls, budgetState)
-        const toolCtx = buildToolCtx(cfgChat, 'default', send)
+        const toolCtx = buildToolCtx(cfgChat, 'default', send, ac.signal)
         const results = await Promise.all(
           runnable.map((tc) => toolsMod.executeTool(tc.name, tc.argsJson, toolCtx))
         )
@@ -670,6 +677,8 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
       }
     } finally {
       if (autopilotAbort === ac) autopilotAbort = null
+      // Autopilot-Screenshots holt niemand ab: sonst sammeln sie sich bis zum Beenden an.
+      pendingScreenshotsByChat.delete('default')
     }
   }
 

@@ -109,16 +109,27 @@ function loadEvents(userData, { from = 0, to = Infinity, limit = 200 } = {}) {
   return out
 }
 
-/** Grobstatistik fuer die Settings-Anzeige. */
+let statsCache = null // { file, mtimeMs, stats }
+
+/**
+ * Grobstatistik fuer die Settings-Anzeige. Die Settings fragen sie nach jeder
+ * Config-Aenderung ab (auch bei jedem Schritt des Groessen-Reglers), gelesen
+ * wird die Datei aber nur, wenn sie sich geaendert hat.
+ */
 function storeStats(userData) {
   const file = eventsFile(userData)
   let bytes = 0
   let lines = 0
   let oldestTs = null
   let newestTs = null
+  let mtimeMs = 0
   try {
     const st = fs.statSync(file)
     bytes = st.size
+    mtimeMs = st.mtimeMs
+    if (statsCache?.file === file && statsCache.mtimeMs === mtimeMs && statsCache.stats.bytes === bytes) {
+      return { ...statsCache.stats }
+    }
     const raw = fs.readFileSync(file, 'utf8')
     for (const line of raw.split('\n')) {
       if (!line.trim()) continue
@@ -132,9 +143,10 @@ function storeStats(userData) {
       }
     }
   } catch {
-    /* kein Store vorhanden */
+    return { bytes, lines, oldestTs, newestTs } // kein Store vorhanden
   }
-  return { bytes, lines, oldestTs, newestTs }
+  statsCache = { file, mtimeMs, stats: { bytes, lines, oldestTs, newestTs } }
+  return { ...statsCache.stats }
 }
 
 /** Loescht ALLES (Store + Spool + Index). Rueckgabe: freigegebene Bytes grob. */

@@ -252,8 +252,31 @@ function looksTextual(file) {
   return !BINARY_EXT.has(path.extname(file).toLowerCase())
 }
 
-function searchTree(dir, rel, regex, includeRe, out) {
-  if (out.matches >= SEARCH_MAX_MATCHES) return
+/** So lange darf die Suche am Stueck rechnen, bevor alles andere wieder drankommt. */
+const SEARCH_SLICE_MS = 8
+
+/**
+ * Einmal alles andere drankommen lassen. Ein Stop weckt die Suche sofort: ihr
+ * Ergebnis muss im Chat stehen, bevor die naechste Nachricht dazukommt.
+ */
+function yieldSearch(signal) {
+  return new Promise((resolve) => {
+    const done = () => {
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    signal?.addEventListener('abort', done)
+    setImmediate(done)
+  })
+}
+
+/**
+ * Die Suche laeuft im Main-Prozess. Am Stueck fror eine grosse Ordnerstruktur
+ * dort Bloub, Chat und den Stop-Knopf fuer Sekunden ein, deshalb gibt sie
+ * zwischen den Dateien regelmaessig ab (`out.sliceEnd`).
+ */
+async function searchTree(dir, rel, regex, includeRe, out) {
+  if (out.signal?.aborted || out.matches >= SEARCH_MAX_MATCHES) return
   let entries
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true })
@@ -261,12 +284,17 @@ function searchTree(dir, rel, regex, includeRe, out) {
     return
   }
   for (const e of entries) {
-    if (out.matches >= SEARCH_MAX_MATCHES) return
+    if (out.signal?.aborted || out.matches >= SEARCH_MAX_MATCHES) return
+    if (performance.now() >= out.sliceEnd) {
+      await yieldSearch(out.signal)
+      if (out.signal?.aborted) return
+      out.sliceEnd = performance.now() + SEARCH_SLICE_MS
+    }
     if (DEFAULT_IGNORES.has(e.name)) continue
     const abs = path.join(dir, e.name)
     const relPath = rel ? `${rel}/${e.name}` : e.name
     if (e.isDirectory()) {
-      searchTree(abs, relPath, regex, includeRe, out)
+      await searchTree(abs, relPath, regex, includeRe, out)
     } else if (e.isFile() && looksTextual(e.name)) {
       if (includeRe && !includeRe.test(e.name)) continue
       if (isSecretName(e.name)) {
@@ -322,11 +350,12 @@ const FS_SEARCH = defineTool({
     if (args.include) {
       includeRe = new RegExp('^' + args.include.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i')
     }
-    const out = { hits: [], matches: 0, grants: ctx.grants }
-    searchTree(res.resolved, '', regex, includeRe, out)
+    const out = { hits: [], matches: 0, grants: ctx.grants, signal: ctx.signal, sliceEnd: performance.now() + SEARCH_SLICE_MS }
+    await searchTree(res.resolved, '', regex, includeRe, out)
     let content = out.hits.join('\n')
     if (out.matches >= SEARCH_MAX_MATCHES) content += '\n[stopped at 250 matches]'
-    return { ok: true, content: content || '(no matches)' }
+    else if (out.signal?.aborted) content += '\n[search was stopped, not everything was searched]'
+    return { ok: true, content: content.trim() || '(no matches)' }
   }
 })
 

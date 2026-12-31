@@ -328,14 +328,60 @@ function openLinkDefault(href: string) {
   void bridge?.openExternal?.(href)
 }
 
+type Part = CodeBlock | TextPart
+
+function parseParts(src: string): Part[] {
+  return splitBlocks(src).flatMap((block): Part[] => (block.kind === 'code' ? [block] : parseTextBlock(block.data)))
+}
+
 export function renderMarkdownLite(src: string, opts: MarkdownRenderOpts = {}): HTMLElement {
   const root = document.createElement('div')
   root.className = 'md-lite'
-  for (const block of splitBlocks(src)) {
-    if (block.kind === 'code') root.appendChild(renderCode(block, opts))
-    else appendTextParts(root, parseTextBlock(block.data), opts)
-  }
+  for (const part of parseParts(src)) root.appendChild(renderPart(part, opts))
   return root
+}
+
+export interface MarkdownStream {
+  readonly root: HTMLElement
+  /** Auf den kompletten bisherigen Text bringen; fertige Abschnitte bleiben stehen. */
+  update(src: string): void
+}
+
+/**
+ * Fuer Antworten, die Stueck fuer Stueck eintreffen. Das Ergebnis ist immer
+ * dasselbe wie bei `renderMarkdownLite(src)`, neu gebaut wird aber nur, was sich
+ * geaendert hat — meist der letzte Absatz. Alles bei jedem Token neu zu bauen
+ * wurde mit der Laenge der Antwort immer teurer und verwarf dabei auch die
+ * Textauswahl und halb ausgefuehrte Klicks auf Links und "Copy".
+ */
+export function createMarkdownStream(opts: MarkdownRenderOpts = {}): MarkdownStream {
+  const root = document.createElement('div')
+  root.className = 'md-lite'
+  const shown: Array<{ key: string; part: Part; node: HTMLElement }> = []
+
+  return {
+    root,
+    update(src) {
+      const parts = parseParts(src)
+      parts.forEach((part, i) => {
+        const key = JSON.stringify(part)
+        const old = shown[i]
+        if (old?.key === key) return
+        if (old && part.kind === 'code' && old.part.kind === 'code' && old.part.lang === part.lang) {
+          // Wachsender Code-Block: Kopfzeile stehen lassen, nur den Text tauschen.
+          old.key = key
+          old.part.data = part.data
+          old.node.querySelector('code')!.textContent = part.data
+          return
+        }
+        const node = renderPart(part, opts)
+        if (old) old.node.replaceWith(node)
+        else root.appendChild(node)
+        shown[i] = { key, part, node }
+      })
+      while (shown.length > parts.length) shown.pop()!.node.remove()
+    }
+  }
 }
 
 function renderCode(block: CodeBlock, opts: MarkdownRenderOpts): HTMLElement {
@@ -374,36 +420,31 @@ function renderCode(block: CodeBlock, opts: MarkdownRenderOpts): HTMLElement {
   return wrap
 }
 
-function appendTextParts(parent: HTMLElement, parts: TextPart[], opts: MarkdownRenderOpts) {
-  for (const part of parts) {
-    switch (part.kind) {
-      case 'heading': {
-        const h = document.createElement(`h${Math.min(6, part.level + 2)}`)
-        h.className = `md-h md-h${part.level}`
-        appendInline(h, part.text, opts)
-        parent.appendChild(h)
-        break
-      }
-      case 'hr':
-        parent.appendChild(document.createElement('hr'))
-        break
-      case 'quote': {
-        const q = document.createElement('blockquote')
-        appendTextParts(q, parseTextBlock(part.text), opts)
-        parent.appendChild(q)
-        break
-      }
-      case 'list':
-        parent.appendChild(renderList(part, opts))
-        break
-      case 'table':
-        parent.appendChild(renderTable(part, opts))
-        break
-      default: {
-        const p = document.createElement('p')
-        appendInline(p, part.text, opts)
-        parent.appendChild(p)
-      }
+function renderPart(part: Part, opts: MarkdownRenderOpts): HTMLElement {
+  switch (part.kind) {
+    case 'code':
+      return renderCode(part, opts)
+    case 'heading': {
+      const h = document.createElement(`h${Math.min(6, part.level + 2)}`)
+      h.className = `md-h md-h${part.level}`
+      appendInline(h, part.text, opts)
+      return h
+    }
+    case 'hr':
+      return document.createElement('hr')
+    case 'quote': {
+      const q = document.createElement('blockquote')
+      for (const inner of parseTextBlock(part.text)) q.appendChild(renderPart(inner, opts))
+      return q
+    }
+    case 'list':
+      return renderList(part, opts)
+    case 'table':
+      return renderTable(part, opts)
+    default: {
+      const p = document.createElement('p')
+      appendInline(p, part.text, opts)
+      return p
     }
   }
 }
