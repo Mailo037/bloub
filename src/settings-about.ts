@@ -76,7 +76,7 @@ export function setupAbout(bridge: PetBridge): { showLook(config: PetConfigShape
   installButton.addEventListener('click', async () => {
     installButton.disabled = true
     status('busy', 'Getting the update…')
-    progressFill.style.width = '10%'
+    progressFill.style.width = '0%'
     progressText.textContent = 'Starting…'
     progress.classList.remove('hidden')
     try {
@@ -88,7 +88,7 @@ export function setupAbout(bridge: PetBridge): { showLook(config: PetConfigShape
     } catch (error) {
       const reason = (error instanceof Error && error.message) || 'The update did not work.'
       status('err', reason)
-      progressText.textContent = ''
+      progress.classList.add('hidden')
     } finally {
       installButton.disabled = false
     }

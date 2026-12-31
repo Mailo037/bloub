@@ -100,6 +100,9 @@
   opacity: 1;
   transition: opacity var(--t-fade) var(--ease);
 }
+.reveal.leaving { opacity: 0; }
+/* fold() shows it again for a moment while its surface closes over it. That is no new entrance. */
+.reveal[data-open='false'] { transition: none; }
 /* `none` instead of `0 0`: a page at rest must not hold its dropdowns below the next page. */
 .pane, .empty-state { translate: none; transition: opacity var(--t-move) var(--ease), translate var(--t-move) var(--ease); }
 

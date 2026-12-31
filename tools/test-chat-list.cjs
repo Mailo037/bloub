@@ -100,7 +100,7 @@ async function run() {
 
   await open()
   const names = await page('[...document.querySelectorAll(".history-item-title")].slice(0, 4).map((e) => e.textContent)')
-  assert.deepEqual(names, ['Shapes', 'What is on at the cinema tonight, and are there tickets?', 'New Chat', 'Trip number 3'])
+  assert.deepEqual(names, ['Shapes', 'What is on at the cinema tonight, and are there tickets?', 'New chat', 'Trip number 3'])
   await click(await middle('.history-item .more', 3))
   assert.equal(await isOpen(), true, 'the list stays')
   await waitFor(() => page('!!document.querySelector(".menu:not(.leaving) .rename")'), 'the menu of the row')

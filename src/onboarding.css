@@ -11,7 +11,7 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 #card.closing { opacity: 0; }
 @starting-style { #card { opacity: 0; } }
 
-.card-head { position: absolute; z-index: 1; inset: 0 0 auto; display: flex; justify-content: flex-end; padding: 12px 12px 0; -webkit-app-region: drag; }
+.card-head { position: absolute; z-index: 1; inset: 0 0 auto; display: flex; justify-content: flex-end; padding: 12px 16px 0; -webkit-app-region: drag; }
 .card-head button { -webkit-app-region: no-drag; }
 .k-btn.quiet { background: transparent; color: var(--text-3); }
 .k-btn.quiet:hover { background: var(--hover); color: var(--text); }
@@ -21,8 +21,9 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 /* ---------------------------------------------------------------------- steps */
 
 /* All steps lie on top of each other. The old one leaves to one side while the new one
-   comes in from the other, line by line. `--way` is 1 forward and -1 back. */
-#steps { --way: 1; position: relative; display: grid; flex: 1; min-height: 0; overflow: hidden; }
+   comes in from the other, line by line. `--way` is 1 forward and -1 back.
+   They begin below the head, so nothing scrolls under "Skip". */
+#steps { --way: 1; position: relative; display: grid; flex: 1; min-height: 0; margin-top: 44px; overflow: hidden; }
 
 .step {
   grid-area: 1 / 1;
@@ -32,8 +33,9 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
   gap: 16px;
   min-width: 0;
   min-height: 0;
-  padding: 44px 32px 12px;
+  padding: 0 32px 12px;
   overflow: hidden auto;
+  scroll-padding-block: 20px;
   scrollbar-width: none;
   opacity: 1;
   translate: 0 0;
@@ -48,11 +50,13 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
   translate: 0 0;
   transition: opacity var(--t-move) var(--ease) var(--wait), translate var(--t-spring) var(--spring) var(--wait);
 }
+.step > .k-btn { transition: opacity var(--t-move) var(--ease) var(--wait), translate var(--t-spring) var(--spring) var(--wait), background var(--t-fast) ease, scale var(--t-fast) var(--ease); }
 @starting-style { .step > * { opacity: 0; translate: calc(var(--way) * 32px) 0; } }
 
 /* Each step puts the focus on its title for screen readers. That needs no ring. */
 h1 { outline: none !important; font-size: 22px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.25; text-align: center; }
 .lead { margin-top: -12px; color: var(--text-3); text-align: center; }
+h1:focus-visible { outline: none !important; }
 [data-step='hello'] h1 { font-size: 26px; }
 
 /* ----------------------------------------------------------------------- rows */
@@ -83,21 +87,23 @@ h1 { outline: none !important; font-size: 22px; font-weight: 600; letter-spacing
 
 /* ------------------------------------------------------------------- services */
 
-.service { overflow: hidden; border-radius: var(--radius); background: var(--surface); transition: background var(--t-fade) var(--ease); }
+.service { flex: none; overflow: hidden; border-radius: var(--radius); background: var(--surface); transition: background var(--t-fade) var(--ease); }
 .service.on { background: var(--raised); }
-.service-head { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 10px 16px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background var(--t-fast) ease; }
-.service:not(.on) .service-head:hover { background: var(--raised); }
+.service-head { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 10px 16px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background var(--t-fast) ease, opacity var(--t-fade) var(--ease); }
+#services:not(.busy) .service-head:hover { background: var(--hover); }
+.busy .service-head { cursor: default; }
+.busy .service:not(.on) .service-head { opacity: 0.5; }
 .service-head:focus-visible { outline-offset: -2px; }
-.service-more { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 0 16px 16px 48px; }
+.service-more { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 0 16px 16px 50px; }
 .guide { padding-left: 18px; color: var(--text-2); line-height: 1.7; }
-.service-more .hint { color: var(--text-3); font-size: 12px; }
+.service-more .hint { color: var(--text-3); font-size: 12px; text-wrap: pretty; }
 /* The way to a key is done. */
 .done :is(.guide, input ~ .hint) { display: none; }
 .service-more .actions { display: flex; gap: 8px; }
 .service-more .k-btn { background: var(--hover); }
 .service-more .k-btn:hover { background: var(--active); }
-.service-more input { width: 100%; height: 36px; padding: 0 16px; border: 0; border-radius: var(--round); outline: none; background: var(--hover); color: var(--text); font: 13px var(--font); transition: background var(--t-fast) ease; user-select: text; }
-.service-more input:focus { background: var(--active); }
+.service-more input { width: 100%; height: 36px; padding: 0 16px; border: 0; border-radius: var(--round); background: var(--hover); color: var(--text); font: 13px var(--font); transition: background var(--t-fast) ease; user-select: text; }
+.service-more input:is(:hover, :focus) { background: var(--active); }
 .service-more input::placeholder { color: var(--text-3); }
 .test-feedback:empty { display: none; }
 
@@ -128,6 +134,7 @@ h1 { outline: none !important; font-size: 22px; font-weight: 600; letter-spacing
 
 @media (prefers-reduced-motion: reduce) {
   .step, .step.hidden, .step > * { translate: 0 0; transition: opacity var(--t-fade) var(--ease), display var(--t-fade) allow-discrete; }
+  .step > .k-btn { transition: opacity var(--t-fade) var(--ease), background var(--t-fast) ease, scale var(--t-fast) var(--ease); }
   @starting-style { .step > * { translate: 0 0; } }
   .dots i { transition-property: background; }
   .tick svg { scale: 1; }

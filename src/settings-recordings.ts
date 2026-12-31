@@ -2,6 +2,7 @@
 import type { PetBridge } from './shared'
 import { attachMenu, openMenu, type MenuItem } from './ui/context-menu'
 import { iconSwap, uiIcon } from './ui/icons'
+import { feedback } from './ui/kit'
 import { leave } from './ui/motion'
 
 export interface Dictation {
@@ -52,10 +53,10 @@ export function setupRecordings(bridge: PetBridge): { refresh(): Promise<void> }
       setTimeout(() => icon.show(false), 1600)
     }
     const tryAgain = async () => {
-      time.textContent = 'Listening again…'
+      feedback(time, 'Listening again…')
       const result = await bridge.retryDictation?.(entry.id).catch(() => null)
       if (result?.ok && result.text?.trim()) await refresh()
-      else time.textContent = result?.error || 'That did not work. Try again later.'
+      else feedback(time, result?.error || 'That did not work. Try again later.', 'err')
     }
     const actions = (): MenuItem[] => [
       ...(entry.text ? [{ label: 'Copy text', icon: 'copy' as const, run: () => void copyText() }] : []),

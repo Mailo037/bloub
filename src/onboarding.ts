@@ -7,7 +7,7 @@ import { SHAPE_LABELS, getBridge, type ChatConfig, type OnboardingTask, type Pet
 import { uiIcon, type IconName } from './ui/icons'
 import './ui/keyboard'
 import { createSwitch, feedback, keyLabel } from './ui/kit'
-import { faded, resize } from './ui/motion'
+import { faded, fold, resize } from './ui/motion'
 
 const bridge = getBridge()
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -261,30 +261,43 @@ addService('other', 'Something else', 'Another service, or an AI that runs on th
 function choose(id: ServiceId | '') {
   if (busy) return
   chosen = id === chosen ? '' : id
-  resize(element('services'), () => {
-    for (const [name, { el, head, more }] of services) {
-      el.classList.toggle('on', name === chosen)
-      head.setAttribute('aria-expanded', String(name === chosen))
-      more.classList.toggle('hidden', name !== chosen)
-    }
-  })
+  for (const [name, { el, head, more }] of services) {
+    const open = name === chosen
+    el.classList.toggle('on', open)
+    head.setAttribute('aria-expanded', String(open))
+    if (open !== (more.dataset.open === 'true')) fold(el, more, open)
+  }
   showNext()
   if (!chosen) return
   const { el, key } = services.get(chosen)!
   key?.focus({ preventScroll: true })
-  // On a small screen the open row may reach below the card.
-  void faded(element('services')).then(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+  comeIntoView(el)
   if (id === 'opencode' && connected !== 'opencode') void connectOpencode()
 }
 
+/** On a small screen an open row may reach below the card. */
+function comeIntoView(el: HTMLElement) {
+  void faded(el).then(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+}
+
 /** The line below a service. The card makes room for it. */
-const say = ({ result }: Service, text: string, kind?: 'ok' | 'err') => resize(element('services'), () => feedback(result, text, kind))
+function say({ el, result }: Service, text: string, kind?: 'ok' | 'err') {
+  resize(el, () => feedback(result, text, kind))
+  if (text) comeIntoView(el)
+}
+
+/** While a service is being tried, the others wait and look like it. */
+function setBusy(on: boolean) {
+  busy = on
+  element('services').classList.toggle('busy', on)
+  for (const { head } of services.values()) head.setAttribute('aria-disabled', String(on))
+}
 
 /** One attempt at a time. Bloub thinks meanwhile and then shows how it went. */
 async function attempt(id: ServiceId, waiting: string, work: () => Promise<string>) {
   if (busy) return
   const service = services.get(id)!
-  busy = true
+  setBusy(true)
   showNext()
   say(service, waiting)
   play('thinking')
@@ -297,7 +310,7 @@ async function attempt(id: ServiceId, waiting: string, work: () => Promise<strin
     service.result.append(' ', button('k-link-btn', 'Try again', () => void attempt(id, waiting, work)))
     play('ohno')
   } finally {
-    busy = false
+    setBusy(false)
     showConnection()
   }
 }
@@ -375,14 +388,15 @@ async function findConnection(): Promise<ServiceId | ''> {
 }
 
 function showConnection() {
-  resize(element('services'), () => {
-    for (const [name, { el, result }] of services) {
-      const done = name === connected
+  for (const [name, { el, result }] of services) {
+    const done = name === connected
+    if (done === el.classList.contains('done')) continue
+    resize(el, () => {
       // An old error or "It works." must not stay when it is no longer true.
-      if (done !== el.classList.contains('done') && done === result.classList.contains('err')) feedback(result, '')
+      if (done === result.classList.contains('err')) feedback(result, '')
       el.classList.toggle('done', done)
-    }
-  })
+    })
+  }
   showNext()
   showTasks()
 }

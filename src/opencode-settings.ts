@@ -1,4 +1,4 @@
-import { createSelect } from './ui/kit'
+import { createSelect, feedback } from './ui/kit'
 import type { SelectHandle } from './ui/kit'
 import { EFFORT_LABELS } from './shared'
 import type { OpencodeStatus, PetBridge, PetConfigShape } from './shared'
@@ -48,7 +48,10 @@ export function setupOpencodeSettings(bridge: PetBridge, getConfig: () => PetCon
     const key = JSON.stringify(options)
     if (!modelSelect || key !== modelKey) {
       modelKey = key
-      modelSelect = createSelect({ options, value: selected, onChange: (value) => void save({ opencodeModel: value, opencodeEffort: '' }) })
+      modelSelect = createSelect({ options, value: selected, onChange: (value) => {
+        feedback(element('chat-test-result'), '')
+        void save({ opencodeModel: value, opencodeEffort: '' })
+      } })
       element('opencode-model-slot').replaceChildren(modelSelect.el)
     } else modelSelect.setValue(selected)
   }

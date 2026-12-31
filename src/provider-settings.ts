@@ -37,9 +37,12 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
     const state = { input: field, status, busy: false, dirty: false }
     keyStates.set(name, state)
     field.setAttribute('aria-describedby', statusId)
-    field.addEventListener('input', () => { state.dirty = true; status.textContent = field.value ? 'Not saved yet. Click Save.' : ''; if (!field.value) { state.dirty = false; void refreshStatus() } })
+    // An old test says nothing about a new key, and it lies over the line that does.
+    const forget = () => { if (name === 'gemini') feedback(element('audio-test-result'), '') }
+    field.addEventListener('input', () => { forget(); state.dirty = true; status.textContent = field.value ? 'Not saved yet. Click Save.' : ''; if (!field.value) { state.dirty = false; void refreshStatus() } })
     const submit = async () => {
       if (state.busy) return
+      forget()
       const value = field.value.trim()
       if (!value) { status.textContent = 'Paste a key first.'; return }
       state.busy = true
@@ -53,6 +56,7 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
         field.placeholder = 'Saved'
         state.dirty = false
         status.textContent = 'Saved.'
+        feedback(element('chat-test-result'), '')
       } catch (error) {
         // Keep the draft and the previous stored key after any failure.
         state.dirty = true
@@ -113,6 +117,7 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
     { value: 'custom', label: 'Other service', description: 'Any service with a web address' }
   ], onChange: async value => {
     const previous = getConfig()
+    feedback(element('chat-test-result'), '')
     if (value === 'opencode') {
       // The API provider stays configured, so switching back needs no new setup.
       try { await bridge.updateConfig({ chat: { ...previous.chat, backend: 'opencode' } } as Parameters<PetBridge['updateConfig']>[0]); sync() }
@@ -129,6 +134,8 @@ export function setupProviderSettings(bridge: PetBridge, getConfig: () => PetCon
     catch { feedback(element('chat-test-result'), 'Could not save this. Try again.', 'err'); sync() }
   } })
   element('chat-provider-slot').replaceChildren(chatSelect.el)
+  // What was tested is not what stands there now.
+  for (const id of ['chat-model', 'chat-baseurl']) input(id).addEventListener('input', () => feedback(element('chat-test-result'), ''))
 
   const voiceSelect = createSelect({ options: providers, onChange: async value => {
     const previous = getConfig()

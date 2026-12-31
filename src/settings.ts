@@ -99,6 +99,7 @@ const connectionType = addChoice('chat-protocol', [
   { value: 'anthropic-messages', label: 'Messages', description: 'Anthropic, for Claude' }
 ], () => {
   pickedType = true
+  feedback(testResult, '')
   saveService()
 })
 
@@ -132,6 +133,8 @@ testButton.addEventListener('click', () => {
   feedback(testResult, 'Testing…')
   void bridge.testProvider?.()?.then((res) => {
     testButton.disabled = false
+    // Something else was chosen meanwhile, and that was not tested.
+    if (testResult.textContent !== 'Testing…') return
     feedback(testResult, res.ok ? 'It works.' : (res.error ?? 'It did not work.'), res.ok ? 'ok' : 'err')
   })
 })
@@ -165,8 +168,13 @@ const memorySwitch = addSwitch('memory-toggle-slot', 'Remember things about me',
 const newChatButton = element<HTMLButtonElement>('clear-memory-btn')
 newChatButton.addEventListener('click', () => {
   void bridge.clearMemory?.()?.then(() => {
+    // The shorter word must not pull the button out from under the mouse.
+    newChatButton.style.minWidth = `${newChatButton.getBoundingClientRect().width}px`
     newChatButton.textContent = 'Done'
-    setTimeout(() => { newChatButton.textContent = 'New chat' }, 2000)
+    setTimeout(() => {
+      newChatButton.textContent = 'New chat'
+      newChatButton.style.minWidth = ''
+    }, 2000)
   })
 })
 
@@ -186,6 +194,7 @@ const voiceChoice = addChoice('audio-voice-picker-slot', [
   { value: 'Leda', label: 'Young', description: 'Leda' }
 ], (voice) => {
   stopPreview()
+  feedback(listenResult, '')
   saveAudio({ voice })
 })
 
@@ -213,6 +222,8 @@ listenButton.addEventListener('click', async () => {
   feedback(listenResult, 'One moment…')
   try {
     const res = await bridge.previewAudioVoice?.(voiceChoice.getValue())
+    // Another voice was chosen meanwhile.
+    if (listenResult.textContent !== 'One moment…') return
     if (!res?.ok || !res.data) throw new Error(res?.error || 'The voice did not load.')
     const bytes = Uint8Array.from(atob(res.data), (c) => c.charCodeAt(0))
     const url = URL.createObjectURL(new Blob([bytes], { type: res.mime || 'audio/wav' }))
@@ -238,6 +249,7 @@ geminiTestButton.addEventListener('click', () => {
   feedback(result, 'Testing…')
   void bridge.testAudioConnection?.()?.then((res) => {
     geminiTestButton.disabled = false
+    if (result.textContent !== 'Testing…') return
     feedback(result, res.ok ? 'It works.' : res.error || 'It did not work.', res.ok ? 'ok' : 'err')
   })
 })

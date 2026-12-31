@@ -20,7 +20,7 @@
   gap: 8px;
   width: 100%;
   min-height: 32px;
-  padding: 5px 12px 5px 14px;
+  padding: 3px 12px 3px 14px;
   border: 0;
   border-radius: var(--round);
   background: var(--raised);
@@ -28,17 +28,18 @@
   font: 13px/1.4 var(--font);
   text-align: left;
   cursor: pointer;
-  transition: background var(--t-fast) ease;
+  transition: background var(--t-fast) ease, scale var(--t-fast) var(--ease);
 }
 .k-select-trigger:hover, .k-select.open .k-select-trigger { background: var(--hover); }
 
-.k-select-caret { display: inline-flex; color: var(--text-3); transition: rotate var(--t-fade) var(--ease); }
+.k-select-caret { display: inline-flex; flex: none; color: var(--text-3); transition: rotate var(--t-fade) var(--ease); }
 .k-select.open .k-select-caret { rotate: 180deg; }
 
 /* The chosen label rolls to the new one instead of jumping. */
-.k-select-value-window { display: grid; overflow: hidden; padding: 3px 0; mask-image: linear-gradient(to bottom, transparent, #000 20%, #000 80%, transparent); }
-.k-select-value-window > span { grid-area: 1 / 1; display: block; white-space: nowrap; }
-.k-select-value-old { pointer-events: none; }
+.k-select-value-window { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; overflow: hidden; padding: 3px 0; mask-image: linear-gradient(to bottom, transparent, #000 20%, #000 80%, transparent); }
+.k-select-value-window > span { grid-area: 1 / 1; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Out of the flow, so the button gets its new width at once. */
+.k-select-value-window > .k-select-value-old { position: absolute; top: 3px; left: 0; pointer-events: none; }
 
 .k-select-menu {
   position: absolute;
@@ -49,7 +50,9 @@
   flex-direction: column;
   min-width: 100%;
 }
-.k-select-menu.up { top: auto; bottom: calc(100% + 6px); }
+/* Upwards the search lies at the button, so it stays while the list gets shorter. */
+.k-select-menu.up { top: auto; bottom: calc(100% + 6px); flex-direction: column-reverse; }
+.k-select-menu.up > .k-select-search { margin: 4px 0 0; }
 
 .k-select-search {
   flex-shrink: 0;
@@ -59,7 +62,7 @@
   padding: 5px 10px;
   border: 0;
   border-radius: var(--round);
-  outline: none;
+  outline-offset: -2px;
   background: var(--surface);
   color: var(--text);
   font: 13px var(--font);
@@ -80,9 +83,9 @@
   cursor: pointer;
   transition: background var(--t-fast) ease;
 }
-.k-option:is(:hover, :focus-visible) { outline: none; background: var(--hover); }
 .k-option-copy { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .k-option-copy small { color: var(--text-3); font-size: 12px; }
+.k-select-empty { padding: 7px 10px; color: var(--text-3); font-size: 13px; }
 .k-option-check { flex: 0 0 16px; display: inline-flex; color: var(--text-2); }
 
 /* ------------------------------------------------------------------ segmented */
@@ -98,7 +101,7 @@
   color: var(--text-3);
   font: 13px var(--font);
   cursor: pointer;
-  transition: background var(--t-fade) var(--ease), color var(--t-fade) var(--ease);
+  transition: background var(--t-fade) var(--ease), color var(--t-fade) var(--ease), scale var(--t-fast) var(--ease);
 }
 .k-seg-btn:hover { color: var(--text); }
 .k-seg-btn.on { background: var(--active); color: var(--text); }
@@ -106,12 +109,14 @@
 /* --------------------------------------------------------------------- switch */
 
 .k-switch { display: inline-flex; align-items: center; gap: 16px; cursor: pointer; -webkit-app-region: no-drag; }
-.k-switch:focus-visible { border-radius: var(--round); outline-offset: 4px; }
+.k-switch:focus-visible { border-radius: var(--radius-sm); outline-offset: 6px; }
 
 .k-track { position: relative; flex: none; width: 36px; height: 20px; border-radius: var(--round); background: var(--active); transition: background var(--t-fade) var(--ease); }
 .k-switch:hover .k-track { background: color-mix(in srgb, var(--active), var(--text) 12%); }
 .k-switch.on .k-track { background: var(--accent); }
+.k-switch.on:hover .k-track { background: var(--accent-hover); }
 .risky-switch.on .k-track { background: var(--danger); }
+.risky-switch.on:hover .k-track { background: var(--danger-hover); }
 
 .k-knob { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--text); transition: translate var(--t-spring) var(--spring); }
 .k-switch.on .k-knob { translate: 16px 0; }
@@ -122,7 +127,8 @@
 /* --------------------------------------------------------------------- hotkey */
 
 .k-hotkey {
-  min-width: 120px;
+  /* As wide as "Press the new keys", so a click moves nothing. */
+  min-width: 144px;
   min-height: 32px;
   padding: 5px 16px;
   border: 0;
@@ -131,10 +137,10 @@
   color: var(--text);
   font: 13px/1.4 var(--font);
   cursor: pointer;
-  transition: background var(--t-fade) var(--ease), color var(--t-fade) var(--ease);
+  transition: background var(--t-fade) var(--ease), color var(--t-fade) var(--ease), scale var(--t-fast) var(--ease);
 }
 .k-hotkey:hover { background: var(--hover); }
-.k-hotkey.recording { background: var(--accent-tint); color: var(--accent-soft); }
+.k-hotkey.listening { background: var(--accent-tint); color: var(--accent-soft); }
 
 /* --------------------------------------------------------------------- dialog */
 
@@ -142,7 +148,7 @@
 
 .k-dialog { width: min(340px, calc(100vw - 32px)); padding: 20px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); color: var(--text); }
 .k-dialog h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
-.k-dialog p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.5; }
+.k-dialog p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .k-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 
 /* -------------------------------------------------------------------- buttons */
@@ -178,7 +184,7 @@
 .k-btn.danger:hover:not(:disabled) { background: var(--danger-hover); }
 
 /* A link in a sentence. */
-.k-link-btn { padding: 0; border: 0; background: none; color: var(--accent-soft); font: inherit; text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; cursor: pointer; }
+.k-link-btn { padding: 0; border: 0; border-radius: var(--round); background: none; color: var(--accent-soft); font: inherit; text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; cursor: pointer; transition: text-decoration-color var(--t-fast) ease; }
 .k-link-btn:hover { text-decoration-color: currentColor; }
 
 /* Circle that holds one icon. */
@@ -225,7 +231,7 @@
   .swatch.selected { outline: 2px solid Highlight; outline-offset: 2px; }
   :is(.nav-item.on, .pill.selected, .k-option.selected, .k-seg-btn.on, .history-item.active) { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; }
   :focus-visible { outline: 2px solid Highlight !important; outline-offset: 2px; }
-  .k-option.selected .k-option-check { color: inherit; }
+  :is(.k-option, .pill).selected :is(small, .k-option-check, .risky), .history-item.active :is(.history-item-time, .history-item-meta, .more) { color: inherit; }
   /* The list would cut off a ring around the row. */
   .k-option:focus-visible { outline-offset: -4px; }
   .k-option.selected:focus-visible { outline-color: HighlightText !important; }

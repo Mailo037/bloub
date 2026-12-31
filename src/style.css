@@ -97,6 +97,7 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 #edit svg { width: 16px; height: 16px; }
 #edit:hover { background: var(--hover); color: var(--text); }
 #ball-wrap:hover #edit, body.settings-open #edit, #edit:focus-visible { opacity: 1; scale: 1; }
+#ball-wrap #edit:active { scale: 0.96; transition-duration: var(--t-fast); }
 
 /* A new version is waiting */
 #edit.update-available { background: var(--accent); color: var(--on-accent); }
@@ -136,7 +137,8 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 .on-card #edit { display: none; }
 
 /* What Bloub is doing and what is attached. Both stay small, the answer needs the room. */
-#chip-row { display: flex; flex: none; flex-wrap: wrap; justify-content: center; gap: 4px; max-height: 62px; overflow: hidden auto; scrollbar-width: none; }
+/* The height ends in the middle of a row, so one sees that there is more. */
+#chip-row { display: flex; flex: none; flex-wrap: wrap; justify-content: center; gap: 4px; max-height: 73px; overflow: hidden auto; scrollbar-width: none; }
 #chip-row:empty { display: none; }
 /* One note at a time: the next one takes the place of the last. The row opens and closes
    with a curve, so the answer below never jumps. */
@@ -146,7 +148,7 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 /* Answer and draft need the room more than the note. */
 #chat-dock:has(#reply:not(.hidden)):has(.filled) #note-row { grid-template-rows: minmax(0, 0fr); margin-top: 0; }
 #chat-dock:has(#reply:not(.hidden)) #chat-input { max-height: 50px; }
-#chat-dock:has(#reply:not(.hidden)) #chip-row { max-height: 28px; }
+#chat-dock:has(#reply:not(.hidden)) #chip-row { max-height: 43px; }
 #chat-dock:has(#reply:not(.hidden)) .note-line { -webkit-line-clamp: 1; }
 .note-line, .chip { max-width: 100%; padding: 4px 12px; border-radius: var(--radius-sm); background: var(--glass); color: var(--text-2); font-size: 12px; line-height: 18px; animation: note-in var(--t-spring) var(--spring); }
 .note-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
@@ -155,13 +157,18 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 /* The start is written down because .leaving is already at 0. */
 @keyframes note-out { from { opacity: 1; } to { opacity: 0; translate: 0 -8px; } }
 
-.chip { display: inline-flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .chip > svg, .chip-btn { flex: none; }
 .chip .chip-name { overflow: hidden; text-overflow: ellipsis; }
-.chip.clickable { cursor: pointer; }
-.chip.clickable:hover { color: var(--text); }
-.chip-btn { display: grid; place-items: center; width: 22px; height: 22px; margin: -2px -4px -2px 0; padding: 0; border: 0; border-radius: var(--round); background: transparent; color: var(--text-3); cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease; }
-.chip-btn:hover, .chip-btn.on { background: var(--hover); color: var(--text); }
+.chip-btn { position: relative; display: grid; place-items: center; width: 22px; height: 22px; margin: -2px -4px -2px 0; padding: 0; border: 0; border-radius: var(--round); background: transparent; color: var(--text-3); cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease, scale var(--t-fast) var(--ease); }
+/* The click target is as high as the chip, and the last circle lies in the round end. */
+.chip-btn::before { position: absolute; inset: -2px 0; content: ''; }
+.chip-btn:last-child { margin-right: -10px; }
+.chip-btn:focus-visible { outline-offset: -2px; }
+.chip-btn:hover { background: var(--hover); color: var(--text); }
+/* Secret files are allowed */
+.chip-btn.on { background: var(--danger-tint); color: var(--danger-soft); }
+.chip-btn.on:hover { background: color-mix(in srgb, var(--danger) 26%, transparent); }
 
 /* ------------------------------------------------------------- answer */
 
@@ -194,19 +201,22 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 #reply-close { right: 8px; }
 #reply-audio { right: 40px; }
 #reply:hover :is(#reply-close, #reply-audio:not(:disabled)), :root.tabbing #reply :is(#reply-close, #reply-audio:not(:disabled)), #reply-audio:is(.playing, .loading) { opacity: 1; scale: 1; visibility: visible; transition-delay: 0s; }
+#reply:hover :is(#reply-close, #reply-audio:not(:disabled)):active { scale: 0.96; transition-duration: var(--t-fast); }
+:is(#reply-close, #reply-audio)::before { position: absolute; inset: -2px; content: ''; }
 :is(#reply-close, #reply-audio):hover { background: var(--active); color: var(--text); }
 #reply-audio:disabled { display: none; }
 #reply-audio.playing { background: var(--accent); color: var(--on-accent); }
+#reply-audio.playing:hover { background: var(--accent-hover); }
 #reply-audio.loading svg { animation: breathe 0.85s ease-in-out infinite alternate; }
 @keyframes breathe { from { opacity: 0.35; } }
 
-#reply-scroll { flex: 1 1 auto; min-height: 0; margin-right: 4px; padding: 11px 6px 11px 18px; overflow: hidden auto; scrollbar-gutter: stable; font-size: 13px; line-height: 1.55; text-align: center; overscroll-behavior: contain; }
+#reply-scroll { flex: 1 1 auto; min-height: 0; margin-right: 4px; padding: 11px 6px 11px 18px; overflow: hidden auto; scrollbar-gutter: stable; font-size: 13px; line-height: 1.55; text-align: center; overflow-wrap: break-word; overscroll-behavior: contain; }
 
 /* Thinking: a sweep of light over the text. Children inherit the transparency,
    otherwise strong, em and code would break it. */
 /* chat.ts holds this animation and moves it on about 30 times a second: running freely it
    paints with every picture of the monitor. */
-.glimmer { background: linear-gradient(90deg, var(--active) 25%, var(--text) 50%, var(--active) 75%) 0 0 / 200% 100%; background-clip: text; color: transparent; animation: glimmer 1.6s var(--ease-loop) infinite; }
+.glimmer { background: linear-gradient(90deg, var(--text-3) 25%, var(--text) 50%, var(--text-3) 75%) 0 0 / 200% 100%; background-clip: text; color: transparent; animation: glimmer 1.6s var(--ease-loop) infinite; }
 @media (prefers-reduced-motion: no-preference) {
   .glimmer * { background: none !important; color: transparent !important; }
 }
@@ -219,21 +229,22 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 
 /* Structured answers read left aligned, even though short ones are centred. */
 .md-lite p { margin: 0 0 0.45em; }
-.md-lite :is(p, blockquote > *):last-child { margin-bottom: 0; }
+.md-lite :is(p, ul, ol, blockquote > *):last-child { margin-bottom: 0; }
 .md-lite .md-h { margin: 0.55em 0 0.3em; font-size: 13.5px; font-weight: 650; }
 .md-lite > .md-h:first-child { margin-top: 0; }
 .md-lite :is(ul, ol, blockquote), .md-table-wrap, .md-code, .md-lite pre { text-align: left; }
-.md-lite :is(ul, ol) { display: inline-block; max-width: 100%; margin: 0 0 0.45em; padding-left: 18px; }
+.md-lite :is(ul, ol) { width: fit-content; max-width: 100%; margin: 0 auto 0.45em; padding-left: 18px; }
 .md-lite li { margin: 2px 0; }
-.md-lite li > :is(ul, ol) { display: block; margin: 2px 0 0; }
+.md-lite li > :is(ul, ol) { width: auto; margin: 2px 0 0; }
 .md-lite li.md-task { margin-left: -18px; list-style: none; }
 .md-lite .md-task-box { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-right: 6px; border-radius: var(--round); background: var(--active); vertical-align: -3px; }
 .md-lite .done > .md-task-box { background: var(--accent); }
 .md-lite .md-task-box svg { stroke-width: 3; }
 .md-lite blockquote { margin: 0 0 0.45em; padding: 8px 14px; border-radius: var(--radius-sm); background: var(--bg); color: var(--text-2); }
 .md-lite hr { width: 32px; height: 4px; margin: 0.8em auto; border: 0; border-radius: var(--round); background: var(--active); }
-.md-lite a.md-link { color: var(--accent-soft); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.md-lite code { padding: 0 4px; border-radius: var(--radius-sm); background: var(--raised); font-family: var(--mono); font-size: 11.5px; }
+.md-lite a.md-link { color: var(--accent-soft); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; cursor: pointer; transition: text-decoration-color var(--t-fast) ease; }
+.md-lite a.md-link:hover { text-decoration-color: currentColor; }
+.md-lite code { padding: 0 4px; border-radius: var(--radius-sm); background: var(--hover); -webkit-box-decoration-break: clone; box-decoration-break: clone; font-family: var(--mono); font-size: 11.5px; }
 .md-lite pre { margin: 0; padding: 6px 14px 10px; overflow-x: auto; }
 .md-lite pre code { padding: 0; background: none; white-space: pre; }
 .md-table-wrap { margin: 0.35em 0; overflow: hidden; border-radius: var(--radius-sm); background: var(--bg); }
@@ -243,12 +254,13 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 .md-lite tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--raised) 45%, transparent); }
 .md-code { margin: 0.35em 0; overflow: hidden; border-radius: var(--radius-sm); background: var(--bg); }
 .md-code-head { display: flex; align-items: center; justify-content: space-between; padding: 5px 5px 0 14px; color: var(--text-3); font-size: 11px; }
-.md-code-copy { padding: 3px 8px; border: 0; border-radius: var(--round); background: none; color: inherit; font-size: 11px; cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease; }
+.md-code-copy { padding: 3px 8px; border: 0; border-radius: var(--round); background: none; color: inherit; font-size: 11px; cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease, scale var(--t-fast) var(--ease); }
 .md-code-copy:hover { background: var(--hover); color: var(--text); }
 
 /* ------------------------------------------------- the bar under the ball */
 
-.pet-dock-content { display: flex; flex-direction: column; min-height: 0; max-height: 450px; opacity: 1; transform-origin: top center; transition: max-height var(--t-move) var(--ease), opacity var(--t-fade) var(--ease), translate var(--t-spring) var(--spring), scale var(--t-spring) var(--spring); }
+/* As wide as it will be from the start, so nothing wraps anew while the bar opens. */
+.pet-dock-content { display: flex; flex-direction: column; align-self: center; width: min(340px, calc(100vw - 32px)); min-height: 0; max-height: 450px; opacity: 1; transform-origin: top center; transition: max-height var(--t-move) var(--ease), opacity var(--t-fade) var(--ease), translate var(--t-spring) var(--spring), scale var(--t-spring) var(--spring); }
 #chat-dock.pet-compact { width: 32px; }
 #chat-dock.pet-compact .pet-dock-content { max-height: 0; overflow: hidden; opacity: 0; translate: 0 -6px; scale: 0.7; pointer-events: none; }
 
@@ -284,8 +296,8 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 .bar-btn:hover { background: var(--hover); color: var(--text); }
 #send[data-action='send'] { background: var(--accent); color: var(--on-accent); }
 #send[data-action='send']:hover { background: var(--accent-hover); }
-#send[data-action='stop'] { background: var(--hover); color: var(--text); }
-#send[data-action='stop']:hover { background: var(--active); }
+#send[data-action='stop'], .voice-mute[aria-pressed='true'] { background: var(--active); color: var(--text); }
+#send[data-action='stop']:hover, .voice-mute[aria-pressed='true']:hover { background: color-mix(in srgb, var(--active), var(--text) 12%); }
 
 /* chat.ts grows the field with its text. */
 #chat-input { flex: 1; min-width: 0; height: 32px; min-height: 32px; max-height: 90px; padding: 7px 4px 7px 9px; border: 0; outline: none; background: transparent; color: var(--text); font: 13px/18px var(--font); resize: none; overflow: hidden auto; scrollbar-width: none; -webkit-user-select: text; user-select: text; transition: height var(--t-fade) var(--ease); }
@@ -300,8 +312,8 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 #mic-row[data-state='live'] #mic-meter { background: var(--danger-tint); color: var(--danger-soft); }
 #mic-row[data-state='transcribing'] #mic-meter { background: var(--accent-tint); color: var(--accent-soft); }
 #mic-row[data-state='transcribing'] #mic-meter i { animation: transcribe 0.78s ease-in-out infinite alternate; }
-#mic-meter i:nth-child(even) { animation-delay: -0.26s; }
-#mic-meter i:nth-child(3) { animation-delay: -0.52s; }
+#mic-row[data-state='transcribing'] #mic-meter i:nth-child(even) { animation-delay: -0.26s; }
+#mic-row[data-state='transcribing'] #mic-meter i:nth-child(3) { animation-delay: -0.52s; }
 @keyframes transcribe { from { height: 4px; opacity: 0.45; } to { height: 18px; opacity: 1; } }
 
 /* Live voice. The orb follows the actual sound. */
@@ -311,7 +323,6 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 #voice-row[data-state='connecting'] .voice-orb { animation: voice-breathe 1.4s ease-in-out infinite; }
 #voice-row[data-state='error'] .voice-orb { background: var(--danger-soft); }
 @keyframes voice-breathe { 50% { opacity: 0.4; transform: scale(0.85); } }
-.voice-mute[aria-pressed='true'] { background: var(--hover); color: var(--text); }
 .voice-end { color: var(--danger-soft); }
 .voice-end:hover { background: var(--danger-tint); color: var(--danger-soft); }
 #chat-dock.voice-active :is(#reply, #chip-row, #note-row) { display: none; }

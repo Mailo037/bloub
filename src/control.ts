@@ -5,7 +5,7 @@ import { DEFAULT_EXPRESSION, EXPRESSION_BY_ID } from '../vendor/bot/expressions'
 import { getBridge, makeBotSvg, type ControlState, type PetConfig } from './shared'
 import { uiIcon } from './ui/icons'
 import { sayRisky } from './ui/kit'
-import { leave } from './ui/motion'
+import { leave, resize } from './ui/motion'
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const bridge = getBridge()
@@ -101,10 +101,13 @@ function show(next: ControlState) {
     requestAnimationFrame(draw)
   }
   const asking = next.view === 'ask'
-  bar.classList.toggle('asking', asking)
   bar.setAttribute('role', asking ? 'alertdialog' : 'status')
-  stop.classList.toggle('hidden', asking)
+  const turn = () => {
+    bar.classList.toggle('asking', asking)
+    stop.classList.toggle('hidden', asking)
+  }
   if (next.view === 'ask') {
+    turn()
     if (before !== 'ask') engine.setState('wave', performance.now() / 1000)
     askedAt = performance.now()
     say('control-title', next.title, next.risky)
@@ -120,9 +123,16 @@ function show(next: ControlState) {
     yes.className = `k-btn ${next.risky ? 'danger' : 'primary'}`
     no.textContent = next.no
   } else {
-    if (before === 'ask') engine.setState('idle', performance.now() / 1000)
-    say('control-title', next.view === 'wait' ? 'You have the mouse' : 'Bloub is using your PC')
-    say('control-note', next.view === 'wait' ? 'It goes on when you let go.' : next.note || 'Getting started')
+    const words = () => {
+      turn()
+      say('control-title', next.view === 'wait' ? 'You have the mouse' : 'Bloub is using your PC')
+      say('control-note', next.view === 'wait' ? 'It goes on when you let go.' : next.note || 'Getting started')
+    }
+    if (before === 'ask') {
+      engine.setState('idle', performance.now() / 1000)
+      // A question may be three lines high.
+      resize(bar.querySelector<HTMLElement>('.control-row')!, words)
+    } else words()
     element('control-esc').classList.toggle('hidden', !next.esc)
   }
 }

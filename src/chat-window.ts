@@ -223,15 +223,25 @@ function initStandaloneChat(): void {
     }
     input.scrollTop = scrollTop
   }
-  input.addEventListener('input', refreshComposerLayout)
+  /** Without anything to send the button is dimmed. While an answer runs it stops it. */
+  function updateSend() {
+    const idle = !isGenerating() && !input.value.trim() && !pending.length
+    // A button that is switched off loses the focus.
+    if (idle && document.activeElement === sendBtn) input.focus()
+    sendBtn.disabled = idle
+  }
+
+  input.addEventListener('input', () => { refreshComposerLayout(); updateSend() })
   window.addEventListener('resize', refreshComposerLayout)
   // The model button takes the room its name needs.
   new ResizeObserver(refreshComposerLayout).observe(input.closest('.composer-pill')!.querySelector('.composer-actions')!)
   refreshComposerLayout()
+  updateSend()
 
   function setComposerText(text: string) {
     input.value = text
     refreshComposerLayout()
+    updateSend()
     input.focus()
     input.setSelectionRange(text.length, text.length)
   }
@@ -252,6 +262,10 @@ function initStandaloneChat(): void {
     }
   })
 
+  // The field keeps the focus, also when the button is dimmed after sending.
+  sendBtn.parentElement!.addEventListener('mousedown', (e) => {
+    if (e.target === e.currentTarget || sendBtn.contains(e.target as Node)) e.preventDefault()
+  })
   sendBtn.addEventListener('click', () => {
     if (isGenerating()) stopGenerating()
     else void send()
@@ -385,6 +399,8 @@ function initStandaloneChat(): void {
 
   /** Add what is new and fade out what is gone. The other chips stay untouched. */
   function renderAttachmentTray() {
+    updateSend()
+    const added = pending.some((p) => !p.el)
     for (const p of pending) {
       if (p.el) continue
       p.el = attachmentChip(p.chip, p.preview, () => {
@@ -397,6 +413,7 @@ function initStandaloneChat(): void {
     const shown = new Set(pending.map((p) => p.el))
     const gone = Array.from(attachmentTray.querySelectorAll<HTMLElement>('.attach-chip')).filter((el) => !shown.has(el))
     attachmentTray.classList.toggle('hidden', pending.length === 0)
+    if (added) attachmentTray.scrollTop = attachmentTray.scrollHeight
     if (pending.length) gone.forEach(leave)
     // An empty tray fades as a whole, with its last chips still in it.
     else void faded(attachmentTray).then(() => gone.forEach((el) => el.remove()))
@@ -405,10 +422,22 @@ function initStandaloneChat(): void {
   /* ------------------------------------------------------------ scrolling */
 
   const nearBottom = () => messagesContainer.scrollHeight - messagesContainer.scrollTop - messagesContainer.clientHeight < 80
+  const showJump = () => jumpLatest.classList.toggle('hidden', stickToBottom || nearBottom())
+  const messagesSize = () => `${messagesContainer.clientWidth}x${messagesContainer.clientHeight}`
+  let lastTop = 0
+  let lastSize = ''
+  // The chat follows its end until someone goes up, from the first pixel on.
   messagesContainer.addEventListener('scroll', () => {
-    stickToBottom = nearBottom()
-    jumpLatest.classList.toggle('hidden', stickToBottom)
+    // A new size breaks the lines anew and moves the text. The observer below puts that right.
+    if (lastSize && lastSize !== messagesSize()) return
+    const top = messagesContainer.scrollTop
+    if (top < lastTop) stickToBottom = false
+    else if (top > lastTop && nearBottom()) stickToBottom = true
+    lastTop = top
+    showJump()
   }, { passive: true })
+  // The wheel says so before the next word can pull the text down again.
+  messagesContainer.addEventListener('wheel', (e) => { if (e.deltaY < 0 && messagesContainer.scrollTop > 0) stickToBottom = false }, { passive: true })
   jumpLatest.addEventListener('click', () => {
     stickToBottom = true
     messagesContainer.scrollTo({ top: messagesContainer.scrollHeight, behavior: 'smooth' })
@@ -417,8 +446,18 @@ function initStandaloneChat(): void {
 
   function scrollToBottom(force = false) {
     if (force) stickToBottom = true
-    if (stickToBottom) messagesContainer.scrollTop = messagesContainer.scrollHeight
+    if (stickToBottom) {
+      messagesContainer.scrollTop = messagesContainer.scrollHeight
+      lastTop = messagesContainer.scrollTop
+    }
+    showJump()
   }
+  // A growing draft, new files and a smaller window take room from the messages. The last one stays in sight.
+  new ResizeObserver(() => {
+    lastSize = messagesSize()
+    lastTop = messagesContainer.scrollTop
+    scrollToBottom()
+  }).observe(messagesContainer)
 
   /* -------------------------------------------------------- empty state */
 
@@ -504,7 +543,7 @@ function initStandaloneChat(): void {
         label.textContent = 'Copied'
         mark.show(true)
       } catch {
-        label.textContent = 'Copy failed'
+        label.textContent = 'Failed'
       }
       reset = setTimeout(() => { label.textContent = 'Copy'; mark.show(false) }, 1800)
     })
@@ -622,7 +661,9 @@ function initStandaloneChat(): void {
     const note = document.createElement('div')
     note.className = 'message-stopped'
     note.textContent = 'Stopped. Part of this answer may be missing.'
-    row.querySelector('.message-actions')?.before(note) ?? row.append(note)
+    const actions = row.querySelector('.message-actions')
+    if (actions) actions.before(note)
+    else row.append(note)
   }
 
   function errorCard(message: string, retry: boolean): HTMLElement {
@@ -639,7 +680,7 @@ function initStandaloneChat(): void {
       const detail = document.createElement('details')
       detail.className = 'error-detail'
       const summary = document.createElement('summary')
-      summary.textContent = 'Details'
+      summary.append(uiIcon('chevron-right', 14), 'Details')
       const pre = document.createElement('code')
       pre.textContent = info.detail
       detail.append(summary, pre)
@@ -781,7 +822,7 @@ function initStandaloneChat(): void {
       const question = chat.records.filter((r) => r.role === 'user' && !isSystemNote(r)).at(-1)
       Object.assign(ensureRun(chatId), { generating: true, working: true, joined: true, startedAt: question?.ts ?? Date.now() })
     }
-    currentChatTitleText.textContent = chat?.title || 'New chat'
+    currentChatTitleText.textContent = chatName({ title: chat?.title || 'New Chat' })
     cancelRename()
     live = null
     messagesContainer.replaceChildren()
@@ -815,7 +856,8 @@ function initStandaloneChat(): void {
   function beginRename() {
     currentChatTitle.classList.add('hidden')
     renameChatInput.classList.remove('hidden')
-    renameChatInput.value = currentChatTitleText.textContent ?? ''
+    // A chat without a title shows its first message, which can be longer than a name.
+    renameChatInput.value = renameChatInput.defaultValue = (currentChatTitleText.textContent ?? '').slice(0, renameChatInput.maxLength).trim()
     renameChatInput.focus()
     renameChatInput.select()
   }
@@ -828,7 +870,7 @@ function initStandaloneChat(): void {
     if (renameChatInput.classList.contains('hidden')) return
     const title = renameChatInput.value.trim()
     cancelRename()
-    if (title && title !== currentChatTitleText.textContent) {
+    if (title && title !== renameChatInput.defaultValue) {
       currentChatTitleText.textContent = title
       void bridge.renameChat?.(activeChatId, title)?.then(() => refreshHistory(historySearchInput.value))
     }
@@ -862,9 +904,11 @@ function initStandaloneChat(): void {
 
   /** A chat without a title goes by what it began with. */
   function chatName(chat: { title: string; firstMessage?: string }): string {
-    if (chat.title !== 'New Chat' || !chat.firstMessage) return chat.title
-    const line = chat.firstMessage.replace(/\s+/g, ' ')
-    return line.length > 60 ? `${line.slice(0, 59)}…` : line
+    if (chat.title !== 'New Chat') return chat.title
+    if (!chat.firstMessage) return 'New chat'
+    // The app hands over the first 100 letters. From there on it is only the beginning.
+    const text = chat.firstMessage.replace(/\s+/g, ' ').trim()
+    return chat.firstMessage.length < 100 ? text : `${text.slice(0, 99).trimEnd()}…`
   }
 
   function shortDate(ts: number): string {
@@ -875,6 +919,8 @@ function initStandaloneChat(): void {
   }
 
   let historyRefreshSerial = 0
+  /** Someone is typing a new name into the list. It must not be built anew meanwhile. */
+  let renamingInList = false
   async function refreshHistory(filter = '') {
     if (!bridge.listChats) return
     const serial = ++historyRefreshSerial
@@ -886,7 +932,7 @@ function initStandaloneChat(): void {
     const current = allChats.find((c) => c.id === activeChatId)
     if (current && currentChatTitleText.textContent !== chatName(current)) currentChatTitleText.textContent = chatName(current)
     // Zugeklappt sieht niemand die Liste; openDrawer() laedt sie frisch.
-    if (!drawerOpen()) return
+    if (!drawerOpen() || renamingInList) return
 
     const nodes: HTMLElement[] = []
     if (items.length === 0) {
@@ -971,7 +1017,7 @@ function initStandaloneChat(): void {
     const items = () => chatMenu(id, title, { open, rename: () => renameInList(item, titleEl, id, title) })
     more.addEventListener('click', (e) => {
       e.stopPropagation()
-      openMenu(items(), more, 'Chat')
+      openMenu(items(), more, 'Chat', item)
     })
     attachMenu(item, (hit) => (hit.closest('.history-rename') ? null : items()), 'Chat')
     side.append(time, more)
@@ -1031,8 +1077,9 @@ function initStandaloneChat(): void {
     const field = document.createElement('input')
     field.type = 'text'
     field.className = 'history-rename'
-    field.value = title
     field.maxLength = 60
+    field.value = field.defaultValue = title.slice(0, 60).trim()
+    field.spellcheck = false
     field.setAttribute('aria-label', 'Chat name')
     titleEl.replaceWith(field)
     field.focus()
@@ -1041,8 +1088,9 @@ function initStandaloneChat(): void {
     const finish = async (save: boolean) => {
       if (done) return
       done = true
+      renamingInList = false
       const next = field.value.trim()
-      if (save && next && next !== title) {
+      if (save && next && next !== field.defaultValue) {
         await bridge.renameChat?.(id, next)
         if (id === activeChatId) currentChatTitleText.textContent = next
       }
@@ -1056,6 +1104,7 @@ function initStandaloneChat(): void {
     })
     field.addEventListener('blur', () => void finish(true))
     item.classList.add('renaming')
+    renamingInList = true
   }
 
   function renderRecents(allChats: ChatSummary[]) {
@@ -1106,6 +1155,7 @@ function initStandaloneChat(): void {
     sendBtn.classList.toggle('stop', generating)
     sendBtn.title = generating ? 'Stop generating' : 'Send'
     sendBtn.setAttribute('aria-label', sendBtn.title)
+    updateSend()
     updateComposerHint()
   }
 
@@ -1175,6 +1225,7 @@ function initStandaloneChat(): void {
     r.generating = false
     finishLiveRow({ truncated: true })
     setGenerating(false)
+    scrollToBottom()
   }
 
   async function send() {
