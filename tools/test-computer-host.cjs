@@ -404,6 +404,20 @@ async function main() {
       assert(at.files.includes(file.name.includes('setup') ? 'setup.exe' : 'letter.txt'))
       assert.deepEqual([there.element.type, there.element.files, there.element.editable], ['listitem', at.files, false])
     }
+    // What is selected, and what is called so
+    const [letter, setup] = files.sort((a, b) => a.name.localeCompare(b.name))
+    const real = fs.realpathSync.native(folder)
+    const pick = async (item, hold = []) => { const at = await host.call('locate', { element: item.id, reveal: true }); await host.call('click', { x: at.x, y: at.y, button: 'left', hold, ms: 120, window: explorer.id }); await sleep(400) }
+    await pick(letter)
+    const start = Date.now()
+    const one = await host.call('files', { window: explorer.id })
+    console.log(`       selected ${JSON.stringify(one)} (${Date.now() - start} ms)`)
+    assert.deepEqual(one, { items: [{ name: letter.name, path: path.join(real, 'letter.txt'), folder: false }], count: 1 })
+    await pick(setup, ['ctrl'])
+    assert.deepEqual((await host.call('files', { window: explorer.id })).items.map((item) => path.basename(item.path)).sort(), ['letter.txt', 'setup.exe'])
+    assert.equal((await host.call('files', { window: explorer.id, name: setup.name })).items[0].path, path.join(real, 'setup.exe'))
+    assert.deepEqual(await host.call('files', { window: explorer.id, name: 'nothing' }), { items: [], count: 0 })
+    assert.deepEqual(await host.call('files', { window: window.id }), await host.call('files', { window: explorer.id }), 'a window without files, such as a menu: the one in front counts')
     const offer = await host.call('locate', { element: named(await read(explorer), 'listitem', 'offer').id, reveal: true })
     assert.deepEqual(offer.files, ['offer  2025.exe'], 'two spaces in the name hide nothing')
     // A new name is written right in the list
@@ -423,6 +437,81 @@ async function main() {
     assert.deepEqual(typed.files, ['setup.exe'])
     await host.call('keys', { keys: ['esc'], window: explorer.id })
     await host.call('arrange', { window: explorer.id, action: 'close' })
+  })
+
+  await test('two tabs in one window of the Explorer', async () => {
+    const folders = ['first', 'second'].map((name) => { const folder = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), `bloub-${name}-`)); fs.writeFileSync(path.join(folder, `${name}.txt`), 'x'); return folder })
+    spawn('explorer.exe', [folders[0]], { stdio: 'ignore' })
+    const explorer = await until('the Explorer', async () => (await host.call('windows')).windows.find((w) => w.className === 'CabinetWClass' && w.title.includes(path.basename(folders[0]))))
+    await host.call('activate', { window: explorer.id })
+    await sleep(1500)
+    const all = async () => { await host.call('keys', { keys: ['ctrl', 'a'], window: explorer.id }); await sleep(500); return (await host.call('files', { window: explorer.id })).items.map((item) => path.basename(item.path)).join() }
+    assert.equal(await until('the first file', async () => (await all()) === 'first.txt' && 'yes'), 'yes')
+    await host.call('keys', { keys: ['ctrl', 't'], window: explorer.id })
+    await sleep(2000)
+    await host.call('keys', { keys: ['ctrl', 'l'], window: explorer.id })
+    await sleep(500)
+    await host.call('type', { text: folders[1], window: explorer.id })
+    await host.call('keys', { keys: ['enter'], window: explorer.id })
+    await sleep(2000)
+    const title = (await host.call('windows')).windows.find((w) => w.id === explorer.id)?.title
+    console.log('       title', title, JSON.stringify(await host.call('focused')))
+    if (title?.includes(path.basename(folders[1]))) {
+      await host.call('keys', { keys: ['tab'], window: explorer.id })
+      const second = await host.call('files', { window: explorer.id })
+      console.log('       second tab', JSON.stringify(second))
+      assert.ok(!JSON.stringify(second).includes('first.txt'), 'not what is selected in the tab behind')
+      assert.equal((await host.call('files', { window: explorer.id, name: 'second' })).count || (await host.call('files', { window: explorer.id, name: 'second.txt' })).count, 1)
+      await host.call('keys', { keys: ['ctrl', '1'], window: explorer.id })
+      await sleep(1000)
+      assert.equal((await host.call('files', { window: explorer.id })).items[0]?.name.slice(0, 5), 'first')
+    }
+    await host.call('arrange', { window: explorer.id, action: 'close' })
+  })
+
+  await test('says what is selected on the desktop', async () => {
+    const desktop = path.join(os.homedir(), 'Desktop', 'Bloub test.txt')
+    fs.writeFileSync(desktop, 'x')
+    try {
+      await host.call('keys', { keys: ['win', 'd'] })
+      await sleep(1500)
+      const { window: front, element } = await host.call('focused')
+      console.log('       in front', JSON.stringify(front), JSON.stringify(element))
+      assert.match(front.className, /^(?:Progman|WorkerW)$/)
+      const named = await until('the file', async () => { const found = await host.call('files', { window: front.id, name: 'Bloub test' }); return found.count === 1 ? found : (await host.call('files', { window: front.id, name: 'Bloub test.txt' })) })
+      console.log('       on the desktop', JSON.stringify(named))
+      assert.equal(named.items[0].path, desktop)
+      await host.call('type', { text: 'Bloub te', window: front.id }) // the letters jump to it
+      await sleep(600)
+      const selected = await host.call('files', { window: front.id })
+      console.log('       selected', JSON.stringify(selected))
+      assert.equal(selected.items[0].path, desktop)
+    } finally {
+      fs.rmSync(desktop, { force: true })
+      await host.call('keys', { keys: ['win', 'd'] })
+      await sleep(800)
+    }
+  })
+
+  await test('sees whether the person does something else, and names only Enter', async () => {
+    await host.call('activate', { window: window.id })
+    await host.call('focus', { element: named(await read(window), 'document', 'Notes').id })
+    await sleep(400)
+    const calm = await host.call('idle')
+    console.log('       hands', JSON.stringify(calm))
+    assert.deepEqual([calm.key, calm.button, calm.enter, calm.window, calm.own], [false, false, false, window.id, false])
+    const during = async (what, run) => {
+      let busy = true
+      const done = run().finally(() => { busy = false })
+      let seen = false
+      while (busy) seen = (await host.call('idle'))[what] || seen
+      await done
+      return seen
+    }
+    assert.equal(await during('key', () => hand('keys', { keys: ['right'], repeat: 60 })), true)
+    assert.equal(await during('enter', () => hand('keys', { keys: ['enter'], repeat: 60 })), true)
+    const later = await host.call('idle')
+    assert.ok(later.last > calm.last && later.x === calm.x)
   })
 
   await test('types into the Start menu', async () => {

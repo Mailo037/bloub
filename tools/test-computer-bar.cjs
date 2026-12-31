@@ -33,20 +33,28 @@ async function run() {
   }
   const did = () => calls.splice(0)
 
+  // A test can not press keys for the whole PC, so it calls what the shortcut would call
+  const keys = {}
+  const shortcuts = {
+    register: (key, run) => { keys[key] = run; return globalShortcut.register(key, run) },
+    unregister: (key) => { delete keys[key]; globalShortcut.unregister(key) }
+  }
+  const shown = []
   let stops = 0
   const newBar = () => createBar({
-    electron: { BrowserWindow, screen, ipcMain, globalShortcut },
+    electron: { BrowserWindow, screen, ipcMain, globalShortcut: shortcuts },
     options: (extra) => ({ frame: false, transparent: true, hasShadow: false, backgroundColor: '#00000000', ...extra, webPreferences: { preload: path.join(__dirname, '..', 'electron', 'preload.cjs') } }),
     load: (window, file) => window.loadFile(path.join(__dirname, '..', 'dist-renderer', file)),
     windows: () => ({ pet, others: [other] }),
     petIgnores: () => true,
-    onStop: () => { stops++; bar.end() }
+    onStop: () => { stops++; bar.end() },
+    showFile: (file) => shown.push(file)
   })
   let bar = newBar()
   const page = (js) => bar.window.webContents.executeJavaScript(js)
   const text = (id) => page(`[...document.querySelectorAll('#${id} > span:not(.leaving)')].map((e) => e.textContent).join()`)
   const click = async (id) => {
-    const at = await page(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
+    const at = await page(`(() => { const r = document.querySelector('${id.startsWith('.') ? id : `#${id}`}').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
     bar.window.webContents.sendInputEvent({ type: 'mouseMove', ...at })
     for (const type of ['mouseDown', 'mouseUp']) bar.window.webContents.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 })
   }
@@ -135,7 +143,7 @@ async function run() {
   await waitFor(async () => (await page(`document.getElementById('control-text').textContent`)) === message, 'the text')
   assert.equal(await page(`document.getElementById('control-long').checkVisibility()`), false)
   await shot('ask-text')
-  bar.window.webContents.send('control:state', { view: 'ask', id: 99, title: 'Send this?', detail: 'In Mail', text: 'All of this goes out. '.repeat(60), said: long, yes: 'Allow', no: 'No' })
+  bar.window.webContents.send('control:state', { view: 'ask', id: 98, items: [], title: 'Send this?', detail: 'In Mail', text: 'All of this goes out. '.repeat(60), said: long, yes: 'Allow', no: 'No' })
   const fade = (side) => page(`parseFloat(getComputedStyle(document.getElementById('control-text')).getPropertyValue('--fade-${side}'))`)
   await waitFor(async () => (await fade('bottom')) === 20, 'the lower edge fades, because there is more')
   assert.equal(await fade('top'), 0, 'the upper edge does not')
@@ -145,17 +153,92 @@ async function run() {
   assert.equal(await page(`(() => { const e = document.getElementById('control-text'); e.scrollTop = 9999; return e.scrollTop > 100 })()`), true, 'it scrolls')
   await waitFor(async () => (await fade('top')) === 20 && (await fade('bottom')) === 0, 'now the upper edge fades')
   await shot('ask-text-end')
-  bar.window.webContents.send('control:state', { view: 'ask', id: 99, title: 'Send this?', detail: 'In Mail', text: 'Short', cut: true, said: '', risky: true, yes: 'Allow', no: 'No' })
+  bar.window.webContents.send('control:state', { view: 'ask', id: 99, title: 'Send this?', detail: 'In Mail', text: 'Short', cut: true, items: [], said: '', risky: true, yes: 'Allow', no: 'No' })
   await waitFor(() => page(`document.getElementById('control-long').checkVisibility()`), 'the hint that this is not all of it')
   assert.equal(await page(`document.getElementById('control-yes').classList.contains('danger') && !!document.querySelector('#control-title > .risky:not(.leaving) > svg')`), true, 'red, with a sign, when something is gone afterwards')
-  bar.window.webContents.send('control:state', { view: 'ask', id: 99, title: 'Delete this?', detail: 'In Documents - File Explorer', text: 'Holiday pictures 2026', said: 'Deletes the old folder', risky: true, yes: 'Allow', no: 'No' })
-  await waitFor(async () => (await text('control-title')) === 'Delete this?', 'the red question')
-  await shot('ask-risky')
   void send
   bar.end()
   assert.equal(await send, false)
   await waitFor(() => !bar.window.isVisible(), 'closed')
   bar.begin()
+
+  // What it is about, with the way there
+  const files = (...names) => names.map((name) => ({ name, path: `C:\\Users\\Me\\Documents\\${name}`, folder: !/\.\w+$/.test(name) }))
+  const rows = () => page(`[...document.querySelectorAll('.control-file')].map((e) => e.tagName + ' ' + e.textContent + ' ' + e.title).join()`)
+  const rest = { ms: 60000, last: 1, x: 5, y: 5, key: false, button: false, enter: false, window: 7, own: false }
+  let hand = { ...rest }
+  const remove = (more = {}) => {
+    hand = { ...rest }
+    return bar.ask({ title: 'Delete this?', detail: 'In Documents - File Explorer', items: files('Holiday pictures 2026'), said: 'Deletes the old folder', risky: true, yes: 'Allow', no: 'No', ms: 5000, hands: async () => ({ ...hand }), ...more })
+  }
+  const hint = () => page(`getComputedStyle(document.getElementById('control-enter')).opacity`)
+  const showsHint = (on) => waitFor(async () => (await hint()) === (on ? '1' : '0'), on ? 'Enter is offered' : 'Enter is not offered any more')
+
+  const folder = remove()
+  await waitFor(async () => (await rows()) === 'BUTTON Holiday pictures 2026 C:\\Users\\Me\\Documents\\Holiday pictures 2026', 'the folder')
+  assert.equal(await hint(), '0', 'Enter does not count right away')
+  assert.equal(keys.Enter, undefined)
+  await showsHint(true)
+  await fits('a question about a folder')
+  await shot('ask-risky')
+  globalShortcut.unregisterAll()
+  bar.keepShortcuts()
+  assert.ok(globalShortcut.isRegistered('Enter'))
+  await click('.control-file')
+  await waitFor(() => shown.length === 1, 'the folder opens')
+  assert.equal(shown.pop(), 'C:\\Users\\Me\\Documents\\Holiday pictures 2026')
+  await showsHint(false)
+  assert.equal(globalShortcut.isRegistered('Enter'), false, 'Enter belongs to the folder then')
+  await click('control-yes')
+  assert.equal(await folder, true)
+
+  // Enter allows it, once the key is up again
+  const entered = remove({ items: [...files('report.docx', 'Numbers for the whole year with a name that is much too long for one line.xlsx', 'Old'), { name: 'Not on the disk', path: '', folder: true }], more: 12, title: 'Delete these 16?' })
+  await showsHint(true)
+  assert.match(await rows(), /^BUTTON report\.docx .*,DIV Not on the disk $/)
+  assert.equal(await page(`document.querySelector('.control-others').textContent`), 'and 12 more')
+  await fits('a question about many files')
+  await shot('ask-files')
+  hand = { ...rest, last: 2, enter: true }
+  keys.Enter()
+  let open = true
+  void entered.then(() => { open = false })
+  await delay(500)
+  assert.ok(open && globalShortcut.isRegistered('Enter'), 'a key that stays down does not go on to the window behind')
+  hand = { ...rest, last: 3 }
+  assert.equal(await entered, true)
+  assert.equal(globalShortcut.isRegistered('Enter'), false)
+
+  // It belongs to whatever else the person does
+  for (const [what, change] of [['types', { key: true }], ['types fast', { last: 2 }], ['clicks', { button: true }], ['goes to another window', { window: 8 }], ['writes to Bloub', { own: true }]]) {
+    const question = remove()
+    bar.window.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 370 }) // beside the bar
+    if (what === 'writes to Bloub') hand = { ...rest, ...change }
+    else {
+      await showsHint(true)
+      hand = { ...rest, ...change }
+    }
+    await showsHint(false)
+    hand = { ...rest }
+    await delay(700)
+    assert.equal(keys.Enter, undefined, `Enter does not count once the person ${what}`)
+    await click('control-no')
+    assert.equal(await question, false)
+  }
+  // Moving the mouse to the bar and clicking there is nothing else
+  const near = remove({ first: true })
+  hand = { ...rest, own: true }
+  await showsHint(true)
+  hand = { ...hand, last: 2, x: 90 }
+  await delay(200)
+  await page('window.bloubPet.hoverControl(true)') // the real mouse of this PC is somewhere else
+  await delay(200)
+  hand = { ...hand, last: 3, button: true }
+  await delay(300)
+  assert.equal(await hint(), '1')
+  await click('control-no')
+  assert.equal(await near, false)
+  assert.equal(shown.length, 0)
 
   // Nobody answers
   assert.equal(await bar.ask({ title: 'Anyone there?', yes: 'Allow', no: 'No', ms: 120 }), null)

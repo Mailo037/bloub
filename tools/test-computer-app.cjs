@@ -194,8 +194,95 @@ async function main() {
   assert.equal(script.length, 0)
   console.log('ok   text goes to the window that is in front now')
   form.kill()
+  await files()
+
+  /**
+   * Deleting in the Explorer: which files it is about, the way to their folder, and Enter. Here the
+   * mouse and the keyboard of the person are real too, they come from a second helper.
+   */
+  async function files() {
+    const hand = async (op, args) => {
+      for (let tries = 0; ; tries++) {
+        await witness.call('idle')
+        try { return await witness.call(op, args) } catch (error) { if (error.code !== 'person' || tries === 5) throw error }
+      }
+    }
+    const clickOnBar = async (selector) => {
+      const at = await bar().webContents.executeJavaScript(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+      const { x, y } = bar().getContentBounds()
+      const place = screen.dipToScreenPoint({ x: Math.round(x + at.x), y: Math.round(y + at.y) })
+      await hand('click', { x: place.x, y: place.y, button: 'left', ms: 300 })
+    }
+    const folder = path.join(fs.realpathSync.native(os.tmpdir()), `Bloub files ${Date.now()}`)
+    const inside = (name) => path.join(folder, name)
+    fs.mkdirSync(inside('Holiday pictures'), { recursive: true })
+    for (const name of ['report.txt', 'second.txt', 'third.txt', 'fourth.txt']) fs.writeFileSync(inside(name), 'x')
+    spawn('explorer.exe', [folder], { stdio: 'ignore' })
+    const folders = async () => (await witness.call('windows')).windows.filter((window) => window.className === 'CabinetWClass')
+    await until('the Explorer', async () => (await folders()).length === 1)
+    await delay(1500)
+    const rows = () => bar().webContents.executeJavaScript(`[...document.querySelectorAll('.control-file')].map((e) => e.textContent + '|' + e.title).join()`)
+    const offersEnter = () => bar().webContents.executeJavaScript(`!document.getElementById('control-enter').classList.contains('hidden')`)
+    const select = (look, name, hold = []) => ['pc_click', { element: number(look, 'listitem', name), hold, note: `selecting ${name}` }]
+    const remove = ['pc_key', { keys: 'delete', note: 'deleting it' }]
+    const seen = (look) => { console.log(look.split('\n').slice(0, 30).join('\n')) }
+
+    script = [
+      () => [['pc_look', {}]],
+      (look) => { seen(look); return [select(look, 'report'), select(look, 'second', ['ctrl']), remove] },
+      (look, _picture, results) => { console.log(results); return [select(look, 'third'), remove] },
+      (look, _picture, results) => { console.log(results); return [select(look, 'fourth'), remove] },
+      (look, _picture, results) => { console.log(results); return [select(look, 'Holiday'), remove] },
+      (_look, _picture, results) => { console.log(results); return 'Done.' }
+    ]
+    const work = send('Tidy up')
+    await answer('Let Bloub use your PC?', 'control-yes')
+    // Two files. A click on the second one shows it in its folder, and both stay selected for Bloub.
+    await until('the question', async () => (await barSays())?.startsWith('Delete these 2?'))
+    assert.deepEqual((await rows()).split(',').sort(), ['report.txt', 'second.txt'].map((name) => `${name}|${inside(name)}`))
+    await until('Enter', offersEnter, 6000)
+    await shot('person-files')
+    await clickOnBar('.control-file:is([title$="second.txt"])')
+    await until('its folder', async () => (await folders()).length === 2)
+    await delay(1200)
+    const { active } = await witness.call('windows')
+    console.log('      in front now:', JSON.stringify(active), JSON.stringify(await witness.call('files', { window: active.id })))
+    assert.equal(active.className, 'CabinetWClass', 'the folder is in front')
+    assert.equal((await witness.call('files', { window: active.id })).items[0]?.path, inside('second.txt'), 'with the file marked')
+    assert.equal(await offersEnter(), false, 'Enter belongs to the folder now')
+    await shot('person-folder')
+    await clickOnBar('#control-yes')
+    await until('both to be gone', () => !fs.existsSync(inside('report.txt')) && !fs.existsSync(inside('second.txt')))
+    console.log('ok   shows which files it deletes, and where they are')
+
+    // Enter allows the next one
+    await until('the next question', async () => (await barSays())?.startsWith('Delete this?') && (await rows()).startsWith('third.txt'))
+    await until('Enter', offersEnter, 8000)
+    await hand('keys', { keys: ['enter'] })
+    await until('the file to be gone', () => !fs.existsSync(inside('third.txt')))
+    assert.equal((await folders()).length, 2, 'Enter did not open anything')
+    console.log('ok   Enter says yes')
+
+    // Not when the person has used the keyboard for something else
+    await until('the next question', async () => (await rows()).startsWith('fourth.txt'))
+    await until('Enter', offersEnter, 8000)
+    await hand('keys', { keys: ['ctrl'] })
+    await until('Enter to be free', async () => !(await offersEnter()), 3000)
+    assert.equal(globalShortcut.isRegistered('Enter'), false)
+    await clickOnBar('#control-no')
+    await until('the folder', async () => (await rows()) === `Holiday pictures|${inside('Holiday pictures')}`)
+    assert.ok(fs.existsSync(inside('fourth.txt')))
+    await clickOnBar('.control-file')
+    await until('what is in the folder', async () => (await witness.call('windows')).active.title.startsWith('Holiday pictures'))
+    await clickOnBar('#control-no')
+    await work
+    assert.ok(fs.existsSync(inside('Holiday pictures')))
+    assert.equal(script.length, 0)
+    for (const window of await folders()) await witness.call('arrange', { window: window.id, action: 'close' })
+    console.log('ok   Enter is free again when the person does something else, and No leaves it')
+  }
 }
 
 process.on('unhandledRejection', (error) => { console.error(error); app.exit(1) })
-setTimeout(() => { console.error('took too long'); app.exit(1) }, 150000)
+setTimeout(() => { console.error('took too long'); app.exit(1) }, 240000)
 main().then(() => app.exit(0), async (error) => { console.error(error); await shot('failed').catch(() => {}); app.exit(1) })

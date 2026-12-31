@@ -68,6 +68,8 @@ function windowRule(window, { shellEnabled = false } = {}) {
 }
 
 const isExplorer = (window) => /^explorer\.exe$/i.test(window?.process || '')
+/** A folder, the desktop, or a menu there. Its dialogs have the same name, but their buttons mean something else. */
+const showsFiles = (window) => isExplorer(window) && window.className !== DIALOG_CLASS
 const isBrowser = (window) => BROWSERS.test(window?.process || '')
 
 /** What happens to the text of a field on Enter: 'address' and 'search' are run by Windows, '' is not. */
@@ -319,4 +321,43 @@ function sendsOnEnter({ window, element }) {
 /** Something is gone afterwards, data or money. The question is red then. */
 const isRisky = (risk) => risk === 'delete' || risk === 'unsaved' || risk === 'buy'
 
-module.exports = { isSecret, isRisky, windowRule, textRule, enterRule, parseKeys, keyRule, keyFieldRule, clickRisk, keyRisk, sendsOnEnter, isProgram, isExplorer, isBrowser, isMessenger: (window) => MESSENGERS.test(window?.process || '') || MAIL.test(window?.process || '') }
+/* -------------------------------------------------------- Enter says yes */
+
+const LOOK_FIRST_MS = 500 // so long a question is on the screen before Enter counts
+const REST_MS = 3000 // and so long the person has not typed or clicked
+
+/**
+ * Enter allows what a question asks, but it is a key for everything else too. The function that
+ * comes back gets every reading of the hands (`idle` of the helper) while the question is open:
+ * 'yes' means that Enter can only be meant for the question, 'wait' not yet, and 'no' that it
+ * belongs to something else, for good. Then only a click answers.
+ * `first`: the question whether Bloub may begin. That comes while the person is in Bloub's own
+ * window. Later it is the window Bloub works in, and a half-written message in the chat stays one.
+ */
+function createEnterRule({ first = false } = {}) {
+  let before = null
+  let from = 0
+  let used = 0
+  let doubt = false
+  let over = false
+  const no = () => { over = true; return 'no' }
+  /** `onBar`: the mouse is on the bar with the question. A click there is no work somewhere else. */
+  return (hands, { now, onBar = false }) => {
+    if (over || !hands) return no()
+    if (!before) {
+      from = now
+      used = hands.ms < 0 ? -Infinity : now - hands.ms // it may have been a key
+      if (!hands.window || hands.own !== first) return no()
+    } else {
+      if (hands.window !== before.window || hands.key || (hands.button && !onBar)) return no()
+      // Something was used and the mouse did not move: a key between two looks, or the wheel. If it
+      // was Enter for the question, that has its answer before the next look.
+      if (doubt) return no()
+      doubt = hands.last !== before.last && hands.x === before.x && hands.y === before.y && !onBar
+    }
+    before = hands
+    return now - from >= LOOK_FIRST_MS && now - used >= REST_MS ? 'yes' : 'wait'
+  }
+}
+
+module.exports = { createEnterRule, isSecret, isRisky, windowRule, textRule, enterRule, parseKeys, keyRule, keyFieldRule, clickRisk, keyRisk, sendsOnEnter, isProgram, isExplorer, showsFiles, isBrowser, isMessenger: (window) => MESSENGERS.test(window?.process || '') || MAIL.test(window?.process || '') }

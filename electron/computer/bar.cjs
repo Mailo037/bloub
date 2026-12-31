@@ -1,18 +1,22 @@
 // The small window at the top of the screen while Bloub uses the PC: it says what Bloub
 // does, asks before important steps and stops everything. It also moves Bloub's other
 // windows out of the way. The page is src/control.html.
+const { createEnterRule } = require('./guard.cjs')
 
 const WIDTH = 460
 const HEIGHT = 380 // room for a question with a long text, the rest of it lets the mouse through
 const FADE_MS = 320
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const WATCH_MS = 80 // so often it looks whether the person does something else while a question is open
+const LET_GO_MS = 150 // Enter is up, and not pressed a second time
 
 /**
  * `electron`: { BrowserWindow, screen, globalShortcut, ipcMain }.
  * `options`, `load`: how Bloub makes and fills a window without a frame.
  * `windows()`: Bloub's windows, `{ pet, others }`. `petIgnores()`: whether the pet lets the mouse through anyway.
- * `onStop()`: the person pressed Stop.
+ * `onStop()`: the person pressed Stop. `showFile(path)`: opens a folder, or the one a file is in.
  */
-function createBar({ electron, options, load, windows, petIgnores, onStop }) {
+function createBar({ electron, options, load, windows, petIgnores, onStop, showFile = () => {} }) {
   const { BrowserWindow, screen, globalShortcut, ipcMain } = electron
   let bar = null
   let ready = null
@@ -27,6 +31,7 @@ function createBar({ electron, options, load, windows, petIgnores, onStop }) {
   let steppedBack = []
   let putAway = []
   let escHeld = false
+  let enterHeld = false
 
   const alive = (window) => window && !window.isDestroyed()
   /** Bloub's windows that are not in its own pictures. */
@@ -102,32 +107,88 @@ function createBar({ electron, options, load, windows, petIgnores, onStop }) {
   ipcMain.on('control:answer', (event, id, yes) => {
     if (alive(bar) && event.sender === bar.webContents && question?.id === id) question.done(yes === true)
   })
+  // The page only says which one of the question. The path never comes from there.
+  ipcMain.on('control:show', (event, id, index) => {
+    if (!alive(bar) || event.sender !== bar.webContents || question?.id !== id) return
+    const file = question.items[index]?.path
+    if (!file) return
+    // From now on Enter is for the folder.
+    question.elsewhere = true
+    letEnter(false)
+    question.again()
+    showFile(file)
+  })
+
+  /** Enter allows what the question asks, and the page says so. */
+  function letEnter(on) {
+    if (on === enterHeld) return
+    if (!on) globalShortcut.unregister('Enter')
+    enterHeld = on && globalShortcut.register('Enter', () => void byEnter())
+    if (state.view === 'ask' && question) send({ ...state, enter: enterHeld })
+  }
+
+  async function byEnter() {
+    const mine = question
+    if (!mine || mine.pressed) return
+    mine.pressed = true
+    // While the key is down it repeats, and without the shortcut that would go to the window in front.
+    for (let up = 0; up < 2;) {
+      const now = await mine.hands().catch(() => null)
+      if (question !== mine) return
+      up = now?.enter ? 0 : up + 1
+      if (up < 2) await sleep(LET_GO_MS)
+    }
+    if (question === mine) mine.done(true)
+  }
+
+  /** Looks at the hands as long as Enter could still mean the question. */
+  async function watch(mine, first) {
+    const rule = createEnterRule({ first })
+    while (question === mine && !mine.pressed && !mine.elsewhere) {
+      const now = await mine.hands().catch(() => null)
+      if (question !== mine || mine.pressed || mine.elsewhere) return
+      const answer = rule(now, { now: Date.now(), onBar: hovered })
+      if (answer === 'yes') letEnter(true)
+      if (answer === 'no' || (answer === 'yes' && !enterHeld)) return letEnter(false)
+      await sleep(WATCH_MS)
+    }
+  }
 
   /**
    * true, false, or null when nobody answered. `text`: what will be sent or typed.
    * `cut`: there is more of it than Bloub could read.
+   * `items`: the files it is about, `{ name, path, folder }`, and `more` that are not in the list.
    * `said`: what the model says about it. `risky`: it destroys something or costs money.
+   * `hands()`: what the person does right now, so Enter can answer. `first`: see `createEnterRule`.
    */
-  async function ask({ title, detail = '', text = '', cut = false, said = '', risky = false, yes, no, signal, ms }) {
+  async function ask({ title, detail = '', text = '', cut = false, items = [], more = 0, said = '', risky = false, yes, no, signal, ms, hands, first = false }) {
     await show()
     if (signal?.aborted) return false
     question?.done(false)
     const before = state
     const id = nextQuestion++
     const answer = await new Promise((resolve) => {
-      const timer = setTimeout(() => question?.done(null), ms)
+      let timer = null
       const stop = () => question?.done(false)
       question = {
-        id,
+        id, items, hands,
+        /** Whoever goes to look at the files needs the whole time once more. */
+        again() {
+          clearTimeout(timer)
+          timer = setTimeout(() => question?.done(null), ms)
+        },
         done(value) {
           clearTimeout(timer)
           signal?.removeEventListener('abort', stop)
           question = null
+          letEnter(false)
           resolve(value)
         }
       }
+      question.again()
       signal?.addEventListener('abort', stop, { once: true })
-      send({ view: 'ask', id, title, detail, text, cut, said, risky, yes, no })
+      send({ view: 'ask', id, title, detail, text, cut, items, more, said, risky, yes, no, enter: false })
+      if (hands) void watch(question, first)
     })
     if (controlling) send({ ...before, view: 'work' })
     else if (answer !== true) end()
@@ -191,7 +252,7 @@ function createBar({ electron, options, load, windows, petIgnores, onStop }) {
   async function passThrough(on) {
     through = on
     mouse()
-    if (on) await new Promise((resolve) => setTimeout(resolve, 15))
+    if (on) await sleep(15)
   }
 
   /** The chat or the settings lie right where Bloub has to click. They come back at the end. */
@@ -203,7 +264,7 @@ function createBar({ electron, options, load, windows, petIgnores, onStop }) {
       if (minimized) window.minimize()
       else window.hide()
     }
-    await new Promise((resolve) => setTimeout(resolve, 260))
+    await sleep(260)
   }
 
   /** Runs `take` while Bloub is not in the picture. */
@@ -212,7 +273,7 @@ function createBar({ electron, options, load, windows, petIgnores, onStop }) {
     const all = own()
     for (const window of all) window.setContentProtection(true)
     try {
-      await new Promise((resolve) => setTimeout(resolve, 60)) // until Windows has drawn the screen once more
+      await sleep(60) // until Windows has drawn the screen once more
       return await take()
     } finally {
       if (!controlling) for (const window of all) if (alive(window)) window.setContentProtection(false)
@@ -233,7 +294,10 @@ function createBar({ electron, options, load, windows, petIgnores, onStop }) {
     /** The pet asks for the mouse, or lets it through. */
     petMouse: mouse,
     /** Another part of Bloub registered all shortcuts anew. */
-    keepEsc: () => { if (escHeld) holdEsc() },
+    keepShortcuts: () => {
+      if (escHeld) holdEsc()
+      if (enterHeld) { enterHeld = false; letEnter(true) }
+    },
     get busy() { return controlling || question !== null },
     get window() { return alive(bar) ? bar : null }
   }

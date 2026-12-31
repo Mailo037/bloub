@@ -52,7 +52,7 @@ strong.control-line { font-weight: 600; }
 .control-stop { gap: 8px; transition: opacity var(--t-fade) var(--ease), background var(--t-fast) ease, scale var(--t-fast) var(--ease), display var(--t-fade) allow-discrete; }
 .control-stop.hidden { opacity: 0; }
 @starting-style { .control-stop { opacity: 0; } }
-.control-stop kbd { color: var(--text-3); font: 12px var(--font); }
+.control kbd { color: var(--text-3); font: 12px var(--font); }
 .k-btn:active { scale: 0.96; }
 
 .control-more { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--t-spring) var(--spring), opacity var(--t-fade) var(--ease); }
@@ -70,6 +70,30 @@ strong.control-line { font-weight: 600; }
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+/* The files it is about. Each one leads to its folder. */
+.control-text > ul { max-height: 152px; margin: 0; padding: 4px; box-sizing: border-box; overflow-y: auto; list-style: none; }
+.control-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px 7px 12px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: 13px/1.4 var(--font);
+  text-align: left;
+}
+.control-file > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.control-file > svg { flex: none; color: var(--text-2); }
+button.control-file { cursor: pointer; transition: background var(--t-fast) ease, scale var(--t-fast) var(--ease); }
+button.control-file:hover { background: var(--active); }
+button.control-file > svg:last-child { color: var(--text-3); transition: translate var(--t-move) var(--ease), color var(--t-fade) var(--ease); }
+button.control-file:hover > svg:last-child { translate: 2px 0; color: var(--text); }
+.control-others { padding: 4px 12px 8px 40px; color: var(--text-3); font-size: 12px; }
 .control-long { margin: 6px 14px 0; color: var(--text-3); font-size: 12px; }
 .control-said {
   display: -webkit-box;
@@ -83,7 +107,12 @@ strong.control-line { font-weight: 600; }
 }
 .control-text:has(> :empty), .control-long.hidden, .control-said:empty { display: none; }
 .control-text:not(:has(> :empty)) ~ .control-said { margin-top: 8px; }
-.control-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 0 16px; }
+.control-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 0 16px; }
+/* On its own on the left, so the buttons stay where they are when it comes and goes. */
+.control-enter { margin-right: auto; color: var(--text-3); font-size: 12px; opacity: 1; transition: opacity var(--t-fade) var(--ease), display var(--t-fade) allow-discrete; }
+.control-enter kbd { color: var(--text-2); }
+.control-enter.hidden { opacity: 0; }
+@starting-style { .control-enter { opacity: 0; } }
 .control-actions .k-btn { min-width: 84px; }
 
 @media (prefers-reduced-motion: reduce) {

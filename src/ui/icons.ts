@@ -18,6 +18,8 @@ const PATHS = {
   warn: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5"/><path d="M12 16.3h.01" stroke-width="2.6"/>',
   trash: '<path d="M5 7h14M10 4h4M7 7l.8 11a2 2 0 0 0 2 2h4.4a2 2 0 0 0 2-2L17 7M10 11v5M14 11v5"/>',
   open: '<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4a2 2 0 0 1-2-2Z"/>',
+  folder: '<path d="M4 7a2 2 0 0 1 2-2h3.5l2.5 2.5h6a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/>',
+  file: '<path d="M13.5 3.5H8a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8Z"/><path d="M13.5 3.5V8H18"/>',
   undo: '<path d="M8 5 4 9l4 4"/><path d="M4 9h10a5.5 5.5 0 0 1 0 11h-3"/>',
   send: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
   stop: '<rect x="7" y="7" width="10" height="10" rx="2.5" fill="currentColor"/>',

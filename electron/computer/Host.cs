@@ -86,6 +86,7 @@ namespace Bloub
         [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
         [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
         [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
         [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr hwnd);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
@@ -1003,6 +1004,33 @@ namespace Bloub
 
         private static bool IsDown(int vk) { return (Native.GetAsyncKeyState(vk) & 0x8000) != 0; }
 
+        /// <summary>
+        /// While a question is open: what tells whether the person does something else right now.
+        /// Enter answers it, so that key has a name. Of all others it only says that there is one.
+        /// </summary>
+        public static void Hands(Dictionary<string, object> result)
+        {
+            bool key = false, button = false, enter = false;
+            for (int vk = 1; vk < 0xFF; vk++)
+            {
+                if (vk == 0xE7 || stuck[vk] || !IsDown(vk)) continue;
+                if (vk == 0x0D) enter = true;
+                else if (vk < 7 && vk != 3) button = true;
+                else key = true;
+            }
+            Native.POINT place;
+            Native.GetCursorPos(out place);
+            IntPtr front = Native.GetForegroundWindow();
+            result["last"] = (long)LastInput();
+            result["x"] = place.X;
+            result["y"] = place.Y;
+            result["key"] = key;
+            result["button"] = button;
+            result["enter"] = enter;
+            result["window"] = front == IntPtr.Zero ? 0 : Windows.IdOf(Windows.Root(front));
+            result["own"] = front != IntPtr.Zero && Windows.IsOwn(front);
+        }
+
         private static bool IsModifier(ushort vk) { return vk == 0x10 || vk == 0x11 || vk == 0x12 || vk == 0x5B || vk == 0xA5; }
 
         /// <summary>
@@ -1599,20 +1627,161 @@ namespace Bloub
         }
     }
 
+    /// <summary>These two tell the tabs of an Explorer window apart. Only the first function of each is used.</summary>
+    [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IServices
+    {
+        [PreserveSig] int QueryService(ref Guid service, ref Guid kind, [MarshalAs(UnmanagedType.IUnknown)] out object found);
+    }
+
+    [ComImport, Guid("000214E2-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IShellBrowser
+    {
+        [PreserveSig] int GetWindow(out IntPtr window);
+    }
+
     internal static class Files
     {
+        private const int MOST = 100; // so many a question can show
+
+        private static bool IsDesktop(string cls) { return cls == "Progman" || cls == "WorkerW"; }
+
+        private static bool IsFolder(string cls) { return cls == "CabinetWClass" || cls == "ExploreWClass"; }
+
+        /// <summary>
+        /// The files a step in this window is about, as they are on the disk: what is selected, or with
+        /// `name` the one that is called so. None when that is not clear. `count` can be more than the list.
+        /// </summary>
+        public static void Meant(IntPtr window, string name, Dictionary<string, object> result)
+        {
+            var items = new List<object>();
+            int count = 0;
+            IntPtr shows = IntPtr.Zero;
+            // A menu belongs to the window it was opened in.
+            foreach (IntPtr handle in new IntPtr[] { window, Native.GetAncestor(window, 3), Windows.Root(Native.GetForegroundWindow()) })
+            {
+                string cls = handle == IntPtr.Zero ? "" : Windows.ClassOf(handle);
+                if (!IsDesktop(cls) && !IsFolder(cls)) continue;
+                shows = handle;
+                break;
+            }
+            bool done = shows != IntPtr.Zero && Shell.Run(delegate
+            {
+                object list = ListOf(shows);
+                if (list == null) return;
+                if (name.Length > 0) { Named(list, IsDesktop(Windows.ClassOf(shows)), name, items); count = items.Count; return; }
+                object selected = Shell.Call(list, "SelectedItems");
+                int many = (int)Shell.Read(selected, "Count");
+                for (int i = 0; i < Math.Min(many, MOST); i++) items.Add(Item(Shell.Call(selected, "Item", i)));
+                count = many;
+            }, 2500);
+            // Half a list would look like all of it, and of two with the same name nobody knows which.
+            bool clear = done && count > 0 && (name.Length == 0 || count == 1);
+            result["items"] = clear ? items : new List<object>();
+            result["count"] = clear ? count : 0;
+        }
+
+        private static Dictionary<string, object> Item(object entry)
+        {
+            string path = Shell.Read(entry, "Path") as string ?? "";
+            // What lies in the recycle bin has another name on the disk, and "This PC" is no folder there.
+            bool real = path.IndexOf("\\$Recycle.Bin\\", StringComparison.OrdinalIgnoreCase) < 0 && (Directory.Exists(path) || File.Exists(path));
+            return Item(Shell.Read(entry, "Name") as string ?? "", real ? path : "", real ? Directory.Exists(path) : (bool)Shell.Read(entry, "IsFolder"));
+        }
+
+        private static Dictionary<string, object> Item(string name, string path, bool folder)
+        {
+            var item = new Dictionary<string, object>();
+            item["name"] = name;
+            item["path"] = path;
+            item["folder"] = folder;
+            return item;
+        }
+
+        /// <summary>The list of files in a window, null when nobody can say which of its tabs is in front.</summary>
+        private static object ListOf(IntPtr window)
+        {
+            object windows = Shell.Call(Shell.Open(), "Windows");
+            if (IsDesktop(Windows.ClassOf(window)))
+            {
+                var args = new object[] { 0, null, 8, 0, 1 }; // the desktop, as an object
+                var changes = new System.Reflection.ParameterModifier(5);
+                changes[3] = true;
+                object desktop = windows.GetType().InvokeMember("FindWindowSW", System.Reflection.BindingFlags.InvokeMethod, null, windows, args,
+                    new System.Reflection.ParameterModifier[] { changes }, null, null);
+                return desktop == null ? null : Shell.Read(desktop, "Document");
+            }
+            // Since Windows 11 a window has tabs. The one in front is the first.
+            IntPtr tab = Native.FindWindowEx(window, IntPtr.Zero, "ShellTabWindowClass", null);
+            int count = (int)Shell.Read(windows, "Count");
+            for (int i = 0; i < count; i++)
+            {
+                try
+                {
+                    object item = Shell.Call(windows, "Item", i);
+                    if (item == null || Convert.ToInt64(Shell.Read(item, "HWND")) != window.ToInt64()) continue;
+                    if (tab == IntPtr.Zero || TabOf(item) == tab) return Shell.Read(item, "Document");
+                }
+                catch (Exception) { } // one that is closing right now
+            }
+            return null;
+        }
+
+        private static IntPtr TabOf(object item)
+        {
+            var services = item as IServices;
+            if (services == null) return IntPtr.Zero;
+            var top = new Guid("4C96BE40-915C-11CF-99D3-00AA004AE837");
+            Guid kind = typeof(IShellBrowser).GUID;
+            object found;
+            IntPtr window = IntPtr.Zero;
+            if (services.QueryService(ref top, ref kind, out found) != 0) return IntPtr.Zero;
+            var browser = found as IShellBrowser;
+            return browser != null && browser.GetWindow(out window) == 0 ? window : IntPtr.Zero;
+        }
+
+        /// <summary>Everything in this list that has the name, also when Windows hides the ending of it.</summary>
+        private static void Named(object list, bool desktop, string name, List<object> items)
+        {
+            object folder = Shell.Read(list, "Folder");
+            string path = Shell.Read(Shell.Read(folder, "Self"), "Path") as string ?? "";
+            if (Directory.Exists(path))
+            {
+                var folders = new List<string>();
+                folders.Add(path);
+                if (desktop) folders.Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
+                foreach (string place in folders)
+                {
+                    foreach (string file in Directory.GetFileSystemEntries(place, name + "*"))
+                    {
+                        bool inner = Directory.Exists(file);
+                        if (Same(Path.GetFileName(file), name) || (!inner && Same(Path.GetFileNameWithoutExtension(file), name))) items.Add(Item(name, file, inner));
+                    }
+                }
+                return;
+            }
+            // A search or "Home" shows files from many folders.
+            object entries = Shell.Call(folder, "Items");
+            int many = Math.Min((int)Shell.Read(entries, "Count"), 200);
+            for (int i = 0; i < many; i++)
+            {
+                object entry = Shell.Call(entries, "Item", i);
+                if (entry != null && Same(Shell.Read(entry, "Name") as string, name)) items.Add(Item(entry));
+            }
+        }
+
         /// <summary>The names of the files an item in this window can be, with their endings.</summary>
         public static List<object> Of(IntPtr window, string name)
         {
             var found = new List<object>();
             string cls = Windows.ClassOf(window);
             var folders = new List<string>();
-            if (cls == "Progman" || cls == "WorkerW")
+            if (IsDesktop(cls))
             {
                 folders.Add(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
                 folders.Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
             }
-            else if (cls == "CabinetWClass" || cls == "ExploreWClass") Shell.Run(delegate { Look(window, name, folders, found); }, 1500);
+            else if (IsFolder(cls)) Shell.Run(delegate { Look(window, name, folders, found); }, 1500);
             lock (found)
             {
                 foreach (string folder in folders.ToArray())
@@ -1854,6 +2023,11 @@ namespace Bloub
 
                 case "idle":
                     result["ms"] = Input.PersonIdle();
+                    Input.Hands(result);
+                    return result;
+
+                case "files":
+                    Files.Meant(Windows.HandleOf(Json.Int(args, "window", 0)), Json.Text(args, "name"), result);
                     return result;
 
                 case "activate":

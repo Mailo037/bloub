@@ -1309,7 +1309,7 @@ let petLetsThrough = false
 function getPcControl() {
   if (!pcControl && computer.available()) {
     pcControl = computer.createPcControl({
-      electron: { BrowserWindow, screen, globalShortcut, ipcMain, desktopCapturer, powerMonitor },
+      electron: { BrowserWindow, screen, globalShortcut, ipcMain, desktopCapturer, powerMonitor, shell },
       options: (extra) => overlayWindowOptions({
         ...extra,
         webPreferences: { preload: rendererPreload(), contextIsolation: true, nodeIntegration: false }
@@ -1693,7 +1693,7 @@ function registerHotkeys() {
   }
   // Recall-Pause-Hotkey (Default Ctrl+Alt+P): friert Aufnahme sofort ein.
   globalShortcut.register('Ctrl+Alt+P', () => toggleRecallPause())
-  pcControl?.bar.keepEsc()
+  pcControl?.bar.keepShortcuts()
 }
 
 /* Push-to-Talk: pttHotkey (Default Alt+X) im fokussierten Pet-Fenster ->

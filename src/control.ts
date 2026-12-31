@@ -3,6 +3,7 @@ import { RAYON } from '../vendor/bot/repere'
 import { COLOR_BY_ID, DEFAULT_COLOR, DEFAULT_SHAPE, SHAPE_BY_ID } from '../vendor/bot/skins'
 import { DEFAULT_EXPRESSION, EXPRESSION_BY_ID } from '../vendor/bot/expressions'
 import { getBridge, makeBotSvg, type ControlState, type PetConfig } from './shared'
+import { uiIcon } from './ui/icons'
 import { sayRisky } from './ui/kit'
 import { leave } from './ui/motion'
 
@@ -52,9 +53,42 @@ function say(id: string, text: string, risky = false) {
   line.append(span)
 }
 
+/** What the question is about, as it lies on the disk. A click shows it there. */
+function files({ id, items, more }: ControlState & { view: 'ask' }) {
+  const rows = items.map(({ name, path, folder }, index) => {
+    const row = document.createElement('li')
+    const file = document.createElement(path ? 'button' : 'div')
+    const text = document.createElement('span')
+    text.textContent = name
+    file.className = 'control-file'
+    file.append(uiIcon(folder ? 'folder' : 'file', 18), text)
+    if (path) {
+      file.title = path
+      file.append(uiIcon('chevron-right', 14))
+      file.addEventListener('click', () => {
+        if (state.view === 'ask' && state.id === id && !tooSoon()) bridge.showControlFile?.(id, index)
+      })
+    }
+    row.append(file)
+    return row
+  })
+  if (more > 0) {
+    const others = document.createElement('li')
+    others.className = 'control-others'
+    others.textContent = `and ${more} more`
+    rows.push(others)
+  }
+  const list = element('control-files')
+  list.replaceChildren(...rows)
+  list.scrollTop = 0
+}
+
 function show(next: ControlState) {
   const before = state.view
+  const same = next.view === 'ask' && state.view === 'ask' && next.id === state.id
   state = next
+  element('control-enter').classList.toggle('hidden', next.view !== 'ask' || !next.enter)
+  if (same) return
   bar.classList.toggle('hidden', next.view === 'off')
   if (next.view === 'off') {
     window.setTimeout(() => { if (state.view === 'off') running = false }, 400)
@@ -77,6 +111,7 @@ function show(next: ControlState) {
     const text = element('control-text')
     text.textContent = next.text
     text.scrollTop = 0
+    files(next)
     const long = element('control-long')
     long.classList.toggle('hidden', !next.cut)
     element('control-said').textContent = next.said
@@ -91,8 +126,9 @@ function show(next: ControlState) {
   }
 }
 
+const tooSoon = () => performance.now() - askedAt < TOO_SOON_MS
 const answer = (ok: boolean) => {
-  if (state.view !== 'ask' || performance.now() - askedAt < TOO_SOON_MS) return
+  if (state.view !== 'ask' || tooSoon()) return
   bridge.answerControl?.(state.id, ok)
 }
 yes.addEventListener('click', () => answer(true))

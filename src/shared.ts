@@ -328,7 +328,14 @@ export interface UpdateProgressPayload {
 export type ControlState =
   | { view: 'off' }
   | { view: 'work' | 'wait'; note: string; esc: boolean }
-  | { view: 'ask'; id: number; title: string; detail: string; text: string; cut: boolean; said: string; risky: boolean; yes: string; no: string }
+  | {
+    view: 'ask'; id: number; title: string; detail: string; text: string; cut: boolean; said: string; risky: boolean; yes: string; no: string
+    /** The files it is about. Without a path there is nothing to open. */
+    items: { name: string; path: string; folder: boolean }[]
+    more: number
+    /** Enter says yes right now. */
+    enter: boolean
+  }
 
 export interface PetBridge {
   setProviderApiKey?(provider: 'openai' | 'gemini', key: string): Promise<{ ok: boolean; error?: string }>
@@ -454,6 +461,8 @@ export interface PetBridge {
   onControl?(cb: (state: ControlState) => void): void
   controlReady?(): void
   answerControl?(id: number, yes: boolean): void
+  /** Opens the folder of one of the files in the question. */
+  showControlFile?(id: number, index: number): void
   stopControl?(): void
   hoverControl?(over: boolean): void
   onUpdateProgress?(cb: (p: UpdateProgressPayload) => void): void

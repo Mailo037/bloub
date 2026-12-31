@@ -108,6 +108,8 @@ says who has the mouse.
   click that was meant for something else does not answer it. No answer means no.
 - What will be sent or typed stands in its own block, word for word. A long text scrolls. A
   line below says when there is more than Bloub could read. What the AI says about the step comes after it, quieter.
+- Files stand there as rows with a file or a folder icon. A click leads to the folder.
+- "Enter to allow" fades in on the left while Enter counts. The buttons never move, so nobody hits the wrong one.
 - When something would be gone afterwards, data or money, the question and its button are red.
 - It never takes the focus, and beside it the desktop gets the clicks.
 - Bloub sits on a lighter circle, because it can be black.

@@ -122,6 +122,7 @@ contextBridge.exposeInMainWorld('bloubPet', {
   onControl: (cb) => ipcRenderer.on('control:state', (_e, state) => cb(state)),
   controlReady: () => ipcRenderer.send('control:ready'),
   answerControl: (id, yes) => ipcRenderer.send('control:answer', id, yes),
+  showControlFile: (id, index) => ipcRenderer.send('control:show', id, index),
   stopControl: () => ipcRenderer.send('control:stop'),
   hoverControl: (over) => ipcRenderer.send('control:hover', over)
 })

@@ -48,10 +48,19 @@ the request, with one picture. Nothing of it is written to the chat.
 - **The question shows the real text**, not what the AI says about it. Past 8000 characters it says
   that there is more. If something else has the focus or is at that place once the person has
   answered, nothing happens.
+- **It names the files.** Before something is deleted or started in the Explorer or on the desktop, the
+  question lists what is selected, with the real names and a sign for file or folder. A click shows
+  each one in its folder and never opens a file. If other files are selected when the answer comes, nothing
+  happens. In other programs, or when Windows does not say it clearly, the question only shows the
+  name on the screen.
+- **Enter allows it too**, but only while it can mean nothing else: the question has been there for
+  half a second, the person has not typed or clicked for three, and the window that Bloub works in is
+  in front. One key, one click elsewhere or another window, and Enter is an ordinary key again
+  until the next question. The question says when Enter counts.
 - **The person goes first.** When mouse or keyboard are used, Bloub waits until they rest. In the
   middle of a step it stops, and nothing is sent when they came between two parts of it. The helper
   only asks Windows when the last input was and whether some key is down right now. It never notes
-  which one. The wheel can not be told from Bloub's own input while Bloub types or moves the mouse.
+  which one, except Enter while a question is open. The wheel can not be told from Bloub's own input while Bloub types or moves the mouse.
 - **Stop** is Esc, the button in the bar or the one in the chat. It breaks off a text in the middle
   and puts something that is being dragged back where it was. Nothing is sent to the helper after it.
 - **Nothing blind.** With the mouse already there, right before a click, Bloub checks that the

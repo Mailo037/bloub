@@ -39,6 +39,7 @@
 .model-options,
 .update-notes,
 .control-text > p,
+.control-text > ul,
 #standalone-input,
 #chat-input,
 #chip-row,
@@ -66,7 +67,7 @@
 }
 
 /* In a round surface the bar ends before the corners begin. */
-:is(.control-text > p, #reply-scroll)::-webkit-scrollbar-track { margin-block: 14px; }
+:is(.control-text > *, #reply-scroll)::-webkit-scrollbar-track { margin-block: 14px; }
 :is(.md-lite pre, .md-table-scroll)::-webkit-scrollbar-track { margin-inline: 14px; }
 
 /* ---------------------------------------------------------------------- menus */
