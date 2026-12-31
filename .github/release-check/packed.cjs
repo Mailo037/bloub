@@ -79,6 +79,8 @@ async function main() {
     await until(() => pet.run('!!window.bloubPet && document.querySelectorAll("#bot *").length > 3'), 'Bloub is drawn')
     check(true, `the app shows Bloub after ${Math.round((Date.now() - began) / 100) / 10} s`)
     if (mode === 'quick') return
+    const link = JSON.parse(await pet.run('window.bloubPet.recallExtensionFolder().then((r) => JSON.stringify(r))'))
+    check(link.ok && fs.readdirSync(link.folder).includes('manifest.json'), `the browser extension is copied ${link.error ?? ''}`)
     const lib = await import(pathToFileURL(path.join(root, 'node_modules/@mariozechner/pi-ai/dist/models.js')).href)
     const known = (provider, api) => lib.getModels(provider).find((m) => m.api === api && m.reasoning).id
     const openai = known('openai', 'openai-responses')
