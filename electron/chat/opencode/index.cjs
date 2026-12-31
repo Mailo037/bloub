@@ -26,6 +26,7 @@ const ANNOUNCE_WAIT_MS = 500
 const MAX_SESSIONS = 8
 const MAX_REFUSED_CALLS = 6
 const TRANSCRIPT_MAX = 60000
+const PICTURES_KEPT = 4
 const QUIET_NOTICE_MS = 45000
 const QUIET_LIMIT_MS = 5 * 60 * 1000
 const LONG_RETRY_MS = 60000
@@ -173,6 +174,7 @@ async function startHost(file, spec, signature) {
     defaultModel: '',
     spare: null,
     sessions: new Map(),
+    sawScreen: new Set(), // chats whose last session was dropped because it had seen the screen
     turns: new Map(),
     idleTimer: null,
     conn: null,
@@ -367,8 +369,11 @@ function toBlocks(content) {
     : { type: 'text', text: p.text })
 }
 
-/** The first block never starts with "/", so a message is never taken for an opencode command. */
-function buildPrompt(req, { earlier, latest }, continued) {
+/**
+ * The first block never starts with "/", so a message is never taken for an opencode command.
+ * `pictures`: the session before this one knew the pictures of the person, so this one gets the latest of them too.
+ */
+function buildPrompt(req, { earlier, latest }, continued, pictures) {
   const head = []
   if (req.clock) head.push(`<context>\n${req.clock}\n</context>`)
   if (!req.oneShot && !continued && earlier.length > 0) {
@@ -380,6 +385,10 @@ function buildPrompt(req, { earlier, latest }, continued) {
   if (req.oneShot && req.system) head.push(req.system)
   const body = users.flatMap((m) => toBlocks(m.content))
   if (body.length === 0) body.push({ type: 'text', text: 'Continue with your answer.' })
+  if (pictures) {
+    const older = earlier.filter((m) => m.role === 'user').flatMap((m) => toBlocks(m.content)).filter((b) => b.type === 'image').slice(-PICTURES_KEPT)
+    if (older.length > 0) body.unshift({ type: 'text', text: 'The last pictures marked [image] above, oldest first:' }, ...older)
+  }
   if (head.length === 0) head.push('<context></context>')
   return [{ type: 'text', text: head.join('\n\n') }, ...body]
 }
@@ -517,7 +526,7 @@ class Turn {
   call(name, args, signal, announced = false) {
     if (this.over || this.outcome) return Promise.resolve(toolError('this answer was stopped'))
     this.lastActivity = Date.now()
-    if (name.startsWith('pc_')) this.sawScreen = true
+    if (name.startsWith('pc_') || name === 'desktop_screenshot') this.sawScreen = true
     if (this.exhausted) {
       if (++this.refused > MAX_REFUSED_CALLS) this.cancel({ type: 'done' })
       return Promise.resolve(toolError('tool call budget reached for this turn — answer now in plain text'))
@@ -622,6 +631,7 @@ class Turn {
       while (target.sessions.size > MAX_SESSIONS) dropSession(target, target.sessions.values().next().value)
     } else {
       dropSession(target, session)
+      if (this.sawScreen) target.sawScreen.add(this.conversationId)
     }
     if (!target.closed) touch(target)
     if (outcome.type !== 'aborted') this.listener?.onEvent(outcome)
@@ -703,7 +713,7 @@ async function openTurn(target, cfg, req, parts, signal) {
     return null
   }
   const turn = new Turn(target, session, { signal, startUser, oneShot: !!req.oneShot, conversationId: req.conversationId, withTools })
-  turn.prompt(buildPrompt(req, parts, continued))
+  turn.prompt(buildPrompt(req, parts, continued, !req.oneShot && target.sawScreen.delete(req.conversationId)))
   return turn
 }
 

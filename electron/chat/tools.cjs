@@ -1266,7 +1266,7 @@ const PET_DRAW_PATH = defineTool({
     if (typeof ctx?.onDrawPath !== 'function') {
       return { ok: false, content: 'draw path unavailable', isError: true }
     }
-    const res = await ctx.onDrawPath({ points: args.points, color: args.color || null })
+    const res = await ctx.onDrawPath({ points: args.points, color: args.color || null, signal: ctx.signal })
     if (!res.ok) return { ok: false, content: res.error || 'draw failed', isError: true }
     const info = res.workArea ? ` Screen area: x=${res.workArea.x} y=${res.workArea.y} w=${res.workArea.width} h=${res.workArea.height}.` : ''
     return { ok: true, content: `Drew a line across the screen.${info}` }

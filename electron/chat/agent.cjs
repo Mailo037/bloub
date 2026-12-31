@@ -270,7 +270,7 @@ function chatDefaults() {
  * - onPetAction(action) fuehrt Pet-Aktionen (Shape, Expression, Animation) aus
  * - takeScreenshot() liefert { ok, mime, data, width, height } fuer desktop_screenshot
  * - memoryFilePath: Pfad der persistenten Memory-Datei (aus userData)
- * - onDrawPath({ points, color }) bewegt den Bloub ueber den Bildschirm und malt eine Linie
+ * - onDrawPath({ points, color, signal }) bewegt den Bloub ueber den Bildschirm und malt eine Linie
  * - pc: { turn(options) } lets the AI use mouse and keyboard, null where that does not work
  */
 /** Why a check-in was cut off: a real message came in. */

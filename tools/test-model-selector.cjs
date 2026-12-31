@@ -171,6 +171,24 @@ async function run() {
   await delay(350)
   assert.equal(await page('document.activeElement.className'), 'k-select-search')
   assert.ok(await page('(() => { const [a, b] = [".model-option.selected", ".model-list"].map((s) => document.querySelector(s).getBoundingClientRect()); return a.top >= b.top && a.bottom <= b.bottom })()'), 'the chosen model is in view')
+  // Whoever has moved in the list, or gone to the slider, keeps the place when another list comes.
+  const another = async (n) => {
+    rows = [...rows, { ...LOCAL, id: `late${n}`, key: `late${n}`, name: `Late ${n}`, levels: [] }]
+    await pet.webContents.executeJavaScript(`window.bloubPet.updateConfig({ ballSize: ${110 + n} })`)
+    await waitFor(() => page(`!!document.querySelector('.model-option[title$="late${n}"]')`), 'one more model')
+    await delay(350)
+  }
+  await key('Down'); await key('Down')
+  const place = () => page('[document.activeElement.title, document.querySelector(".model-list").scrollTop]')
+  const kept = await place()
+  await another(1)
+  assert.deepEqual(await place(), kept, 'the place in the list')
+  await page('document.querySelector(".model-list").scrollTop = 120')
+  await another(2)
+  assert.equal((await place())[1], 120, 'scrolled by hand')
+  await page('document.querySelector(".effort-track input").focus()')
+  await another(3)
+  assert.equal(await page('document.activeElement.type'), 'range')
   await key('Escape')
   rows = few
 

@@ -89,18 +89,21 @@ async function run() {
   assert.equal(canvas().isVisible(), true)
   console.log('PASS the second drawing can be seen')
 
-  // Stopped in the middle: the turn is over long before the line is. Its window still closes.
+  // Stopped in the middle: the line ends, and its window closes.
   await pet(`void window.bloubPet.sendChat({ text: 'draw', attachmentIds: [] })`)
   await waitFor(() => turns.length === 2, 'the message')
-  const long = agent.onDrawPath({ points: Array.from({ length: 8 }, (_, i) => ({ x: i % 2 ? 700 : 100, y: 100 })), color: '#e8483f' })
-  await delay(100)
+  const stop = new AbortController()
+  const line = () => Array.from({ length: 32 }, (_, i) => ({ x: i % 2 ? 700 : 100, y: 100 }))
+  const long = agent.onDrawPath({ points: line(), color: '#e8483f', signal: stop.signal })
+  await delay(300)
+  const stopped = Date.now()
+  stop.abort()
   turns[1].finish()
-  let drawn = false
-  void long.then(() => { drawn = true })
-  await delay(2500)
-  assert.equal(drawn, false, 'still drawing after the turn')
   await long
+  assert.ok(Date.now() - stopped < 1000, 'the line ends with the turn')
   await waitFor(() => !canvas(), 'the window of a stopped drawing is gone')
+  assert.equal((await agent.onDrawPath({ points: line(), signal: stop.signal })).ok, false)
+  await waitFor(() => !canvas(), 'and none stays when it was stopped before the first stroke')
   console.log('PASS a stopped drawing leaves no window behind')
 
   // The whole drive has its own switch, a folder does not.

@@ -356,9 +356,10 @@ function connectOpencode() {
     install.classList.toggle('hidden', status.installed)
     if (!status.installed) throw new Error('opencode is not on this PC yet. It is a free app.')
     if (status.error) throw new Error(status.error)
-    await saveChat({ backend: 'opencode' })
-    const wanted = config.chat?.opencodeModel || status.automatic
-    const model = status.models.find(({ id }) => id === wanted)?.name
+    // A model chosen earlier may be gone by now.
+    const chosen = status.models.find(({ id }) => id === config.chat?.opencodeModel)
+    await saveChat({ backend: 'opencode', ...(!chosen && { opencodeModel: '', opencodeEffort: '' }) })
+    const model = (chosen ?? status.models.find(({ id }) => id === status.automatic))?.name
     return model ? `Found it. I use ${model}.` : 'Found it.'
   })
 }
@@ -398,7 +399,7 @@ function addSwitch(slot: string, label: string, description: string, change: (on
 }
 
 const toolsSwitch = addSwitch('tools-switch', 'Let me use tools',
-  'I can open files, look at your screen and move. I ask before I use the mouse and keyboard. Without tools I can only write.', (toolsEnabled) => void saveChat({ toolsEnabled }))
+  'I can open files and look at your screen, and with your OK I use the mouse and keyboard. Without tools I can only write.', (toolsEnabled) => void saveChat({ toolsEnabled }))
 const memorySwitch = addSwitch('memory-switch', 'Let me remember things',
   'Your name, what you like, your projects. Saved on this PC.', (memoryEnabled) => void saveChat({ memoryEnabled }))
 const autostartSwitch = addSwitch('autostart-switch', 'Open when the PC starts',

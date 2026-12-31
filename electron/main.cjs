@@ -1083,7 +1083,7 @@ function clearDrawingSoon() {
  * Gibt die Bildschirm-WorkArea zurueck, damit die AI beim naechsten Call
  * sinnvolle Koordinaten waehlen kann.
  */
-async function drawPathOnScreen({ points, color }) {
+async function drawPathOnScreen({ points, color, signal }) {
   const currentDisplay = screen.getDisplayNearestPoint({ x: Math.round(winX + 310), y: Math.round(winY + 310) }) || screen.getPrimaryDisplay()
   const { workArea } = currentDisplay
   drawsRunning++
@@ -1091,6 +1091,8 @@ async function drawPathOnScreen({ points, color }) {
     if (!points || points.length < 2) return { ok: false, error: 'need at least 2 points' }
     onboarding.release()
     const w = await drawReady()
+    // Stop: the turn is over and does not wait, so the line must not go on without it.
+    if (signal?.aborted) return { ok: false, error: 'stopped' }
     w.setBounds({ x: workArea.x, y: workArea.y, width: workArea.width, height: workArea.height })
     // Neuer Turn? Dann leere Flaeche; sonst reichen die bisherigen Pfade weiter.
     if (!drawActive) {
@@ -1142,7 +1144,7 @@ async function drawPathOnScreen({ points, color }) {
       const dy = target.y - current.y
       const dist = Math.hypot(dx, dy)
       const steps = Math.max(1, Math.ceil(dist / 14))
-      for (let i = 1; i <= steps; i++) {
+      for (let i = 1; i <= steps && !signal?.aborted; i++) {
         const t = i / steps
         const px = Math.round(current.x + dx * t)
         const py = Math.round(current.y + dy * t)
@@ -1160,6 +1162,7 @@ async function drawPathOnScreen({ points, color }) {
         await pushTo(px, py, target.draw, target)
         await sleep(16)
       }
+      if (signal?.aborted) break
       current = { x: target.x, y: target.y }
     }
     saveConfig()
@@ -1180,7 +1183,7 @@ async function drawPathOnScreen({ points, color }) {
     return { ok: false, error: err?.message || String(err) }
   } finally {
     drawsRunning--
-    // Failed, or the turn was stopped and queueDrawHide has already been here.
+    // Failed, or stopped while the canvas was still loading and queueDrawHide has already been here.
     if (!drawActive && drawsRunning === 0) closeDrawWin()
   }
 }
@@ -2475,7 +2478,9 @@ ipcMain.handle('recall:extension-folder', () => {
   const dest = path.join(app.getPath('userData'), 'recall', 'bloub-link')
   try {
     fs.rmSync(dest, { recursive: true, force: true })
-    fs.cpSync(src, dest, { recursive: true })
+    // Not cpSync: it can not read from the packed app's archive.
+    fs.mkdirSync(dest, { recursive: true })
+    for (const name of fs.readdirSync(src)) fs.copyFileSync(path.join(src, name), path.join(dest, name))
   } catch (err) {
     return { ok: false, error: String(err?.message ?? err) }
   }

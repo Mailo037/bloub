@@ -25,7 +25,7 @@ const { findOpencode } = require('../electron/chat/opencode/locate.cjs')
 
 const logged = (event) => fs.readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((e) => !event || e.event === event)
 const deleted = () => logged('session/delete').map((e) => e.params.sessionId)
-const lastPrompt = () => logged('session/prompt').pop().params.prompt.map((b) => b.text || `[${b.type}]`).join('\n')
+const lastPrompt = () => logged('session/prompt').pop().params.prompt.map((b) => b.text || `[${b.type} ${b.data}]`).join('\n')
 
 const config = {
   shape: 'cercle', color: 'encre', expression: 'neutre', ballSize: 200,
@@ -48,13 +48,14 @@ const chat = createChat({
   getCfg: () => config,
   onPetAction: async (action) => { petActions.push(action) },
   memoryFilePath: path.join(root, 'memory.json'),
+  takeScreenshot: async () => ({ ok: true, mime: 'image/png', data: 'screen', width: 10, height: 10 }),
   pc
 })
 
-async function ask(text, chatId, { stopOnText } = {}) {
+async function ask(text, chatId, { stopOnText, picture } = {}) {
   const events = []
   let answer = ''
-  const turn = chat.runTurn([{ type: 'text', text }], (event) => {
+  const turn = chat.runTurn([...(picture ? [{ type: 'image', mime: 'image/png', data: picture }] : []), { type: 'text', text }], (event) => {
     events.push(event)
     if (event.type === 'token') {
       answer += event.text
@@ -177,6 +178,15 @@ const tests = {
     assert.match(answer, /^did pc_click 14\s+<screen>16<\/screen> .*\[shot16\]$/)
     await ask('weiter', used)
     assert.match(lastPrompt(), /<conversation_so_far>\nUser: COMPUTER/, 'what was on the screen does not stay with opencode')
+    // A screenshot does not stay either, but the picture the person sent does.
+    const seen = newChat()
+    await ask('hallo', seen, { picture: 'mine' })
+    await ask('SCREENSHOT', seen)
+    assert.doesNotMatch(lastPrompt(), /conversation_so_far/)
+    await ask('weiter', seen)
+    assert.match(lastPrompt(), /User: \[image\]\nhallo[^]*oldest first:\n\[image mine\]\nweiter$/)
+    await ask('und noch was', seen)
+    assert.doesNotMatch(lastPrompt(), /conversation_so_far|\[image/, 'once is enough')
   },
 
   'a check-in leaves mouse and keyboard alone': async () => {

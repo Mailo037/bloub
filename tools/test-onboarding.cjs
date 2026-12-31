@@ -209,14 +209,26 @@ async function testSteps() {
   assert.equal(await run(`document.getElementById('opencode-install').classList.contains('hidden')`), false, 'and one can get it')
   assert.equal((await saved()).chat.backend, 'api')
   Object.assign(status, { installed: true, automatic: 'opencode/muse', models: [{ id: 'opencode/muse', name: 'Muse Ember', providerName: 'opencode', free: true }] })
+  // Someone chose a model earlier, but opencode does not offer it any more.
+  await run(`window.bloubPet.updateConfig({ chat: { opencodeModel: 'openai/gpt-mine' } })`)
   await click('[data-id="opencode"] .test-feedback button')
   await until(async () => (await result('opencode')) === 'Found it. I use Muse Ember.', 'then it is there')
+  assert.equal((await saved()).chat.opencodeModel, '')
   config = await saved()
   assert.deepEqual([config.chat.backend, config.chat.model], ['opencode', 'gemini-mine'], 'the service from before stays set up')
   await click('[data-id="gemini"] .service-head')
   await click('#next')
   await until(async () => (await result('gemini')) === 'It works.', 'and back to the key')
   assert.equal((await saved()).chat.backend, 'api')
+  // While it is offered, it is the one that answers.
+  status.models.push({ id: 'openai/gpt-mine', name: 'GPT Mine', providerName: 'OpenAI', free: false })
+  await run(`window.bloubPet.updateConfig({ chat: { opencodeModel: 'openai/gpt-mine' } })`)
+  await click('[data-id="opencode"] .service-head')
+  await until(async () => (await result('opencode')) === 'Found it. I use GPT Mine.', 'the chosen model')
+  assert.equal((await saved()).chat.opencodeModel, 'openai/gpt-mine')
+  await click('[data-id="gemini"] .service-head')
+  await click('#next')
+  await until(async () => (await result('gemini')) === 'It works.', 'and back to the key again')
   // While a key is tried the other steps work
   let answer
   provider.pingProvider = () => new Promise((resolve) => { answer = resolve })

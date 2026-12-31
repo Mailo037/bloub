@@ -83,6 +83,8 @@ export function initModelSelector(bridge: Bridge) {
   let loads = 0
   let saving = 0
   let sliding = false
+  /** Where the list was put when it unfolded. */
+  let placed: { focus: Element | null, top: number } = { focus: null, top: 0 }
 
   const isOpen = () => !card.classList.contains('hidden')
   const isUnfolded = () => choices.dataset.open === 'true'
@@ -192,6 +194,19 @@ export function initModelSelector(bridge: Bridge) {
     const at = list.querySelector<HTMLElement>('.selected') ?? list.querySelector<HTMLElement>('button')
     at?.scrollIntoView({ block: 'center' })
     ;(models.length < SEARCH_FROM ? at : search)?.focus({ preventScroll: true })
+    placed = { focus: document.activeElement, top: list.scrollTop }
+  }
+
+  /** Another list while the card is open, mostly opencode's. Whoever has already moved in it keeps the place. */
+  function replaceModels() {
+    const focus = document.activeElement as HTMLElement | null
+    const { scrollTop } = list
+    if (!search.value && focus === placed.focus && scrollTop === placed.top) return showModels()
+    const at = focus && list.contains(focus) ? focus.title : null
+    search.classList.toggle('hidden', !search.value && models.length < SEARCH_FROM)
+    renderList()
+    list.scrollTop = scrollTop
+    if (at !== null) ([...list.querySelectorAll<HTMLElement>('.model-option')].find((el) => el.title === at) ?? search).focus({ preventScroll: true })
   }
 
   function unfold(on: boolean) {
@@ -279,8 +294,11 @@ export function initModelSelector(bridge: Bridge) {
     const turn = ++loads
     const cfg = await bridge.getConfig()
     const rows = [...(await bridge.listChatModels?.({ start }) ?? [])].sort((a, b) => a.providerName.localeCompare(b.providerName))
-    // A later call or a change on its way knows better.
-    if (turn !== loads || saving || sliding) return
+    // A later call or a change on its way knows better. It did not wait for opencode, though.
+    if (turn !== loads || saving || sliding) {
+      if (start && isOpen()) refresh()
+      return
+    }
     const address = (url: string | undefined) => (url ?? '').replace(/\/$/, '')
     const local = cfg.chat?.backend === 'opencode'
     // Without a chosen model opencode's automatic one is active: it carries the levels.
@@ -302,14 +320,12 @@ export function initModelSelector(bridge: Bridge) {
       resize(card, () => {
         renderThinking()
         // The new model has no slider, so the row that unfolds the list is gone.
-        if (current.classList.contains('hidden')) {
+        if (isUnfolded()) replaceModels()
+        else if (current.classList.contains('hidden')) {
           choices.dataset.open = 'true'
           choices.classList.remove('hidden')
+          showModels()
         }
-        if (!isUnfolded()) return
-        // opencode's list has just arrived. Whoever is searching keeps the text and the place.
-        if (search.value) renderList()
-        else showModels()
       })
     } else renderThinking()
   }
