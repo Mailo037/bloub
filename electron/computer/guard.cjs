@@ -316,4 +316,7 @@ function sendsOnEnter({ window, element }) {
   return isBrowser(window) && MESSAGE_FIELD.test(name)
 }
 
-module.exports = { isSecret, windowRule, textRule, enterRule, parseKeys, keyRule, keyFieldRule, clickRisk, keyRisk, sendsOnEnter, isProgram, isExplorer, isBrowser, isMessenger: (window) => MESSENGERS.test(window?.process || '') || MAIL.test(window?.process || '') }
+/** Something is gone afterwards, data or money. The question is red then. */
+const isRisky = (risk) => risk === 'delete' || risk === 'unsaved' || risk === 'buy'
+
+module.exports = { isSecret, isRisky, windowRule, textRule, enterRule, parseKeys, keyRule, keyFieldRule, clickRisk, keyRisk, sendsOnEnter, isProgram, isExplorer, isBrowser, isMessenger: (window) => MESSENGERS.test(window?.process || '') || MAIL.test(window?.process || '') }

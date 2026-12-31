@@ -328,7 +328,7 @@ export interface UpdateProgressPayload {
 export type ControlState =
   | { view: 'off' }
   | { view: 'work' | 'wait'; note: string; esc: boolean }
-  | { view: 'ask'; id: number; title: string; detail: string; text: string; cut: boolean; said: string; yes: string; no: string }
+  | { view: 'ask'; id: number; title: string; detail: string; text: string; cut: boolean; said: string; risky: boolean; yes: string; no: string }
 
 export interface PetBridge {
   setProviderApiKey?(provider: 'openai' | 'gemini', key: string): Promise<{ ok: boolean; error?: string }>

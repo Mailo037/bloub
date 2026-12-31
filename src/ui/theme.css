@@ -26,7 +26,7 @@
   --accent-bubble: color-mix(in oklab, var(--accent), var(--bg) 52%);
   --on-accent: #ffffff;
 
-  /* Status. Danger is for destructive actions and errors only. */
+  /* Status. Danger is for errors and for what destroys something or opens a lot. */
   --danger: #ef4444;
   --danger-hover: color-mix(in oklab, var(--danger), black 14%);
   --danger-soft: color-mix(in oklab, var(--danger), white 38%);

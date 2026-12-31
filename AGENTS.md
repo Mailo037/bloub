@@ -15,6 +15,8 @@ Notes for AI coding agents working in this repo.
 - **Tokens only**: colours, radii, durations and fonts come from `src/ui/theme.css`. Never write a raw value in a component.
 - **Shared components first**: use `src/ui/kit.ts`, `src/ui/context-menu.ts` and `src/ui/icons.ts`. Do not build a second select, menu or dialog.
 - **Nothing pops**: show and hide with the `hidden` class, remove with `leave(el)`. See "Motion" in `DESIGN.md`.
+- **Soft scroll edges**: whatever scrolls fades at its edges. Add it to the list in `src/ui/chrome.css`.
+- **Risky is red**: what deletes, costs money or allows a lot is red with an exclamation mark, see "Risky" in `DESIGN.md`.
 - **Right-click menus**: a new row, card or message gets one through `attachMenu()`.
 - **Settings**: one row per setting in `src/settings.html`, saved through `updateConfig`, plain words, search words in English and German in `data-search`. See "Settings" in `DESIGN.md`.
 - **Round, no outlines**: `--round` for everything one line high, `--radius` for surfaces, no borders.

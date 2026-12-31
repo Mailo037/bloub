@@ -118,7 +118,7 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
     async function approve(risk, { title, detail = '', text = '', cut = false, said = '' }) {
       if (!risk && !said) return
       // `text` is what will really be sent. What the model says about it stands apart.
-      const answer = await ask({ title, detail, text, cut, said: said === detail ? '' : said, yes: 'Allow', no: 'No' })
+      const answer = await ask({ title, detail, text, cut, said: said === detail ? '' : said, risky: guard.isRisky(risk), yes: 'Allow', no: 'No' })
       if (answer === true) {
         refusals = 0
         await calm(CALM_AFTER_YES_MS)

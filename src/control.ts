@@ -3,6 +3,7 @@ import { RAYON } from '../vendor/bot/repere'
 import { COLOR_BY_ID, DEFAULT_COLOR, DEFAULT_SHAPE, SHAPE_BY_ID } from '../vendor/bot/skins'
 import { DEFAULT_EXPRESSION, EXPRESSION_BY_ID } from '../vendor/bot/expressions'
 import { getBridge, makeBotSvg, type ControlState, type PetConfig } from './shared'
+import { sayRisky } from './ui/kit'
 import { leave } from './ui/motion'
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -40,13 +41,14 @@ function draw(now: number) {
 
 /* ----------------------------------------------------------------------- the bar */
 
-function say(id: string, text: string) {
+function say(id: string, text: string, risky = false) {
   const line = element(id)
   const old = [...line.children].filter((child) => !child.classList.contains('leaving')) as HTMLElement[]
-  if (old.length === 1 && old[0]!.textContent === text) return
+  if (old.length === 1 && old[0]!.textContent === text && old[0]!.classList.contains('risky') === risky) return
   for (const span of old) leave(span)
   const span = document.createElement('span')
-  span.textContent = span.title = text
+  sayRisky(span, text, risky)
+  span.title = text
   line.append(span)
 }
 
@@ -70,16 +72,16 @@ function show(next: ControlState) {
   if (next.view === 'ask') {
     if (before !== 'ask') engine.setState('wave', performance.now() / 1000)
     askedAt = performance.now()
-    say('control-title', next.title)
+    say('control-title', next.title, next.risky)
     say('control-note', next.detail)
     const text = element('control-text')
     text.textContent = next.text
     text.scrollTop = 0
     const long = element('control-long')
-    long.textContent = next.cut ? 'This is only the beginning. Read the rest in the window.' : 'Scroll to read all of it.'
-    long.classList.toggle('hidden', !next.cut && text.scrollHeight <= text.clientHeight + 2)
+    long.classList.toggle('hidden', !next.cut)
     element('control-said').textContent = next.said
     yes.textContent = next.yes
+    yes.className = `k-btn ${next.risky ? 'danger' : 'primary'}`
     no.textContent = next.no
   } else {
     if (before === 'ask') engine.setState('idle', performance.now() / 1000)

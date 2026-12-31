@@ -42,7 +42,8 @@ the request, with one picture. Nothing of it is written to the chat.
   with something behind it is refused.
 - **Asks again** before it sends, buys, deletes, calls, starts a program from a folder, installs or
   agrees to something, also when all else is allowed. The program decides that from the name of the
-  button or the field, not the AI. One yes is one press. It only knows English and German names, so
+  button or the field, not the AI. One yes is one press. If
+  data or money would be gone afterwards, the question is red. It only knows English and German names, so
   in programs in another language some of these questions are missing.
 - **The question shows the real text**, not what the AI says about it. Past 8000 characters it says
   that there is more. If something else has the focus or is at that place once the person has

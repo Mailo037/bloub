@@ -60,14 +60,13 @@ strong.control-line { font-weight: 600; }
 .control-question { min-height: 0; overflow: hidden; padding: 0 16px; visibility: hidden; transition: visibility 0s var(--t-fade); }
 .control.asking .control-question { visibility: visible; transition-delay: 0s; }
 /* What will really be sent. All of it can be read. */
-.control-text {
+.control-text { margin: 2px 0 0; overflow: hidden; border-radius: var(--radius-sm); background: var(--hover); }
+.control-text > p {
   max-height: 128px;
-  margin: 2px 0 0;
-  padding: 10px 14px;
+  margin: 0 4px 0 0;
+  padding: 10px 10px 10px 14px;
   box-sizing: border-box;
   overflow-y: auto;
-  border-radius: var(--radius-sm);
-  background: var(--hover);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -82,8 +81,8 @@ strong.control-line { font-weight: 600; }
   line-clamp: 3;
   overflow-wrap: anywhere;
 }
-.control-text:empty, .control-long.hidden, .control-said:empty { display: none; }
-.control-text:not(:empty) ~ .control-said { margin-top: 8px; }
+.control-text:has(> :empty), .control-long.hidden, .control-said:empty { display: none; }
+.control-text:not(:has(> :empty)) ~ .control-said { margin-top: 8px; }
 .control-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 0 16px; }
 .control-actions .k-btn { min-width: 84px; }
 

@@ -106,9 +106,9 @@ function createBar({ electron, options, load, windows, petIgnores, onStop }) {
   /**
    * true, false, or null when nobody answered. `text`: what will be sent or typed.
    * `cut`: there is more of it than Bloub could read.
-   * `said`: what the model says about it.
+   * `said`: what the model says about it. `risky`: it destroys something or costs money.
    */
-  async function ask({ title, detail = '', text = '', cut = false, said = '', yes, no, signal, ms }) {
+  async function ask({ title, detail = '', text = '', cut = false, said = '', risky = false, yes, no, signal, ms }) {
     await show()
     if (signal?.aborted) return false
     question?.done(false)
@@ -127,7 +127,7 @@ function createBar({ electron, options, load, windows, petIgnores, onStop }) {
         }
       }
       signal?.addEventListener('abort', stop, { once: true })
-      send({ view: 'ask', id, title, detail, text, cut, said, yes, no })
+      send({ view: 'ask', id, title, detail, text, cut, said, risky, yes, no })
     })
     if (controlling) send({ ...before, view: 'work' })
     else if (answer !== true) end()

@@ -54,6 +54,11 @@ export function initModelSelector(bridge: ReturnType<typeof getBridge>) {
         option.onclick = () => void save(m.key, m.levels.includes(effort) ? effort : m.levels.includes('medium') ? 'medium' : m.levels[0] || '').catch(showError)
         popup.append(option)
       }
+      // The rows scroll, the menu around them stays.
+      const rows = document.createElement('div')
+      rows.className = 'model-options'
+      rows.append(...[...popup.children].slice(1))
+      popup.append(rows)
     } else {
       const value = document.createElement('button')
       value.type = 'button'

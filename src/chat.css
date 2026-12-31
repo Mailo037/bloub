@@ -314,8 +314,9 @@ html, body {
 .md-lite a.md-link:hover { text-decoration-color: currentColor; }
 .md-lite del { color: var(--text-3); }
 
-.md-table-wrap { margin: 0 0 12px; overflow-x: auto; border-radius: var(--radius-sm); background: var(--surface); }
-.md-lite table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.md-table-wrap { margin: 0 0 12px; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface); }
+.md-table-scroll { overflow-x: auto; }
+.md-lite table { width: 100%; border-collapse: collapse; font-size: 13px; word-break: normal; }
 .md-lite th, .md-lite td { padding: 8px 12px; text-align: left; vertical-align: top; }
 .md-lite th { background: var(--raised); font-weight: 600; }
 .md-lite tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--raised) 45%, transparent); }
@@ -435,7 +436,8 @@ code { font-family: var(--mono); font-size: 12.5px; }
 .effort-trigger:hover, .effort-trigger[aria-expanded='true'] { background: var(--hover); color: var(--text); }
 .effort-trigger-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.model-popover { position: absolute; right: 0; bottom: calc(100% + 14px); z-index: 90; width: 260px; max-width: calc(100vw - 36px); max-height: 320px; overflow-y: auto; -webkit-app-region: no-drag; }
+.model-popover { position: absolute; right: 0; bottom: calc(100% + 14px); z-index: 90; width: 260px; max-width: calc(100vw - 36px); -webkit-app-region: no-drag; }
+.model-options { max-height: 276px; overflow-y: auto; }
 .model-popover p { padding: 4px 10px 8px; color: var(--text-3); font-size: 12px; }
 .model-popover :is(.model-popover-heading, .model-option, .effort-value) { width: 100%; min-height: 32px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: 13px/1.5 var(--font); text-align: left; transition: background var(--t-fast) ease; }
 .model-popover .model-popover-heading { color: var(--text-3); font-size: 12px; }

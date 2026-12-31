@@ -408,6 +408,7 @@ async function steps() {
     await round(['pc_look', {}])
     const refused = await round(['pc_click', { element: 12 }])
     assert.equal(bar.asked[0].title, 'Click "Delete"?')
+    assert.equal(bar.asked[0].risky, true, 'red')
     assert.match(refused.text, /said no to this step/)
     assert.deepEqual(pc.did(), [])
     assert.ok((await round(['pc_click', { element: 12 }])).ok)
@@ -415,6 +416,7 @@ async function steps() {
     await round(['pc_window', { window: 'w2', action: 'front' }], ['pc_look', { window: 'w2' }])
     await round(['pc_type', { element: 20, text: 'Hi!', enter: true }])
     assert.equal(bar.asked.at(-1).title, 'Send this?')
+    assert.equal(bar.asked.at(-1).risky, false, 'only what is gone afterwards is red')
     assert.equal(bar.asked.at(-1).text, 'Hi!')
     pass('sending and deleting are asked, also when all else is allowed')
   }
@@ -750,6 +752,7 @@ async function inBetween() {
     })(pc.host.call)
     const form = await round(['pc_type', { element: 10, text: 'Berlin\t', enter: true }])
     assert.equal(bar.asked[0].title, 'Spend money?')
+    assert.equal(bar.asked[0].risky, true, 'red')
     assert.equal(bar.asked[0].text, 'Buy now')
     assert.equal(form.ok, false)
     assert.ok(!pc.did().includes('keys'), 'Enter is not pressed')

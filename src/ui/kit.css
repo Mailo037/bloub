@@ -3,6 +3,12 @@
  * system dialog, dropdown or menu (see DESIGN.md, "Never").
  */
 
+/* ---------------------------------------------------------------------- risky */
+
+/* What destroys something or opens a lot. The sign says it to those who can't tell red. */
+.risky { color: var(--danger-soft); }
+.risky > svg { margin-right: 6px; vertical-align: -2px; }
+
 /* --------------------------------------------------------------------- select */
 
 .k-select { position: relative; display: block; }
@@ -105,6 +111,7 @@
 .k-track { position: relative; flex: none; width: 36px; height: 20px; border-radius: var(--round); background: var(--active); transition: background var(--t-fade) var(--ease); }
 .k-switch:hover .k-track { background: color-mix(in srgb, var(--active), var(--text) 12%); }
 .k-switch.on .k-track { background: var(--accent); }
+.risky-switch.on .k-track { background: var(--danger); }
 
 .k-knob { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--text); transition: translate var(--t-spring) var(--spring); }
 .k-switch.on .k-knob { translate: 16px 0; }
@@ -133,8 +140,8 @@
 
 .k-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: var(--scrim); }
 
-.k-dialog { width: min(340px, calc(100vw - 32px)); padding: 20px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
-.k-dialog h3 { margin: 0 0 6px; color: var(--text); font-size: 15px; font-weight: 600; }
+.k-dialog { width: min(340px, calc(100vw - 32px)); padding: 20px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); color: var(--text); }
+.k-dialog h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
 .k-dialog p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.5; }
 .k-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 

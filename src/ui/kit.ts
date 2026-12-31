@@ -6,12 +6,22 @@ import { leave } from './motion'
  * Browser-Chrome. Kopierfaehig in jedes Fenster des Hauses.
  */
 
+/* ------------------------------------------------------------- risky */
+
+/** Words for something that destroys or opens a lot: a red sign in front of them. See DESIGN.md, "Risky". */
+export function sayRisky(el: HTMLElement, text: string, risky = true): void {
+  el.classList.toggle('risky', risky)
+  el.replaceChildren(...(risky ? [uiIcon('warn', 14)] : []), text)
+}
+
 /* ------------------------------------------------------------ select */
 
 export interface SelectOption {
   value: string
   label: string
   description?: string
+  /** Opens a lot, such as everything without a question. */
+  risky?: boolean
 }
 
 export interface SelectHandle {
@@ -64,8 +74,9 @@ export function createSelect(cfg: {
   let value = cfg.value ?? cfg.options[0]?.value ?? ''
   let open = false
 
-  function labelFor(v: string): string {
-    return cfg.options.find((o) => o.value === v)?.label ?? v
+  function showValue(el: HTMLElement, v: string) {
+    const option = cfg.options.find((o) => o.value === v)
+    sayRisky(el, option?.label ?? v, !!option?.risky)
   }
 
   function renderMenu() {
@@ -76,7 +87,7 @@ export function createSelect(cfg: {
         const copy = document.createElement('span')
         copy.className = 'k-option-copy'
         const title = document.createElement('span')
-        title.textContent = o.label
+        sayRisky(title, o.label, !!o.risky)
         copy.append(title)
         if (o.description) {
           const description = document.createElement('small')
@@ -162,14 +173,15 @@ export function createSelect(cfg: {
 
   function setValue(v: string) {
     const previous = labelSpan.textContent
+    const before = value
     value = v
-    labelSpan.textContent = labelFor(v)
+    showValue(labelSpan, v)
     if (previous && previous !== labelSpan.textContent && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       valueWindow.querySelector('.k-select-value-old')?.remove()
       const old = document.createElement('span')
       old.className = 'k-select-value-old'
       old.setAttribute('aria-hidden', 'true')
-      old.textContent = previous
+      showValue(old, before)
       valueWindow.append(old)
       const leaving = old.animate([{ transform: 'translateY(0)', opacity: 1 }, { transform: 'translateY(-100%)', opacity: 0 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' })
       leaving.onfinish = () => old.remove()
@@ -243,9 +255,11 @@ export function createSwitch(cfg: {
   label?: string
   /** Kurze Erklaerung unter dem Label: was der Schalter bewirkt */
   description?: string
+  /** Opens a lot when it is on, such as every file. */
+  risky?: boolean
 }): SwitchHandle {
   const el = document.createElement('span')
-  el.className = `k-switch${cfg.checked ? ' on' : ''}`
+  el.className = `k-switch${cfg.risky ? ' risky-switch' : ''}${cfg.checked ? ' on' : ''}`
   el.setAttribute('role', 'switch')
   el.tabIndex = 0
   const track = document.createElement('span')
@@ -259,7 +273,7 @@ export function createSwitch(cfg: {
     copy.className = 'k-switch-copy'
     const label = document.createElement('span')
     label.className = 'k-switch-label'
-    label.textContent = cfg.label ?? ''
+    sayRisky(label, cfg.label ?? '', !!cfg.risky)
     const description = document.createElement('small')
     description.className = 'k-switch-desc'
     description.textContent = cfg.description
@@ -268,7 +282,9 @@ export function createSwitch(cfg: {
     if (cfg.label) el.setAttribute('aria-label', cfg.label)
     el.setAttribute('aria-description', cfg.description)
   } else if (cfg.label) {
-    el.appendChild(document.createTextNode(cfg.label))
+    const label = document.createElement('span')
+    sayRisky(label, cfg.label, !!cfg.risky)
+    el.appendChild(label)
   }
 
   let checked = !!cfg.checked
@@ -429,7 +445,7 @@ export function confirmDialog(cfg: {
     box.setAttribute('aria-modal', 'true')
     box.setAttribute('aria-label', cfg.title)
     const h = document.createElement('h3')
-    h.textContent = cfg.title
+    sayRisky(h, cfg.title, !!cfg.danger)
     box.appendChild(h)
     if (cfg.message) {
       const p = document.createElement('p')

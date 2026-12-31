@@ -35,7 +35,22 @@ const sampler = (action, selector) => `(async () => {
 })()`
 const between = v => v !== null && v > 0.02 && v < 0.98
 
+/** Everything that scrolls has soft edges: it stands in one of the two lists in chrome.css. */
+function scrollEdges() {
+  const src = path.join(__dirname, '..', 'src')
+  const rules = [src, path.join(src, 'ui')].flatMap((dir) => fs.readdirSync(dir).filter((file) => file.endsWith('.css')).flatMap((file) => {
+    const css = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    return [...css.matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ file, body, selectors: selector.split(',').map((s) => s.trim()) }))
+  }))
+  const soft = new Set(rules.filter(({ body }) => /animation-timeline: scroll/.test(body)).flatMap(({ selectors }) => selectors))
+  const scrolls = rules.filter(({ body }) => /overflow(?:-[xy])?:[^;]*\b(?:auto|scroll)\b/.test(body))
+  assert.ok(scrolls.length > 10, 'the scroll areas are found')
+  for (const { file, selectors } of scrolls) for (const selector of selectors) assert.ok(soft.has(selector), `${selector} in ${file} scrolls with hard edges, add it to "scroll fade" in chrome.css`)
+}
+
 async function run() {
+  scrollEdges()
+  console.log('PASS everything that scrolls has soft edges')
   await app.whenReady()
   let pet, chat, settings
   await waitFor(() => (pet = byUrl('/index.html')), 'pet window')
