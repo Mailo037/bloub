@@ -30,7 +30,8 @@ The picture has at most 1365 x 768 pixels. AI services make larger ones smaller 
 then every position they give back would be wrong. `pc_look` can enlarge a part to read small text.
 
 After each round of steps the AI gets the new screen by itself. Only the last three looks stay in
-the request, with one picture. Nothing of it is written to the chat.
+the request, with one picture. Nothing of it is written to the chat. opencode keeps all looks of a
+task until the task is done, then Bloub drops that session.
 
 ## What keeps it safe
 

@@ -167,13 +167,16 @@ const tests = {
     assert.match(history.loadRecords(root, 0, id)[2].content, /Using the PC is off/)
     assert.deepEqual(pcSteps, [])
     config.chat.pcControl = 'ask'
-    const { answer } = await ask('COMPUTER', newChat())
+    const used = newChat()
+    const { answer } = await ask('COMPUTER', used)
     config.chat.pcControl = 'never'
     assert.match(written(), /### Using the PC of the user/)
     assert.doesNotMatch(written(), /desktop_screenshot/)
     // More steps than other tools get, and with every result the screen as it is now
     assert.deepEqual(pcSteps, ['pc_look', ...Array(15).fill('pc_click'), 'end'])
     assert.match(answer, /^did pc_click 14\s+<screen>16<\/screen> .*\[shot16\]$/)
+    await ask('weiter', used)
+    assert.match(lastPrompt(), /<conversation_so_far>\nUser: COMPUTER/, 'what was on the screen does not stay with opencode')
   },
 
   'stopping keeps the partial answer and the next message has the context': async () => {

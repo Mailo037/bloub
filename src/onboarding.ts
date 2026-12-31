@@ -397,7 +397,7 @@ function addSwitch(slot: string, label: string, description: string, change: (on
 }
 
 const toolsSwitch = addSwitch('tools-switch', 'Let me use tools',
-  'I can open files, look at your screen and move. Without them I can only write.', (toolsEnabled) => void saveChat({ toolsEnabled }))
+  'I can open files, look at your screen and move. I ask before I use the mouse and keyboard. Without tools I can only write.', (toolsEnabled) => void saveChat({ toolsEnabled }))
 const memorySwitch = addSwitch('memory-switch', 'Let me remember things',
   'Your name, what you like, your projects. Saved on this PC.', (memoryEnabled) => void saveChat({ memoryEnabled }))
 const autostartSwitch = addSwitch('autostart-switch', 'Open when the PC starts',

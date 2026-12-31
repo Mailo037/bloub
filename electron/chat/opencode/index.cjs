@@ -415,6 +415,7 @@ class Turn {
     this.over = false
     this.lastActivity = Date.now()
     this.quiet = false
+    this.sawScreen = false
     this.watchdog = setInterval(() => this.checkQuiet(), 15000)
     this.watchdog.unref?.()
     this.onAbort = () => this.cancel({ type: 'aborted' })
@@ -516,6 +517,7 @@ class Turn {
   call(name, args, signal, announced = false) {
     if (this.over || this.outcome) return Promise.resolve(toolError('this answer was stopped'))
     this.lastActivity = Date.now()
+    if (name.startsWith('pc_')) this.sawScreen = true
     if (this.exhausted) {
       if (++this.refused > MAX_REFUSED_CALLS) this.cancel({ type: 'done' })
       return Promise.resolve(toolError('tool call budget reached for this turn — answer now in plain text'))
@@ -609,7 +611,9 @@ class Turn {
     this.calls.clear()
     const { target, session } = this
     target.turns.delete(session.id)
-    if (outcome.type === 'done' && !this.cancelled && !this.oneShot) {
+    // What was on the screen must not stay with opencode: the next message starts a new session
+    // from the transcript, which has no screens in it.
+    if (outcome.type === 'done' && !this.cancelled && !this.oneShot && !this.sawScreen) {
       session.lastUser = hash(this.startUser)
       session.lastAssistant = this.text
       session.turns++
