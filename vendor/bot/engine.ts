@@ -175,11 +175,12 @@ function trimmed<T>(track: Track<T>, now: number): Track<T> {
   return { ...track, from: now - track.at >= track.morph ? null : trimmed(track.from, now) }
 }
 
+/** A goal that is replaced in the same moment was never on its way. While he is hidden his time stands still, so they would pile up. */
 const heading = <T>(track: Track<T>, to: T, now: number, morph: number): Track<T> => ({
   to,
   at: now,
   morph,
-  from: morph > 0 ? trimmed(track, now) : null
+  from: morph > 0 ? trimmed(track.from && track.at >= now ? track.from : track, now) : null
 })
 
 /** Value of a track at `now`: the newest goal, mixed with what was still on its way. */

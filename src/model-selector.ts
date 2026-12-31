@@ -306,7 +306,10 @@ export function initModelSelector(bridge: Bridge) {
           choices.dataset.open = 'true'
           choices.classList.remove('hidden')
         }
-        if (isUnfolded()) renderList()
+        if (!isUnfolded()) return
+        // opencode's list has just arrived. Whoever is searching keeps the text and the place.
+        if (search.value) renderList()
+        else showModels()
       })
     } else renderThinking()
   }

@@ -83,6 +83,10 @@ async function prompt(session, blocks) {
     say(`results=${results.map((r) => (r.isError ? 'error' : 'ok')).join(',')}`)
     return { stopReason: 'end_turn' }
   }
+  if (text.includes('pc_ tools do not work')) {
+    await tool('pc_look', {})
+    return { stopReason: 'end_turn' }
+  }
   if (text.includes('COMPUTER')) {
     let last = await tool('pc_look', {})
     for (let i = 0; i < 15 && !last.isError; i++) last = await tool('pc_click', { element: i })

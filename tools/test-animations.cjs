@@ -56,6 +56,15 @@ async function main() {
       }
       console.log(`PASS ${EXTRA_STATES.length} own animations stay inside the frame`)
 
+      // His time stands still while nobody sees him, but the states go on: a night of check-ins.
+      const hidden = new BotEngine(RAYON, 'idle', null, neutral)
+      for (let i = 0; i < 20_000; i++) hidden.setState(i % 2 ? 'idle' : 'thinking', 5)
+      const once = new BotEngine(RAYON, 'idle', null, neutral)
+      once.setState('thinking', 5)
+      once.setState('idle', 5)
+      assert.deepEqual(hidden.sample(5.1), once.sample(5.1), 'a thousand changes in one moment are one')
+      console.log('PASS states do not pile up while he is hidden')
+
       // Nothing jumps: from one frame to the next eyes, body and decor may only go so
       // far, and no eye may start or stop at full speed. In px on a ball of radius 100.
       const LIMIT = { eyes: 18, eyesKick: 6, body: 15, decor: 0.6 }

@@ -357,7 +357,8 @@ function connectOpencode() {
     if (!status.installed) throw new Error('opencode is not on this PC yet. It is a free app.')
     if (status.error) throw new Error(status.error)
     await saveChat({ backend: 'opencode' })
-    const model = status.models.find(({ id }) => id === status.automatic)?.name
+    const wanted = config.chat?.opencodeModel || status.automatic
+    const model = status.models.find(({ id }) => id === wanted)?.name
     return model ? `Found it. I use ${model}.` : 'Found it.'
   })
 }

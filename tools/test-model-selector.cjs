@@ -160,6 +160,20 @@ async function run() {
   assert.ok(await page('(() => { const i = document.querySelector("#standalone-input"); return i.scrollHeight <= i.clientHeight + 1 })()'), 'the whole draft can be seen')
   await page(`(() => { const i = document.querySelector('#standalone-input'); i.value = ''; i.dispatchEvent(new Event('input')) })()`)
 
+  // opencode only sends its list once the card is open.
+  const few = rows
+  await click('.effort-trigger')
+  await click('.model-current')
+  await delay(350)
+  rows = [...Array.from({ length: 30 }, (_, i) => ({ ...LOCAL, id: `n${i}`, key: `n${i}`, name: `New ${i}`, levels: [] })), ...rows]
+  await pet.webContents.executeJavaScript(`window.bloubPet.updateConfig({ ballSize: 102 })`)
+  await waitFor(() => page('document.querySelectorAll(".model-option").length > 30'), 'the new list')
+  await delay(350)
+  assert.equal(await page('document.activeElement.className'), 'k-select-search')
+  assert.ok(await page('(() => { const [a, b] = [".model-option.selected", ".model-list"].map((s) => document.querySelector(s).getBoundingClientRect()); return a.top >= b.top && a.bottom <= b.bottom })()'), 'the chosen model is in view')
+  await key('Escape')
+  rows = few
+
   // Many models get a search, and the card stays in a small window.
   rows = [...rows, ...Array.from({ length: 30 }, (_, i) => ({ ...LOCAL, id: `m${i}`, key: `m${i}`, name: `Model ${i}`, levels: [] }))]
   chat.setSize(380, 460)

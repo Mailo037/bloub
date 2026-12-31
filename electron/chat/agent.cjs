@@ -792,6 +792,8 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
           '(autopilot tick — AUTOMATED check-in. The user did NOT send a message and did NOT ask you to do anything; this is your own periodic self-initiative. ' +
           'Briefly consider whether there is anything genuinely worth doing right now with your tools — something small and helpful, or a playful action (an animation, a little drawing). ' +
           'If yes, do it right away with one or two tool calls. ' +
+          // opencode has one list of tools for everything
+          (provider.usesOpencode(cfgChat) && pcRulesOf(cfgChat) ? 'The pc_ tools do not work in a check-in. ' : '') +
           (silent
             ? 'SILENT MODE: the user must not be disturbed with text — never write user-visible text, act purely through tools, or do nothing.'
             : 'If you write any visible text, make unmistakably clear in a short phrase at the start that this was your own initiative and not an answer to a request (e.g. starting with "(automatisch)" or "nur so von mir aus:"). If there is nothing worth doing, do nothing at all and write no text.') +
@@ -835,7 +837,7 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
         if (!silent) send({ type: 'tools' })
         // Budgets auch im Autopilot anwenden
         const { runnable, skipped } = budgetBatch(toolCalls, budgetState)
-        const toolCtx = buildToolCtx(cfgChat, 'default', send, ac.signal)
+        const toolCtx = { ...buildToolCtx(cfgChat, 'default', send, ac.signal), checkIn: true }
         const results = await Promise.all(
           runnable.map((tc) => untilStopped(toolsMod.executeTool(tc.name, tc.argsJson, toolCtx), ac.signal))
         )

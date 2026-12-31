@@ -226,7 +226,9 @@ async function testEngine() {
 /** The engine itself in its own process, with a tiny model. The folder has letters that not every program can read. */
 async function testRealEngine() {
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bloub-speech-')), 'Jörg Müßig Ω 日本')
-  fs.cpSync(path.join(__dirname, 'tiny-speech-model'), dir, { recursive: true })
+  // Not cpSync: on Windows it writes these letters wrong
+  fs.mkdirSync(dir)
+  for (const name of fs.readdirSync(path.join(__dirname, 'tiny-speech-model'))) fs.copyFileSync(path.join(__dirname, 'tiny-speech-model', name), path.join(dir, name))
   const engine = createEngine()
   const model = { id: 'tiny', dir, kind: 'transducer', maxSeconds: 2, files: { encoder: 'encoder.int8.onnx', decoder: 'decoder.int8.onnx', joiner: 'joiner.int8.onnx', tokens: 'tokens.txt' } }
   try {

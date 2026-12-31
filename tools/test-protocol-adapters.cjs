@@ -2,7 +2,7 @@
 async function* gen(items) {
   for (const i of items) yield i
 }
-const base = 'C:/Users/kasto/Documents/bloub-pet/app/electron/chat/protocols/'
+const base = '../electron/chat/protocols/'
 const oc = require(base + 'openai-completions.cjs')
 const or_ = require(base + 'openai-responses.cjs')
 const am = require(base + 'anthropic-messages.cjs')

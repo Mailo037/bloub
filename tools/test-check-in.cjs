@@ -89,6 +89,20 @@ async function run() {
   assert.equal(canvas().isVisible(), true)
   console.log('PASS the second drawing can be seen')
 
+  // Stopped in the middle: the turn is over long before the line is. Its window still closes.
+  await pet(`void window.bloubPet.sendChat({ text: 'draw', attachmentIds: [] })`)
+  await waitFor(() => turns.length === 2, 'the message')
+  const long = agent.onDrawPath({ points: Array.from({ length: 8 }, (_, i) => ({ x: i % 2 ? 700 : 100, y: 100 })), color: '#e8483f' })
+  await delay(100)
+  turns[1].finish()
+  let drawn = false
+  void long.then(() => { drawn = true })
+  await delay(2500)
+  assert.equal(drawn, false, 'still drawing after the turn')
+  await long
+  await waitFor(() => !canvas(), 'the window of a stopped drawing is gone')
+  console.log('PASS a stopped drawing leaves no window behind')
+
   // The whole drive has its own switch, a folder does not.
   const root = process.platform === 'win32' ? 'C:\\' : '/'
   const attach = async (p) => (await pet(`window.bloubPet.attachPaths(${JSON.stringify([p])}, { inspect: false })`)).chips[0]

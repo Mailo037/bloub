@@ -1174,13 +1174,14 @@ async function drawPathOnScreen({ points, color }) {
       workArea: { x: workArea.x, y: workArea.y, width: workArea.width, height: workArea.height }
     }
   } catch (err) {
-    if (drawsRunning === 1) closeDrawWin()
     drawActive = false
     drawSegments = []
     if (win && !win.isDestroyed()) win.webContents.send('pet:anim-hold', false)
     return { ok: false, error: err?.message || String(err) }
   } finally {
     drawsRunning--
+    // Failed, or the turn was stopped and queueDrawHide has already been here.
+    if (!drawActive && drawsRunning === 0) closeDrawWin()
   }
 }
 

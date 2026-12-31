@@ -1311,7 +1311,7 @@ const CHAT_SET_TITLE = defineTool({
 const PC_TOOLS = require('../computer/tools.cjs').PC_TOOLS.map((tool) => defineTool({
   ...tool,
   execute: (args, ctx) => ctx?.pc?.run(tool.name, args) ??
-    { ok: false, content: 'Using the PC is off. The user can turn it on in Settings → Permissions → "Mouse and keyboard".', isError: true }
+    { ok: false, content: ctx?.checkIn ? 'Mouse and keyboard are not used in a check-in.' : 'Using the PC is off. The user can turn it on in Settings → Permissions → "Mouse and keyboard".', isError: true }
 }))
 
 const PET_TOOLS = [PET_GET_STATE, PET_SET_SHAPE, PET_SET_EXPRESSION, PET_ANIMATE, PET_STOP_ANIMATION, PET_SET_COLOR, PET_SET_SIZE, PET_CUSTOM_ANIMATE, PET_DRAW_PATH]

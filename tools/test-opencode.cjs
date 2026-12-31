@@ -179,6 +179,18 @@ const tests = {
     assert.match(lastPrompt(), /<conversation_so_far>\nUser: COMPUTER/, 'what was on the screen does not stay with opencode')
   },
 
+  'a check-in leaves mouse and keyboard alone': async () => {
+    pcSteps.length = 0
+    config.chat.pcControl = 'ask'
+    const notes = []
+    await chat.runAutopilot((event) => { if (event.type === 'note') notes.push(event.text) })
+    assert.match(lastPrompt(), /The pc_ tools do not work in a check-in/)
+    assert.deepEqual([pcSteps, notes], [[], ['⚠ Mouse and keyboard are not used in a check-in.']])
+    config.chat.pcControl = 'never'
+    await chat.runAutopilot(() => {})
+    assert.doesNotMatch(lastPrompt(), /do not work in a check-in/)
+  },
+
   'stopping keeps the partial answer and the next message has the context': async () => {
     const id = newChat()
     const stopped = await ask('SLOW', id, { stopOnText: true })
