@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Bloub uses the PC</title>
+  <link rel="stylesheet" href="./control.css" />
+</head>
+<body>
+  <section id="control" class="control hidden" aria-live="polite">
+    <div class="control-row">
+      <div id="control-bot" class="control-bot" aria-hidden="true"></div>
+      <div class="control-copy">
+        <strong id="control-title" class="control-line"></strong>
+        <span id="control-note" class="control-line"></span>
+      </div>
+      <button type="button" id="control-stop" class="k-btn control-stop">Stop<kbd id="control-esc">Esc</kbd></button>
+    </div>
+    <div id="control-more" class="control-more">
+      <div class="control-question">
+        <p id="control-text" class="control-text"></p>
+        <p id="control-long" class="control-long hidden"></p>
+        <p id="control-said" class="control-said"></p>
+        <div class="control-actions">
+          <button type="button" id="control-no" class="k-btn"></button>
+          <button type="button" id="control-yes" class="k-btn primary"></button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <script type="module" src="./control.ts"></script>
+</body>
+</html>

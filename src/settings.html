@@ -336,9 +336,13 @@
               <div id="terminal-toggle-slot" class="toggle-slot" data-search="shell command powershell cmd console bash befehle konsole ausführen"></div>
             </div>
           </section>
-          <section class="well">
-            <h2 class="well-head">Screen</h2>
+          <section class="well" data-search="screen pc computer bildschirm rechner steuern">
+            <h2 class="well-head">Your PC</h2>
             <div class="well-body">
+              <div class="preference-row" data-search="control use click type mouse keyboard apps windows remote automate bedienen klicken tippen maus tastatur programme fenster fernsteuern">
+                <div class="setting-copy"><span>Mouse and keyboard</span><p>Bloub clicks, types and opens apps for you. What it sees on the screen goes to your AI model. Esc stops it.</p></div>
+                <div id="pc-control-slot"></div>
+              </div>
               <div id="screenshot-all-slot" class="toggle-slot" data-search="screenshot monitor display vision bildschirm bildschirmfoto monitore"></div>
             </div>
           </section>
@@ -348,6 +352,10 @@
               <div class="preference-row" data-search="tool calls cost schritte werkzeuge kosten">
                 <div class="setting-copy"><label for="max-tool-calls">Steps per answer</label><p>How often Bloub may use a tool before it has to answer.</p></div>
                 <div class="preference-controls"><input type="number" id="max-tool-calls" min="1" max="60" step="1" /></div>
+              </div>
+              <div class="preference-row" data-search="pc computer clicks mouse keyboard klicks maus tastatur schritte">
+                <div class="setting-copy"><label for="max-pc-steps">Steps on your PC per answer</label><p>Clicks, typing and looks at the screen, before Bloub asks how to go on.</p></div>
+                <div class="preference-controls"><input type="number" id="max-pc-steps" min="1" max="200" step="1" /></div>
               </div>
               <div class="preference-row" data-search="draw calls paint zeichnen zeichnungen">
                 <div class="setting-copy"><label for="max-draw-calls">Drawings per answer</label><p>0 means none.</p></div>

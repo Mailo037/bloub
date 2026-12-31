@@ -361,11 +361,17 @@ const driveSwitch = addSwitch('drive-toggle-slot', 'The whole C: drive',
 const terminalSwitch = addSwitch('terminal-toggle-slot', 'Run commands',
   'Bloub may use the terminal, up to 30 seconds per command. Commands can change or delete things.',
   (shellEnabled) => saveChat({ shellEnabled }))
+const pcControl = addChoice('pc-control-slot', [
+  { value: 'never', label: 'Never', description: 'Bloub only looks and explains' },
+  { value: 'ask', label: 'Ask every time', description: 'One question before each task' },
+  { value: 'allowed', label: 'Allowed', description: 'Still asks before it sends, buys or deletes' }
+], (value) => saveChat({ pcControl: value as ChatConfig['pcControl'] }))
 const screensSwitch = addSwitch('screenshot-all-slot', 'See all screens',
-  'When Bloub takes a look at your screen. When off, it sees only the screen it is on.',
+  'For a look without mouse and keyboard. When off, Bloub sees only the screen it is on.',
   (screenshotAllDisplays) => save({ screenshotAllDisplays }))
 
 const toolLimit = addNumber('max-tool-calls', 12, (maxToolCallsPerTurn) => saveChat({ maxToolCallsPerTurn }))
+const pcLimit = addNumber('max-pc-steps', 40, (maxPcStepsPerTurn) => saveChat({ maxPcStepsPerTurn }))
 const drawLimit = addNumber('max-draw-calls', 2, (maxDrawCallsPerTurn) => saveChat({ maxDrawCallsPerTurn }))
 
 element('add-folder-btn').addEventListener('click', () => {
@@ -628,7 +634,9 @@ function sync() {
   driveSwitch.setValue(!!chat.fullDriveAccess)
   terminalSwitch.setValue(!!chat.shellEnabled)
   screensSwitch.setValue(config.screenshotAllDisplays !== false)
+  pcControl.setValue(chat.pcControl ?? 'ask')
   toolLimit.setValue(chat.maxToolCallsPerTurn)
+  pcLimit.setValue(chat.maxPcStepsPerTurn)
   drawLimit.setValue(chat.maxDrawCallsPerTurn)
   showGrants(chat.grants ?? [])
 

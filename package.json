@@ -34,6 +34,10 @@
       "vendor/**/*",
       "package.json"
     ],
+    "asarUnpack": [
+      "electron/computer/*.ps1",
+      "electron/computer/*.cs"
+    ],
     "win": {
       "target": [
         {

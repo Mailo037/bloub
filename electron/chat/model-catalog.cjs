@@ -44,4 +44,14 @@ async function describeChoices(rows) {
     })
   } catch { return rows }
 }
-module.exports = { catalog, resolve, stream, describeChoices }
+/** Whether a model takes pictures, undefined when no list knows it or they do not agree. */
+async function takesPictures({ model, baseUrl }) {
+  const lib = await pi()
+  const id = String(model || '').toLowerCase()
+  const known = lib.getProviders().flatMap(p => lib.getModels(p)).filter(m => m.id.toLowerCase() === id)
+  // The same model can come with pictures at one service and without them at another.
+  const here = known.filter(m => m.baseUrl && baseUrl?.startsWith(m.baseUrl))
+  const answers = new Set((here.length > 0 ? here : known).map(m => m.input.includes('image')))
+  return answers.size === 1 ? [...answers][0] : undefined
+}
+module.exports = { catalog, resolve, stream, describeChoices, takesPictures }

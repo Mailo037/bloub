@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, safeStorage, shell, desktopCapturer } = require('electron')
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, safeStorage, shell, desktopCapturer, powerMonitor } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -29,6 +29,7 @@ const recallStore = require('./recall/store.cjs')
 const recallSpool = require('./recall/spool.cjs')
 const browserLinkMod = require('./recall/browser-link.cjs')
 const geminiAudio = require('./chat/gemini-audio.cjs')
+const computer = require('./computer/index.cjs')
 const { createCredentialStore, publicConfig, mergeRendererConfig, writeConfigAtomic, GEMINI_BASE_URL } = require('./credentials.cjs')
 
 Menu.setApplicationMenu(null)
@@ -1298,6 +1299,32 @@ ipcMain.on('pet:custom-anim-done', (_e, id) => {
   }
 })
 
+/* ------------------------------------------------------- using the PC */
+
+let pcControl = null
+/** What the pet wants: true lets the mouse through to the desktop. */
+let petLetsThrough = false
+
+/** Mouse and keyboard for the AI, null where that does not work. Nothing starts before the first use. */
+function getPcControl() {
+  if (!pcControl && computer.available()) {
+    pcControl = computer.createPcControl({
+      electron: { BrowserWindow, screen, globalShortcut, ipcMain, desktopCapturer, powerMonitor },
+      options: (extra) => overlayWindowOptions({
+        ...extra,
+        webPreferences: { preload: rendererPreload(), contextIsolation: true, nodeIntegration: false }
+      }),
+      load: (window, file) => { applyOverlayChrome(window); loadRenderer(window, file) },
+      windows: () => ({ pet: win, others: [chatWin, settingsWin] }),
+      petIgnores: () => petLetsThrough,
+      onStop: () => getChat().abort(),
+      openUrl: (url) => (/^ms-settings:/i.test(url) ? shell.openExternal(url) : openSafeExternal(url)),
+      ownShortcuts: () => [activeHotkey, 'Ctrl+Alt+P']
+    })
+  }
+  return pcControl
+}
+
 let chat = null
 
 function getChat() {
@@ -1357,7 +1384,8 @@ function getChat() {
         }
       },
       takeScreenshot,
-      onDrawPath: (payload) => drawPathOnScreen(payload)
+      onDrawPath: (payload) => drawPathOnScreen(payload),
+      pc: getPcControl()
     })
   }
   return chat
@@ -1665,6 +1693,7 @@ function registerHotkeys() {
   }
   // Recall-Pause-Hotkey (Default Ctrl+Alt+P): friert Aufnahme sofort ein.
   globalShortcut.register('Ctrl+Alt+P', () => toggleRecallPause())
+  pcControl?.bar.keepEsc()
 }
 
 /* Push-to-Talk: pttHotkey (Default Alt+X) im fokussierten Pet-Fenster ->
@@ -2311,7 +2340,9 @@ ipcMain.on('pet:dragEnd', () => {
 // when it comes back over the ball.
 ipcMain.on('pet:setIgnore', (_e, ignore) => {
   if (!win) return
-  win.setIgnoreMouseEvents(!!ignore, { forward: true })
+  petLetsThrough = !!ignore
+  if (pcControl) pcControl.bar.petMouse()
+  else win.setIgnoreMouseEvents(petLetsThrough, { forward: true })
 })
 
 /* --------------------------------------- globaler Cursor-Follow (Multi-Monitor) */
@@ -2955,6 +2986,7 @@ function requestQuit() {
   stopPetRendererHealthCheck()
   // Laufende Agent-Arbeit sauber beenden: Provider-Stream + Tool-Calls abbrechen
   if (chat) chat.abort()
+  pcControl?.close()
   // Custom-Animation-Waiter freigeben, damit kein Promise haengen bleibt
   for (const resolve of customAnimWaiters.values()) resolve()
   customAnimWaiters.clear()

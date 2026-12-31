@@ -116,5 +116,12 @@ contextBridge.exposeInMainWorld('bloubPet', {
   checkForUpdates: () => ipcRenderer.invoke('app:check-updates'),
   installUpdate: (target) => ipcRenderer.invoke('app:install-update', target),
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
-  onUpdateProgress: (cb) => ipcRenderer.on('app:update-progress', (_e, progress) => cb(progress))
+  onUpdateProgress: (cb) => ipcRenderer.on('app:update-progress', (_e, progress) => cb(progress)),
+
+  // the bar while Bloub uses the PC
+  onControl: (cb) => ipcRenderer.on('control:state', (_e, state) => cb(state)),
+  controlReady: () => ipcRenderer.send('control:ready'),
+  answerControl: (id, yes) => ipcRenderer.send('control:answer', id, yes),
+  stopControl: () => ipcRenderer.send('control:stop'),
+  hoverControl: (over) => ipcRenderer.send('control:hover', over)
 })

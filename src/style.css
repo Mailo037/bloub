@@ -206,7 +206,6 @@ body {
 #reply-body.error .error-title { display: block; font-weight: 600; }
 #reply-body.error .error-hint { display: block; color: var(--text-2); font-size: 12px; }
 .status-line { font-weight: 500; }
-.truncated-note { display: block; margin-top: 3px; color: var(--text-3); font-size: 11px; }
 
 /* Structured answers read left aligned, even though short ones are centred. */
 .md-lite p { margin: 0 0 0.45em; }

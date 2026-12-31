@@ -5,6 +5,7 @@ Notes for AI coding agents working in this repo.
 - [BUILD.md](BUILD.md): setup, commands, tests, releases.
 - [DESIGN.md](DESIGN.md): design language, tokens, motion and every exception. Read it before you touch a screen.
 - [docs/ICONS.md](docs/ICONS.md): how icons are drawn.
+- [docs/COMPUTER.md](docs/COMPUTER.md): how Bloub uses mouse, keyboard and windows.
 - `README.md` describes the product only. Technical details go into `BUILD.md`.
 
 ## Ground rules
@@ -26,6 +27,11 @@ Notes for AI coding agents working in this repo.
 3. If Bloub should play it on its own, add a trigger in `src/pet.ts` and a row to the table in `DESIGN.md`.
 4. Run `node tools/test-animations.cjs`. The landing page lists the move by itself.
 
+### Changing how Bloub uses the PC
+
+Read [docs/COMPUTER.md](docs/COMPUTER.md) first. Rules about what Bloub never does and what it
+asks for belong into `electron/computer/guard.cjs`, never into a prompt alone.
+
 ## Landing page
 
 The repo also contains the product landing page in `website/` (Vite + TypeScript,
@@ -39,6 +45,7 @@ screens on purpose:
 | Chat window showcase | `src/chat.html`, `src/chat.css` |
 | Models | `electron/chat/provider.cjs`, `electron/chat/protocols/*` |
 | Agent tools | `electron/chat/tools.cjs` |
+| Agent tools, the bar while Bloub uses the PC | `src/control.html`, `src/control.css` |
 | Menu | `src/ui/chrome.css` |
 | Switches, buttons | `src/ui/kit.css` |
 | Colors, radii, durations, fonts | imported from `src/ui/theme.css`, nothing to copy |

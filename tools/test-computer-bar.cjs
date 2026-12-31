@@ -1,0 +1,195 @@
+// The bar on the screen while Bloub uses the PC: shows the step, asks, stops, and puts
+// Bloub's other windows back. The helper for Windows is not needed.
+// Run: pnpm exec electron tools/test-computer-bar.cjs
+// SHOTS=<folder> also saves a picture of every state.
+const { app, BrowserWindow, ipcMain, screen, globalShortcut } = require('electron')
+const fs = require('node:fs')
+const path = require('node:path')
+const assert = require('node:assert/strict')
+const { createBar } = require('../electron/computer/bar.cjs')
+
+if (process.env.SHOTS) app.commandLine.appendSwitch('force-device-scale-factor', '2')
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+async function waitFor(fn, label) {
+  for (let i = 0; i < 200; i++) {
+    if (await fn()) return
+    await delay(20)
+  }
+  throw new Error(`Timed out: ${label}`)
+}
+
+async function run() {
+  await app.whenReady()
+  ipcMain.handle('config:get', () => ({ shape: 'cercle', color: process.env.INK || 'bleu', expression: 'neutre' }))
+  const other = new BrowserWindow({ width: 300, height: 300, show: true, alwaysOnTop: true, minimizable: true })
+  const pet = new BrowserWindow({ width: 200, height: 200, show: true, alwaysOnTop: true })
+  // What the bar does to the other windows
+  const calls = []
+  for (const [name, window] of Object.entries({ other, pet })) {
+    for (const method of ['setContentProtection', 'setAlwaysOnTop', 'setIgnoreMouseEvents', 'minimize', 'restore']) {
+      const real = window[method].bind(window)
+      window[method] = (...args) => { calls.push(`${name}.${method}(${typeof args[0] === 'boolean' ? args[0] : ''})`); return real(...args) }
+    }
+  }
+  const did = () => calls.splice(0)
+
+  let stops = 0
+  const newBar = () => createBar({
+    electron: { BrowserWindow, screen, ipcMain, globalShortcut },
+    options: (extra) => ({ frame: false, transparent: true, hasShadow: false, backgroundColor: '#00000000', ...extra, webPreferences: { preload: path.join(__dirname, '..', 'electron', 'preload.cjs') } }),
+    load: (window, file) => window.loadFile(path.join(__dirname, '..', 'dist-renderer', file)),
+    windows: () => ({ pet, others: [other] }),
+    petIgnores: () => true,
+    onStop: () => { stops++; bar.end() }
+  })
+  let bar = newBar()
+  const page = (js) => bar.window.webContents.executeJavaScript(js)
+  const text = (id) => page(`[...document.querySelectorAll('#${id} > span:not(.leaving)')].map((e) => e.textContent).join()`)
+  const click = async (id) => {
+    const at = await page(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
+    bar.window.webContents.sendInputEvent({ type: 'mouseMove', ...at })
+    for (const type of ['mouseDown', 'mouseUp']) bar.window.webContents.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 })
+  }
+  const shot = async (name) => {
+    if (!process.env.SHOTS) return
+    await delay(700)
+    await page(`document.documentElement.style.background = '${process.env.WALL || '#9fb4c7'}'; 1`)
+    await delay(80)
+    fs.writeFileSync(path.join(process.env.SHOTS, `${name}.png`), (await bar.window.webContents.capturePage()).toPNG())
+  }
+  const fits = async (label) => {
+    const over = await page(`(() => { const r = document.getElementById('control').getBoundingClientRect(); return [...document.querySelectorAll('#control, #control *')].filter((e) => e.checkVisibility({ visibilityProperty: true })).some((e) => e.getBoundingClientRect().bottom > innerHeight) || r.right > innerWidth })()`)
+    assert.equal(over, false, `${label} fits into its window`)
+  }
+
+  // Allowed without a question: the first step is shown, also while the page still loads
+  bar.begin()
+  bar.status('work', 'opening Notepad')
+  await waitFor(async () => bar.window?.isVisible() && (await text('control-note')) === 'opening Notepad', 'the first step')
+  bar.end()
+  await waitFor(() => !bar.window.isVisible(), 'gone')
+  bar.window.destroy()
+
+  // Over before the page was there
+  bar = newBar()
+  bar.begin()
+  bar.end()
+  await delay(900)
+  assert.equal(bar.window.isVisible(), false, 'it does not come late')
+  bar.window.destroy()
+
+  // The first question
+  bar = newBar()
+  const first = bar.ask({ title: 'Let Bloub use your PC?', detail: 'opening Notepad to write your list', yes: 'Allow', no: 'No', ms: 5000 })
+  await waitFor(() => bar.window?.isVisible(), 'the bar appears')
+  await waitFor(async () => (await text('control-title')) === 'Let Bloub use your PC?', 'the question')
+  assert.equal(await text('control-note'), 'opening Notepad to write your list')
+  assert.equal(bar.window.isFocusable(), false, 'it never takes the focus')
+  await shot('ask')
+  await delay(600)
+  await click('control-yes')
+  assert.equal(await first, true)
+
+  // At work
+  did()
+  bar.begin()
+  assert.deepEqual(did().sort(), ['other.setAlwaysOnTop(false)', 'other.setContentProtection(true)', 'pet.setContentProtection(true)'])
+  bar.status('work', 'writing the list')
+  await waitFor(async () => (await text('control-note')) === 'writing the list', 'the step')
+  assert.equal(await text('control-title'), 'Bloub is using your PC')
+  await fits('the pill')
+  await shot('work')
+  await bar.passThrough(true)
+  assert.ok(did().includes('pet.setIgnoreMouseEvents(true)'))
+  await bar.passThrough(false)
+  bar.status('wait')
+  await waitFor(async () => (await text('control-title')) === 'You have the mouse', 'waiting')
+  await shot('wait')
+  bar.status('work')
+  await waitFor(async () => (await text('control-note')) === 'writing the list', 'the step is there again')
+
+  // A question in between, with long words from the model
+  const long = 'This sends the mail to everyone in the list, with the numbers of this month and a very long explanation that goes on and on, much longer than anybody would want to read in such a small window. '.repeat(3)
+  const tooSoon = page(`new Promise((resolve) => {
+    const timer = setInterval(() => {
+      if (!document.getElementById('control').classList.contains('asking')) return
+      clearInterval(timer)
+      document.getElementById('control-yes').click()
+      resolve()
+    }, 4)
+  })`)
+  const second = bar.ask({ title: 'Click “Send to all people in the list”?', detail: 'In Inbox - someone@example.com - Mail', said: long, yes: 'Allow', no: 'No', ms: 5000 })
+  await waitFor(async () => (await text('control-title')).startsWith('Click'), 'second question')
+  await tooSoon
+  await delay(700)
+  assert.ok((await text('control-title')).startsWith('Click'), 'a click right after the question appeared does not answer it')
+  await fits('a long question')
+  await shot('ask-long')
+  await click('control-no')
+  assert.equal(await second, false)
+  await waitFor(async () => (await text('control-title')) === 'Bloub is using your PC', 'back at work')
+
+  // The text that will be sent can be read, all of it
+  const message = 'Hi everyone, here are the numbers of this month.\nSee you on Monday!'
+  const send = bar.ask({ title: 'Send this?', detail: 'In (3) Inbox - someone@example.com - Mail - Browser', text: message, said: 'Sends the mail to the whole team', yes: 'Allow', no: 'No', ms: 5000 })
+  await waitFor(async () => (await page(`document.getElementById('control-text').textContent`)) === message, 'the text')
+  assert.equal(await page(`document.getElementById('control-long').checkVisibility()`), false)
+  await shot('ask-text')
+  bar.window.webContents.send('control:state', { view: 'ask', id: 99, title: 'Send this?', detail: 'In Mail', text: 'All of this goes out. '.repeat(60), said: long, yes: 'Allow', no: 'No' })
+  await waitFor(() => page(`document.getElementById('control-long').checkVisibility()`), 'the hint that there is more')
+  assert.match(await page(`document.getElementById('control-long').textContent`), /Scroll/)
+  await delay(500)
+  await fits('the longest question')
+  await shot('ask-text-long')
+  assert.equal(await page(`(() => { const e = document.getElementById('control-text'); e.scrollTop = 9999; return e.scrollTop > 100 })()`), true, 'it scrolls')
+  bar.window.webContents.send('control:state', { view: 'ask', id: 99, title: 'Send this?', detail: 'In Mail', text: 'Short', cut: true, said: '', yes: 'Allow', no: 'No' })
+  await waitFor(() => page(`/only the beginning/.test(document.getElementById('control-long').textContent)`), 'the hint that this is not all of it')
+  void send
+  bar.end()
+  assert.equal(await send, false)
+  await waitFor(() => !bar.window.isVisible(), 'closed')
+  bar.begin()
+
+  // Nobody answers
+  assert.equal(await bar.ask({ title: 'Anyone there?', yes: 'Allow', no: 'No', ms: 120 }), null)
+
+  // Out of the way, and back at the end
+  did()
+  await bar.stepAside()
+  assert.ok(did().includes('other.minimize()'))
+  await click('control-stop')
+  await waitFor(() => stops === 1, 'Stop')
+  const end = did()
+  assert.ok(end.includes('other.setAlwaysOnTop(true)') && end.includes('other.setContentProtection(false)') && end.includes('pet.setContentProtection(false)'), end.join())
+  assert.equal(bar.busy, false)
+  await waitFor(() => !bar.window.isVisible(), 'the bar goes away')
+
+  // Stop while a question is open
+  const stop = new AbortController()
+  const third = bar.ask({ title: 'Still there?', yes: 'Allow', no: 'No', signal: stop.signal, ms: 5000 })
+  await waitFor(() => bar.busy, 'third question')
+  stop.abort()
+  assert.equal(await third, false)
+  await waitFor(() => !bar.window.isVisible(), 'gone again')
+
+  // Looking without using the PC hides Bloub only for the picture
+  did()
+  await bar.hidden(async () => assert.deepEqual(did(), ['pet.setContentProtection(true)', 'other.setContentProtection(true)']))
+  assert.deepEqual(did(), ['pet.setContentProtection(false)', 'other.setContentProtection(false)'])
+
+  // A crash of its page ends the work, and the next question gets a new one
+  const page1 = bar.window.webContents.id
+  bar.begin()
+  await waitFor(() => bar.window?.isVisible(), 'at work once more')
+  bar.window.webContents.forcefullyCrashRenderer()
+  await waitFor(() => stops === 2 && !bar.window, 'stopped by the crash')
+  assert.equal(bar.busy, false)
+  const again = bar.ask({ title: 'Back?', yes: 'Allow', no: 'No', ms: 5000 })
+  await waitFor(async () => bar.window && bar.window.webContents.id !== page1 && (await text('control-title')) === 'Back?', 'a new page')
+  await delay(600)
+  await click('control-yes')
+  assert.equal(await again, true)
+  console.log('The bar works.')
+}
+
+run().then(() => app.exit(0), (error) => { console.error(error); app.exit(1) })

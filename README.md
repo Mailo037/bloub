@@ -16,7 +16,8 @@ reacts to what happens and answers when you talk to it.
 - **Uses the model you choose.** OpenAI, Claude, OpenRouter, or local models through Ollama and LM Studio.
 - **Has a full chat window.** Search your chats, follow each work step, attach files and images, copy code, retry with one click.
 - **Listens and speaks.** Dictate a message or talk to it live.
-- **Helps on your PC.** It can read and edit files in folders you grant, search them, look at your screen and remember things. Terminal access is off until you allow it.
+- **Uses your PC with you.** Ask it to do something, and it opens apps and web pages, clicks, types and scrolls while you watch. It asks before each task, and again before it sends, buys or deletes something. Take the mouse and it waits, press Esc and it stops.
+- **Helps with your files.** It can read and edit files in folders you grant, search them, look at your screen and remember things. Terminal access is off until you allow it.
 
 <p>
   <img src="docs/images/chat.png" alt="Chat window with an answer, a list and a table" height="420">

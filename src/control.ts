@@ -1,0 +1,118 @@
+import { BotEngine } from '../vendor/bot/engine'
+import { RAYON } from '../vendor/bot/repere'
+import { COLOR_BY_ID, DEFAULT_COLOR, DEFAULT_SHAPE, SHAPE_BY_ID } from '../vendor/bot/skins'
+import { DEFAULT_EXPRESSION, EXPRESSION_BY_ID } from '../vendor/bot/expressions'
+import { getBridge, makeBotSvg, type ControlState, type PetConfig } from './shared'
+import { leave } from './ui/motion'
+
+const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+const bridge = getBridge()
+const bar = element('control')
+const stop = element<HTMLButtonElement>('control-stop')
+const yes = element<HTMLButtonElement>('control-yes')
+const no = element<HTMLButtonElement>('control-no')
+
+/** So long a new question ignores clicks: the hand may be on its way to something else. */
+const TOO_SOON_MS = 450
+let state: ControlState = { view: 'off' }
+let askedAt = 0
+
+/* ------------------------------------------------------------------ Bloub itself */
+
+const bot = makeBotSvg()
+const engine = new BotEngine(RAYON, 'idle', null, null)
+let ink = ''
+let running = false
+element('control-bot').append(bot.svg)
+
+function wear(config: PetConfig) {
+  const clock = performance.now() / 1000
+  engine.setShape(SHAPE_BY_ID.get(config.shape ?? DEFAULT_SHAPE)?.radii ?? null, clock)
+  engine.setExpression(EXPRESSION_BY_ID.get(config.expression ?? DEFAULT_EXPRESSION) ?? null, clock)
+  ink = COLOR_BY_ID.get(config.color ?? DEFAULT_COLOR)?.hex ?? ''
+}
+
+function draw(now: number) {
+  if (!running) return
+  bot.update(engine.sample(now / 1000), ink)
+  requestAnimationFrame(draw)
+}
+
+/* ----------------------------------------------------------------------- the bar */
+
+function say(id: string, text: string) {
+  const line = element(id)
+  const old = [...line.children].filter((child) => !child.classList.contains('leaving')) as HTMLElement[]
+  if (old.length === 1 && old[0]!.textContent === text) return
+  for (const span of old) leave(span)
+  const span = document.createElement('span')
+  span.textContent = span.title = text
+  line.append(span)
+}
+
+function show(next: ControlState) {
+  const before = state.view
+  state = next
+  bar.classList.toggle('hidden', next.view === 'off')
+  if (next.view === 'off') {
+    window.setTimeout(() => { if (state.view === 'off') running = false }, 400)
+    return
+  }
+  if (before === 'off') void bridge.getConfig().then(wear)
+  if (!running) {
+    running = true
+    requestAnimationFrame(draw)
+  }
+  const asking = next.view === 'ask'
+  bar.classList.toggle('asking', asking)
+  bar.setAttribute('role', asking ? 'alertdialog' : 'status')
+  stop.classList.toggle('hidden', asking)
+  if (next.view === 'ask') {
+    if (before !== 'ask') engine.setState('wave', performance.now() / 1000)
+    askedAt = performance.now()
+    say('control-title', next.title)
+    say('control-note', next.detail)
+    const text = element('control-text')
+    text.textContent = next.text
+    text.scrollTop = 0
+    const long = element('control-long')
+    long.textContent = next.cut ? 'This is only the beginning. Read the rest in the window.' : 'Scroll to read all of it.'
+    long.classList.toggle('hidden', !next.cut && text.scrollHeight <= text.clientHeight + 2)
+    element('control-said').textContent = next.said
+    yes.textContent = next.yes
+    no.textContent = next.no
+  } else {
+    if (before === 'ask') engine.setState('idle', performance.now() / 1000)
+    say('control-title', next.view === 'wait' ? 'You have the mouse' : 'Bloub is using your PC')
+    say('control-note', next.view === 'wait' ? 'It goes on when you let go.' : next.note || 'Getting started')
+    element('control-esc').classList.toggle('hidden', !next.esc)
+  }
+}
+
+const answer = (ok: boolean) => {
+  if (state.view !== 'ask' || performance.now() - askedAt < TOO_SOON_MS) return
+  bridge.answerControl?.(state.id, ok)
+}
+yes.addEventListener('click', () => answer(true))
+no.addEventListener('click', () => answer(false))
+stop.addEventListener('click', () => bridge.stopControl?.())
+
+// Beside the bar the mouse belongs to whatever is below.
+let over = false
+window.addEventListener('mousemove', (event) => {
+  const now = bar.contains(document.elementFromPoint(event.clientX, event.clientY))
+  if (now === over) return
+  over = now
+  bridge.hoverControl?.(over)
+})
+document.addEventListener('mouseleave', () => {
+  if (!over) return
+  over = false
+  bridge.hoverControl?.(false)
+})
+
+bridge.onControl?.(show)
+void bridge.getConfig().then((config) => {
+  wear(config)
+  bridge.controlReady?.()
+})
