@@ -4,19 +4,20 @@ export async function faded(el: HTMLElement): Promise<void> {
   await Promise.allSettled(el.getAnimations().map((animation) => animation.finished))
 }
 
-/** Change what is inside `el` and let its height follow with a curve instead of a jump. */
-export function resize(el: HTMLElement, change: () => void): void {
-  const from = el.offsetHeight
+/** Change what is inside `el` and let its height or width follow with a curve instead of a jump. */
+export function resize(el: HTMLElement, change: () => void, side: 'height' | 'width' = 'height'): void {
+  const size = () => (side === 'height' ? el.offsetHeight : el.offsetWidth)
+  const from = size()
   change()
   for (const animation of el.getAnimations()) if (animation.id === 'resize') animation.cancel()
   el.classList.remove('resizing')
-  const to = el.offsetHeight
+  const to = size()
   if (!from || from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) return
   const tokens = getComputedStyle(document.documentElement)
   // The build shortens 260ms to .26s
   const time = tokens.getPropertyValue('--t-move').trim()
   el.classList.add('resizing')
-  el.animate({ height: [`${from}px`, `${to}px`] }, {
+  el.animate({ [side]: [`${from}px`, `${to}px`] }, {
     id: 'resize',
     duration: parseFloat(time) * (time.endsWith('ms') ? 1 : 1000),
     easing: tokens.getPropertyValue('--ease').trim()

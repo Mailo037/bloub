@@ -91,6 +91,14 @@ chats, stays above the message field and dims nothing. The button turns into an 
 - A chat without a title goes by its first message. A search adds the line it found.
 - Typing filters, Enter opens the first hit, the arrows walk, Esc closes.
 
+**The model selector.** The button in the message field names the model and how long it thinks.
+One click opens one card with both: the models on top, the slider "Thinking" below.
+
+- As long as nobody has set the slider it says "Automatic".
+- Picking a model closes the card, the slider leaves it open. Afterwards one goes on writing.
+- Models are grouped by service when there is more than one. From nine models on there is a search.
+- Without a model the card has a button that leads to the settings.
+
 **Answers.** The line above an answer says how long Bloub worked ("Worked for 2 min") and
 opens the steps.
 
@@ -178,7 +186,7 @@ moves: the largest step per frame, sudden changes of speed, and whether the eyes
 | Solid red button | Only the last confirm button in a dialog. Everywhere else red is text or a tint. |
 | Round voice orb | It is a level meter that grows with the sound, not a button. |
 | Lines in Windows contrast themes | Such a theme replaces every fill, so without lines nothing could be told apart. One block in `src/ui/kit.css`, no other theme shows them. |
-| The settings sidebar, the activity list, the chat list and the bar under Bloub animate their size | The only layout animations, all on small trees. Heights use `--t-move` with `--ease`, because a spring would cut off the last row for a moment. |
+| The settings sidebar, the activity list, the chat list, the model selector with its button and the bar under Bloub animate their size | The only layout animations, all on small trees. Heights, and the width of the model button, use `--t-move` with `--ease`, because a spring would cut off the last row for a moment. |
 | Tray menu is native | The operating system draws it. |
 | `accentColor` on the chat, settings and introduction window | Windows 11 draws a line around every window. In the background colour it cannot be seen. |
 | `title` tooltips are native | The windows are small, a custom tooltip would be cut off at the edge. |
