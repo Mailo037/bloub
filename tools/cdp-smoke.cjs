@@ -1,5 +1,5 @@
-// CDP smoke: Doppelklick auf den Ball -> Dock sichtbar -> Nachricht senden ->
-// Antwortbereich reagiert. Das Dock lebt im Pet-Fenster (kein chat.html mehr).
+// CDP smoke test of the bar under Bloub: send a message, see an answer or an error,
+// step back with Esc until only the grip is left. Needs a running app on port 9222.
 const http = require('node:http')
 
 function get(url) {
@@ -51,17 +51,17 @@ async function main() {
 
   const geo = await evalJs(`JSON.stringify((() => { const b = document.getElementById('bot').getBoundingClientRect(); return { x: b.left + b.width/2, y: b.top + b.height/2 } })())`).then(JSON.parse)
 
-  // Dock per Doppelklick oeffnen
-  for (const [type, count] of [['mousePressed', 1], ['mouseReleased', 1], ['mousePressed', 2], ['mouseReleased', 2]]) {
-    await send('Input.dispatchMouseEvent', { type, x: geo.x, y: geo.y, button: 'left', clickCount: count })
-    await new Promise((r) => setTimeout(r, 60))
+  const check = async (name, expr) => {
+    const ok = await evalJs(expr)
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`)
+    if (!ok) process.exitCode = 1
   }
-  await new Promise((r) => setTimeout(r, 800))
-  console.log('dock visible after dblclick:', await evalJs(`!document.getElementById('chat-dock').classList.contains('hidden')`))
-  console.log('input present:', await evalJs(`!!document.getElementById('chat-input')`))
-  console.log('no native arrows (scrollbar hidden):', await evalJs(`getComputedStyle(document.getElementById('chat-input')).overflow === 'hidden'`))
 
-  // Senden (ohne API-Key -> sichtbarer Fehlerpfad)
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: geo.x, y: geo.y })
+  await new Promise((r) => setTimeout(r, 600))
+  await check('the bar opens when the mouse is near', `!document.getElementById('chat-dock').classList.contains('pet-compact')`)
+
+  // Without an API key this shows the error
   await evalJs(`
     (() => {
       const input = document.getElementById('chat-input')
@@ -71,18 +71,18 @@ async function main() {
     })()
   `)
   await new Promise((r) => setTimeout(r, 4000))
-  console.log('sent chip text:', await evalJs(`document.querySelector('#chip-row .chip')?.textContent ?? null`))
-  console.log('reply visible:', await evalJs(`!document.getElementById('reply').classList.contains('hidden')`))
-  console.log('reply centered:', await evalJs(`getComputedStyle(document.getElementById('reply-scroll')).textAlign`))
-  console.log('reply body:', await evalJs(`document.getElementById('reply-body').textContent.slice(0, 200)`))
+  await check('an answer is there', `!document.getElementById('reply').classList.contains('hidden')`)
+  console.log('     ', await evalJs(`document.getElementById('reply-body').textContent.slice(0, 200)`))
 
-  // Esc versteckt das Dock wieder
-  await evalJs(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
-  await new Promise((r) => setTimeout(r, 400))
-  console.log('dock hidden after Esc:', await evalJs(`document.getElementById('chat-dock').classList.contains('hidden')`))
+  // Esc goes one step back each time: stop, hide the answer, shrink
+  for (let i = 0; i < 3; i++) {
+    await evalJs(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    await new Promise((r) => setTimeout(r, 1800))
+  }
+  await check('Esc leads back to the grip', `document.getElementById('chat-dock').classList.contains('pet-compact')`)
 
   ws.close()
-  console.log('SMOKE OK')
+  console.log(process.exitCode ? 'SMOKE FAIL' : 'SMOKE OK')
 }
 
 main().catch((e) => {

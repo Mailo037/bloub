@@ -25,7 +25,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bloub-key-test-'))
 app.setPath('userData', dir)
 const file = path.join(dir, 'config.json')
 const dummy = 'dummy-integration-credential-not-a-real-key'
-let config = { ballSize: 200, expression: 'neutre', shape: 'cercle', color: 'encre', chat: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', protocol: 'openai-completions', verbosity: 'balanced', grants: [] }, audio: { liveProvider: 'openai', transcriptionProvider: 'openai' } }
+let config = { ballSize: 200, expression: 'neutre', shape: 'cercle', color: 'encre', chat: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-6-luna', protocol: 'openai-completions', verbosity: 'balanced', grants: [] }, audio: { liveProvider: 'openai', transcriptionProvider: 'openai' } }
 let failSave = false
 const store = createCredentialStore({ getConfig: () => config, setConfig: c => { config = c }, safeStorage, persist: c => { if (failSave) throw new Error('simulated disk failure'); writeConfigAtomic(file, c) } })
 let win
@@ -106,18 +106,25 @@ app.whenReady().then(async () => {
   console.log('PASS Settings add models -> provider switch -> return -> disk reload -> chat catalog')
   // Run the actual selector module inside the Electron renderer, with production preload.
   const selectorJs = require('typescript').transpileModule(fs.readFileSync(path.join(__dirname, '../src/model-selector.ts'), 'utf8'), { compilerOptions: { module: require('typescript').ModuleKind.CommonJS, target: require('typescript').ScriptTarget.ES2022 } }).outputText
-  await evaluate(`(() => { const root = document.createElement('div'); root.id = 'model-selector-slot'; document.body.append(root); const exports = {}; const require = () => ({ chevron: () => document.createElementNS('http://www.w3.org/2000/svg', 'svg') }); ${selectorJs}; exports.initModelSelector(window.bloubPet) })()`)
+  await evaluate(`(() => { const root = document.createElement('div'); root.id = 'model-selector-slot'; document.body.append(root); const exports = {}; const require = () => ({ chevron: () => document.createElementNS('http://www.w3.org/2000/svg', 'svg'), uiIcon: () => document.createElementNS('http://www.w3.org/2000/svg', 'svg'), resize: (el, change) => change(), fold: (el, part, open, opened) => { part.dataset.open = open; if (open) opened() }, whenVisible: (work) => work, EFFORT_LABELS: {} }); ${selectorJs}; exports.initModelSelector(window.bloubPet) })()`)
   await until(`!!document.querySelector('#model-selector-slot .effort-trigger-label')`, 'Selector not loaded')
   await evaluate(`document.querySelector('#model-selector-slot > button').click()`)
+  await evaluate(`document.querySelector('#model-selector-slot .model-current:not(.hidden, [aria-expanded=true])')?.click()`)
   await until(`document.querySelector('#model-selector-slot').textContent.includes('second-gemini')`, 'Gemini absent in chat menu')
   await evaluate(`Array.from(document.querySelectorAll('#model-selector-slot .model-option')).find(e => e.textContent.includes('second-gemini')).click()`)
   await until(`document.querySelector('#model-selector-slot .effort-trigger-label').textContent.includes('second-gemini')`, 'Chat selection did not update')
   assert.equal(config.chat.model, 'second-gemini')
   assert(config.chat.baseUrl.includes('generativelanguage.googleapis.com'))
   assert.equal(store.getChatKey(), 'dummy-gemini')
+  const card = '#model-selector-slot .model-popover'
   for (const provider of ['OpenAI', 'Gemini']) {
-    await evaluate(`Array.from(document.querySelectorAll('#model-selector-slot .model-option')).find(e => e.title === ${JSON.stringify(provider + ' · shared-model-id')}).click()`)
-    await until(`!!Array.from(document.querySelectorAll('#model-selector-slot .model-option')).find(e => e.title === ${JSON.stringify(provider + ' · shared-model-id')} && e.textContent.includes('✓'))`, 'Wrong duplicate model selected')
+    const title = JSON.stringify(provider + ' · shared-model-id')
+    await evaluate(`document.querySelector('#model-selector-slot > button').click()`)
+    await evaluate(`Array.from(document.querySelectorAll('${card} .model-option')).find(e => e.title === ${title}).click()`)
+    await until(`document.querySelector('${card}').classList.contains('hidden')`, 'A picked model closes the card')
+    await evaluate(`document.querySelector('#model-selector-slot > button').click()`)
+    await until(`document.querySelector('${card} .model-option[aria-selected=true]')?.title === ${title}`, 'Wrong duplicate model selected')
+    await evaluate(`document.querySelector('#model-selector-slot > button').click()`)
     assert.equal(config.chat.model, 'shared-model-id')
     assert.equal(store.getChatKey(), provider === 'OpenAI' ? dummy : 'dummy-gemini')
   }

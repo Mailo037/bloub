@@ -57,8 +57,10 @@ while ($true) {
 /**
  * Startet den Poller. onFocus(app, title, ts) wird NUR bei Wechsel gerufen
  * (dedupliziert). Rueckgabe: { stop(), isRunning() }.
+ * Nothing is written down while `active()` says no. `onFocus` hears of every window,
+ * because a private one starts the pause and the next one ends it.
  */
-function startFocusPoller({ userData, intervalMs = 2000, onFocus } = {}) {
+function startFocusPoller({ userData, intervalMs = 2000, onFocus, active = () => true } = {}) {
   let child = null
   let rl = null
   let stopped = false
@@ -94,7 +96,6 @@ function startFocusPoller({ userData, intervalMs = 2000, onFocus } = {}) {
         text: '',
         detail: {}
       }
-      store.appendEvent(userData, event)
       if (typeof onFocus === 'function') {
         try {
           onFocus(event.app, event.title, event.ts)
@@ -102,6 +103,7 @@ function startFocusPoller({ userData, intervalMs = 2000, onFocus } = {}) {
           /* Callback-Fehler duerfen den Poller nicht beenden */
         }
       }
+      if (active()) store.appendEvent(userData, event)
     })
     // Kindprozess gestorben (Crash/System-Event)? Mit Backoff neu starten,
     // solange der Poller nicht bewusst gestoppt wurde.

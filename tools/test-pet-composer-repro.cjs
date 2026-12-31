@@ -17,7 +17,7 @@ require('../electron/chat/agent.cjs').createChat = () => ({
     turns.push({ emit: ev => emit({ ...ev, chatId }), resolve, chatId, parts })
   }),
   runAutopilot: async () => {},
-  abort: () => {}, isBusy: () => false, hasPendingTail: () => false, supportsVision: () => false
+  abort: () => {}, isBusy: () => false, supportsVision: () => false
 })
 require('../electron/main.cjs')
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))

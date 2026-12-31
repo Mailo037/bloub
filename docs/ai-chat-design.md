@@ -63,6 +63,16 @@ Accepted drop types:
 
 ## 4. Provider layer (main process)
 
+Two backends (`chat.backend`): `api` talks to an endpoint with a key and is described below. `opencode` uses the opencode CLI installed on the PC, without a key:
+
+- `electron/chat/opencode/` starts `opencode acp` and speaks the Agent Client Protocol over stdin/stdout. It runs only while needed and stops after 10 idle minutes.
+- opencode picks the model and runs the tool loop. Its own tools are denied by the generated config in `<userData>/opencode/opencode.json`; only Bloub's tools are offered, over a local MCP server (`tool-bridge.cjs`, 127.0.0.1, random port and token).
+- Each tool call is executed by `agent.cjs` like a call from an API model, so permissions, budgets and history are the same.
+- Bloub's chats do not stay in the user's opencode history: 1.x runs with an in-memory database, in 2.x the sessions are deleted. The HTTP API that 1.x opens on port 4096 gets a random password.
+- Works with opencode 1.x and 2.x. `tools/test-opencode.cjs` covers it with a fake opencode.
+
+### API endpoints
+
 The user picks **any base URL** and the **wire protocol** that endpoint speaks (like the DSH model settings):
 
 | Protocol              | Covers                                                        |
@@ -98,7 +108,7 @@ Config (in `bloub-pet.config.json`):
   "chat": {
     "baseUrl": "https://api.openai.com/v1",   // user-entered, any endpoint
     "protocol": "openai-completions",         // openai-completions | openai-responses | anthropic-messages
-    "model": "gpt-4o-mini",
+    "model": "gpt-6-luna",
     "apiKeyEnc": "<safeStorage-encrypted>",   // never plaintext
     "maxHistoryTurns": 40,                    // context window guard
     "voiceAlways": false
@@ -201,7 +211,7 @@ New "Chat" section in `settingsWin`:
 
 ## 9. Voice mode (phase 2, local-only)
 
-- **STT**: hold-to-talk — press the hotkey again while chatWin is open (or a mic button) → record via renderer `getUserMedia`, send PCM chunks to main → **whisper.cpp** (`base`/`small` GGML, CPU) → transcript into the input bar for confirm-or-send.
+- **STT**: hold-to-talk — press the hotkey again while chatWin is open (or a mic button) → record via renderer `getUserMedia`, send PCM chunks to main → **whisper.cpp** (`base`/`small` GGML, CPU) → transcript into the input bar for confirm-or-send. Built differently from this plan: see "Speech to text" in [BUILD.md](../BUILD.md).
 - **TTS**: reply text → **Piper** voice (~20–60 MB) or **Kokoro-82M** (~330 MB, better quality) → WAV streamed to renderer → play. While speaking, the bloub plays a new `talk` state (mouth pulse synced by amplitude).
 - Both engines run as child processes in main; model files live in `userData/models/` with a "download models" button in settings (shows sizes before download).
 - `voiceAlways` setting: every reply auto-speaks; a small speaker icon in the bubble mutes per-reply.

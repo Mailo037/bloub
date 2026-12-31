@@ -1,33 +1,62 @@
 /*
- * Bloub Theme-Tokens. Die Oberflaeche bleibt bewusst neutral: Schwarz,
- * Graustufen und Weiss. Regel: neue UI-Farben nur hier ableiten.
+ * Design tokens for every Bloub window. This is the only file that may hold a
+ * raw colour, radius or duration. Values and reasons are listed in DESIGN.md.
  */
 :root {
-  /* Flaechen */
-  --color-bg: #000000;
-  --color-surface: #0a0a0a;
-  --color-surface-raised: #171717;
-  --color-input: #111111;
+  color-scheme: dark;
 
-  /* Linien */
-  --color-border: #2a2a2a;
-  --color-border-strong: #454545;
+  /* Surfaces, darkest to lightest */
+  --bg: #181818;
+  --surface: #212121;
+  --raised: #2a2a2a;
+  --hover: #343434;
+  --active: #404040;
 
-  /* Text */
-  --color-text: #fafafa;
-  --color-text-dim: #a1a1aa;
+  /* One text colour at four strengths */
+  --text: #eeeeee;
+  --text-2: rgb(238 238 238 / 0.72);
+  --text-3: rgb(238 238 238 / 0.56);
+  --text-4: rgb(238 238 238 / 0.36);
 
-  --color-accent: #fafafa;
-  --color-accent-muted: #262626;
-  --color-accent-strong: #525252;
-  --color-on-accent: #000000;
+  /* The one accent. Every other blue is derived from it. */
+  --accent: #2563eb;
+  --accent-hover: color-mix(in oklab, var(--accent), black 14%);
+  --accent-soft: color-mix(in oklab, var(--accent), white 48%);
+  --accent-tint: color-mix(in srgb, var(--accent) 18%, transparent);
+  --accent-bubble: color-mix(in oklab, var(--accent), var(--bg) 52%);
+  --on-accent: #ffffff;
 
-  /* Status */
-  --color-danger: #d4d4d4;
+  /* Status. Danger is for errors and for what destroys something or opens a lot. */
+  --danger: #ef4444;
+  --danger-hover: color-mix(in oklab, var(--danger), black 14%);
+  --danger-soft: color-mix(in oklab, var(--danger), white 38%);
+  --danger-tint: color-mix(in srgb, var(--danger) 16%, transparent);
+  --ok: #3fa37c;
+  --warn: #cf9a48;
 
-  /* Radien */
-  --radius-pill: 999px;
-  --radius-lg: 22px;
-  --radius-md: 12px;
-  --radius-sm: 8px;
+  /* Bloub is round, so everything around it is too. One line high: --round, a pill
+     or a circle. A surface: --radius. Rows and blocks inside a surface: --radius-sm. */
+  --round: 999px;
+  --radius: 22px;
+  --radius-sm: 16px;
+
+  /* Floating surfaces (menus, dialogs) */
+  --shadow: 0 8px 28px rgb(0 0 0 / 0.36);
+  --scrim: rgb(0 0 0 / 0.5);
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* There and back again, for things that repeat */
+  --ease-loop: cubic-bezier(0.45, 0.05, 0.55, 0.95);
+  /* Springs. --spring runs 4 % past its goal, --bounce 16 % like a rubber ball. */
+  --spring: linear(0, 0.061, 0.201, 0.37, 0.538, 0.687, 0.807, 0.898, 0.961, 1.002, 1.026, 1.036, 1.038, 1.035, 1.03, 1.023, 1.017, 1.011, 1.007, 1.003, 1.001, 1);
+  --bounce: linear(0, 0.057, 0.198, 0.382, 0.577, 0.759, 0.912, 1.028, 1.106, 1.149, 1.163, 1.155, 1.133, 1.104, 1.072, 1.042, 1.017, 0.997, 0.984, 0.976, 0.973, 0.974, 0.978, 0.983, 0.988, 0.993, 0.997, 1, 1.002, 1.004, 1.004, 1.004, 1);
+  --t-fast: 120ms;
+  --t-fade: 180ms;
+  --t-move: 260ms;
+  --t-spring: 420ms;
+
+  /* Type */
+  --font: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --mono: Consolas, 'Cascadia Mono', 'Cascadia Code', monospace;
 }

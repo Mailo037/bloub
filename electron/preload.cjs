@@ -1,5 +1,19 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
+// The speech model on this PC wants plain samples, 16000 a second, and only a page can read a WebM recording.
+ipcRenderer.on('audio:decode', async (_e, id, recording) => {
+  let samples = null
+  try {
+    const audio = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(new Uint8Array(recording).buffer)
+    samples = audio.getChannelData(0)
+    for (let channel = 1; channel < audio.numberOfChannels; channel++) {
+      const other = audio.getChannelData(channel)
+      for (let i = 0; i < samples.length; i++) samples[i] += (other[i] - samples[i]) / (channel + 1)
+    }
+  } catch { /* Not a recording. */ }
+  ipcRenderer.send('audio:decoded', id, samples)
+})
+
 contextBridge.exposeInMainWorld('bloubPet', {
   // pet window
   moveBy: (dx, dy) => ipcRenderer.send('pet:moveBy', dx, dy),
@@ -23,17 +37,27 @@ contextBridge.exposeInMainWorld('bloubPet', {
   onQuitRequested: (cb) => ipcRenderer.on('pet:quit-requested', () => cb()),
   confirmQuit: () => ipcRenderer.send('pet:quit-confirm'),
   quit: () => ipcRenderer.send('pet:quit'),
+  // introduction: the card and Bloub on its edge
+  openOnboarding: () => ipcRenderer.send('onboarding:open'),
+  closeOnboarding: () => ipcRenderer.send('onboarding:close'),
+  onboardingStand: (onTheCard) => ipcRenderer.send('onboarding:stand', onTheCard),
+  onboardingPlay: (id) => ipcRenderer.send('onboarding:play', id),
+  onboardingAside: () => ipcRenderer.send('onboarding:aside'),
+  onboardingTried: (what) => ipcRenderer.send('onboarding:tried', what),
+  onOnboardingTried: (cb) => ipcRenderer.on('onboarding:tried', (_e, what) => cb(what)),
+  getOnboardingPlace: () => ipcRenderer.invoke('onboarding:place'),
+  onOnboardingPlace: (cb) => ipcRenderer.on('onboarding:place', (_e, place) => cb(place)),
   // pet: chat summon + drop target
   toggleChat: () => ipcRenderer.send('pet:request-chat-toggle'),
   attachPaths: (paths, opts) => ipcRenderer.invoke('chat:attach', paths, opts),
   attachData: (payload) => ipcRenderer.invoke('chat:attach-data', payload),
   onPlayState: (cb) => ipcRenderer.on('pet:play-state', (_e, id, duration) => cb(id, duration)),
   onAnimationHold: (cb) => ipcRenderer.on('pet:anim-hold', (_e, hold) => cb(hold)),
-  onChatVisibility: (cb) => ipcRenderer.on('ui:chat-visibility', (_e, visible) => cb(visible)),
   onCustomAnim: (cb) => ipcRenderer.on('pet:custom-anim', (_e, spec) => cb(spec)),
   notifyCustomAnimDone: (id) => ipcRenderer.send('pet:custom-anim-done', id),
   // globaler Cursor ueber alle Monitore (Main pollt screen.getCursorScreenPoint)
   onGlobalCursor: (cb) => ipcRenderer.on('pet:global-cursor', (_e, p) => cb(p)),
+  onPetShown: (cb) => ipcRenderer.on('pet:shown', (_e, shown) => cb(shown)),
   pathForFile: (file) => {
     const { webUtils } = require('electron')
     return webUtils.getPathForFile(file)
@@ -41,18 +65,17 @@ contextBridge.exposeInMainWorld('bloubPet', {
   // chat window & multi-chat
   sendChat: (payload) => ipcRenderer.invoke('chat:send', payload),
   retryChat: (chatId) => ipcRenderer.invoke('chat:retry', { chatId }),
-  showChat: () => ipcRenderer.send('ui:show-chat'),
   abortChat: (chatId) => ipcRenderer.send('chat:abort', chatId),
-  hideChat: () => ipcRenderer.send('ui:hide-chat'),
   onChatEvent: (cb) => ipcRenderer.on('chat:event', (_e, ev) => cb(ev)),
-  testProvider: () => ipcRenderer.invoke('chat:test-provider'),
+  testProvider: (draft) => ipcRenderer.invoke('chat:test-provider', draft),
   clearMemory: () => ipcRenderer.invoke('chat:clear-memory'),
   getApiKeyStatus: () => ipcRenderer.invoke('chat:get-api-key-status'),
   setApiKey: (key) => ipcRenderer.invoke('chat:set-api-key', key),
   setHotkey: (combo) => ipcRenderer.invoke('hotkey:set', combo),
-  testHotkey: (combo) => ipcRenderer.invoke('hotkey:test', combo),
+  getHotkeyStatus: () => ipcRenderer.invoke('hotkey:status'),
   setGrantSecrets: (path, allowSecrets) => ipcRenderer.invoke('grants:set-secrets', path, allowSecrets),
   removeGrant: (path) => ipcRenderer.invoke('grants:remove', path),
+  addGrant: () => ipcRenderer.invoke('grants:add'),
 
   // Multi-chat management
   listChats: () => ipcRenderer.invoke('chat:list'),
@@ -68,6 +91,7 @@ contextBridge.exposeInMainWorld('bloubPet', {
 
   // Compact separate chat window controls
   openChatWindow: () => ipcRenderer.send('ui:open-chat-window'),
+  chatReady: () => ipcRenderer.send('chat:ready'),
   closeChatWindow: () => ipcRenderer.send('ui:close-chat-window'),
   minimizeChatWindow: () => ipcRenderer.send('ui:minimize-chat-window'),
   maximizeChatWindow: () => ipcRenderer.send('ui:maximize-chat-window'),
@@ -98,11 +122,19 @@ contextBridge.exposeInMainWorld('bloubPet', {
   downloadDictation: (id) => ipcRenderer.invoke('audio:download-dictation', id),
   retryDictation: (id) => ipcRenderer.invoke('audio:retry-dictation', id),
   copyDictation: (id) => ipcRenderer.invoke('audio:copy-dictation', id),
-  listChatModels: () => ipcRenderer.invoke('chat:models'),
+  getOpencodeStatus: (options) => ipcRenderer.invoke('opencode:status', options),
+  listChatModels: (options) => ipcRenderer.invoke('chat:models', options),
   editChatModels: (action, id) => ipcRenderer.invoke('chat:edit-models', action, id),
   selectChatModel: (key, level) => ipcRenderer.invoke('chat:select-model', key, level),
   listDictations: () => ipcRenderer.invoke('audio:dictations'),
   transcribeAudio: (payload) => ipcRenderer.invoke('audio:transcribe', payload),
+  // speech to text: what it uses, and the models on this PC
+  getSpeechStatus: () => ipcRenderer.invoke('speech:status'),
+  onSpeechChanged: (cb) => ipcRenderer.on('speech:changed', (_e, status) => cb(status)),
+  prepareSpeech: () => ipcRenderer.invoke('speech:prepare'),
+  downloadSpeechModel: (id) => ipcRenderer.invoke('speech:download', id),
+  cancelSpeechDownload: (id) => ipcRenderer.invoke('speech:cancel', id),
+  removeSpeechModel: (id) => ipcRenderer.invoke('speech:remove', id),
   // TTS: Text in base64-Audio umwandeln
   speakText: (text) => ipcRenderer.invoke('audio:speak', text),
   startSpeechStream: (text) => ipcRenderer.invoke('audio:speak-stream', text),
@@ -117,5 +149,13 @@ contextBridge.exposeInMainWorld('bloubPet', {
   checkForUpdates: () => ipcRenderer.invoke('app:check-updates'),
   installUpdate: (target) => ipcRenderer.invoke('app:install-update', target),
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
-  onUpdateProgress: (cb) => ipcRenderer.on('app:update-progress', (_e, progress) => cb(progress))
+  onUpdateProgress: (cb) => ipcRenderer.on('app:update-progress', (_e, progress) => cb(progress)),
+
+  // the bar while Bloub uses the PC
+  onControl: (cb) => ipcRenderer.on('control:state', (_e, state) => cb(state)),
+  controlReady: () => ipcRenderer.send('control:ready'),
+  answerControl: (id, yes) => ipcRenderer.send('control:answer', id, yes),
+  showControlFile: (id, index) => ipcRenderer.send('control:show', id, index),
+  stopControl: () => ipcRenderer.send('control:stop'),
+  hoverControl: (over) => ipcRenderer.send('control:hover', over)
 })

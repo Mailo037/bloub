@@ -33,16 +33,18 @@
  * couvrir le pire cas de la derive du regard, ce qu'une version par image ne pouvait pas
  * se permettre.
  *
- * La table est une constante de module, batie a l'import a partir de donnees pures :
- * meme nature que le calendrier de clignements de `face.ts`, deterministe et sans etat,
- * donc sans effet sur la purete de `engine.sample(t)`.
+ * La table se remplit A LA DEMANDE : une entree est resolue la premiere fois qu'on la lit,
+ * puis gardee. La batir en entier a l'import coutait ~200 ms de blocage au demarrage de
+ * CHAQUE fenetre (toutes les formes x etats x expressions) pour les quelques entrees
+ * reellement lues. Chaque entree reste une fonction pure de donnees constantes, donc sans
+ * effet sur la purete de `engine.sample(t)`.
  */
 
-import { EXPRESSIONS, type BotExpression } from './expressions'
-import { eyePoses } from './face'
+import { EXPRESSIONS, EXPRESSION_BY_ID, type BotExpression } from './expressions'
+import { DRIFT, eyePoses } from './face'
 import { radiusAtAngle, toPoints, type Point } from './shape'
 import { SHAPES } from './skins'
-import { STATES, type Pose, type StateDef, type StateId } from './states'
+import { POSES, STATES, STATE_BY_ID, type Pose, type StateDef, type StateId } from './states'
 
 /** Rayon de reference du solveur. Le decalage rendu est en unites de ce rayon. */
 const R = 100
@@ -60,8 +62,8 @@ const R = 100
 const DERIVE_YAW = 5.5 + 1.6
 const DERIVE_PITCH = 4.2 + 1.3
 /** Flottement du centre, en unites de rayon de boule. */
-const DERIVE_X = 0.006
-const DERIVE_Y = 0.007
+const DERIVE_X = DRIFT
+const DERIVE_Y = DRIFT
 
 /** Le visage d'une pose, ce dont le solveur a besoin pour placer ses gelules. */
 interface Visage {
@@ -117,10 +119,11 @@ function empreintes(visage: Visage, sil: Pose['sil'], radii: number[]): Empreint
     const phi = ((cfg.tilt ?? 0) * Math.PI) / 180
     const cp = Math.cos(phi)
     const sp = Math.sin(phi)
-    const ax = e.a * cp + e.c * sp
-    const ay = e.b * cp + e.d * sp
-    const cx = -e.a * sp + e.c * cp
-    const cy = -e.b * sp + e.d * cp
+    // the engine paints the face on the body, so it is squashed along with it
+    const ax = (e.a * cp + e.c * sp) * sil.sx
+    const ay = (e.b * cp + e.d * sp) * sil.sy
+    const cx = (-e.a * sp + e.c * cp) * sil.sx
+    const cy = (-e.b * sp + e.d * cp) * sil.sy
 
     const hw = Math.max(cfg.w * R, 0.01) / 2
     const hh = Math.max(cfg.h * R, 0.01) / 2
@@ -131,8 +134,8 @@ function empreintes(visage: Visage, sil: Pose['sil'], radii: number[]): Empreint
     // le prorata du rayon local, exactement comme le fait le moteur
     const fit = radiusAtAngle(radii, Math.atan2(e.y, e.x) - sil.rot)
     out.push({
-      x: e.x * fit,
-      y: e.y * fit,
+      x: e.x * fit * sil.sx + sil.cx * R,
+      y: e.y * fit * sil.sy + sil.cy * R,
       ax: (long ? cx : ax) * demi,
       ay: (long ? cy : ay) * demi,
       r,
@@ -188,6 +191,17 @@ interface Epreuve {
  */
 const FLOTTEMENT = Math.hypot(DERIVE_X, DERIVE_Y) * R
 
+/** Is the point inside the outline? */
+function inside(pts: Point[], x: number, y: number): boolean {
+  let hit = false
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i]!
+    const b = pts[j]!
+    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) hit = !hit
+  }
+  return hit
+}
+
 /** Marge de la gelule la plus serree, et le sens qui la degage. */
 function pire(pts: Point[], emps: Empreinte[], tx: number, ty: number) {
   let marge = Infinity
@@ -201,8 +215,11 @@ function pire(pts: Point[], emps: Empreinte[], tx: number, ty: number) {
     const [m0, m1, m2, m3] = e.m
     const rayon =
       e.r * Math.hypot(m0 * a.ux + m1 * a.uy, m2 * a.ux + m3 * a.uy) + FLOTTEMENT
-    if (a.d - rayon < marge) {
-      marge = a.d - rayon
+    let libre = a.d - rayon
+    // Beside the body there is plenty of room too, but that is no place for a face.
+    if (libre > 0 && !inside(pts, x, y)) libre = -a.d - rayon
+    if (libre < marge) {
+      marge = libre
       ux = a.ux
       uy = a.uy
     }
@@ -354,9 +371,13 @@ function dates(def: StateDef): number[] {
   /** Tout ce dont le solveur se sert : si rien ne bouge, une date suffit. */
   const signature = (p: Pose) =>
     JSON.stringify([p.gaze, p.split, p.eyes, p.sil.rot, p.sil.cx, p.sil.cy, p.sil.sx, p.sil.sy])
-  if (signature(def.pose(0)) === signature(def.pose(def.duration))) return [0]
-  const n = 3
-  return Array.from({ length: n }, (_, i) => (i / (n - 1)) * def.duration)
+  // a move begins and ends at rest, so the middle is what counts
+  const probes = [POSES[def.id], def.duration * 0.3, def.duration * 0.7]
+  const seen = new Set<string>()
+  return probes.filter((t) => {
+    const key = signature(def.pose(t))
+    return seen.has(key) ? false : !!seen.add(key)
+  })
 }
 
 /** Le decalage d'une forme sur un etat et une expression, derive comprise. */
@@ -401,10 +422,9 @@ const NUL = { x: 0, y: 0 } as const
 const clef = (state: StateId, expr: string | null) => `${state}|${expr ?? ''}`
 
 /**
- * Table des decalages, batie a l'import : une entree par (forme, etat a corps de base,
- * expression). Seuls `idle` et `swirl` portent le visage de repos, donc seuls eux se
- * declinent par expression — les trois autres etats a corps de base ont un visage releve
- * sur la video et une seule entree.
+ * Table complete des decalages : une entree par (forme, etat a corps de base, expression).
+ * Seuls les etats a visage de repos (`baseFace`) se declinent par expression, les autres
+ * n'ont qu'une entree. Ne sert qu'aux tests ; le moteur passe par `decalageDesYeux`.
  *
  * Clef par REFERENCE du tableau de rayons, ce qui est deja la convention du moteur : ses
  * gardes `radii === this.shape` et `expression === this.expr` reposent sur la meme
@@ -427,7 +447,10 @@ function batir(): Map<number[], Map<string, { x: number; y: number }>> {
   )
 }
 
-const DECALAGES = batir()
+/** Entrees deja resolues, par forme. */
+const DECALAGES = new Map<number[], Map<string, { x: number; y: number }>>(
+  SHAPES.map((forme) => [forme.radii, new Map()])
+)
 
 /**
  * Decalage a appliquer aux deux yeux pour cette forme sur cet etat, en unites de rayon
@@ -446,8 +469,17 @@ export function decalageDesYeux(
   if (!radii) return NUL
   const par = DECALAGES.get(radii)
   if (!par) return NUL
+  const def = STATE_BY_ID.get(state)
+  if (!def?.baseBody) return NUL
   // un etat sans visage de repos n'a qu'une entree, quelle que soit l'expression
-  return par.get(clef(state, expr)) ?? par.get(clef(state, null)) ?? NUL
+  const expression = (def.baseFace && expr !== null && EXPRESSION_BY_ID.get(expr)) || null
+  const k = clef(state, expression?.id ?? null)
+  let decalage = par.get(k)
+  if (!decalage) {
+    decalage = decalagePour(def, radii, expression)
+    par.set(k, decalage)
+  }
+  return decalage
 }
 
 /** Pour les tests : de quoi verifier la table sans refaire la geometrie. */

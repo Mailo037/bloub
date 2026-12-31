@@ -59,8 +59,9 @@ public class BloubClipFocus {
 /**
  * Startet den Clipboard-Tap. Rueckgabe { stop(), ring() }.
  * ring(): die letzten Eintraege [{ts, preview}] fuer Statusanzeigen.
+ * Nothing is kept while `active()` says no.
  */
-function startClipboardTap({ userData } = {}) {
+function startClipboardTap({ userData, active = () => true } = {}) {
   let child = null
   let rl = null
   let stopped = false
@@ -85,7 +86,7 @@ function startClipboardTap({ userData } = {}) {
         return
       }
       const text = String(obj.text ?? '')
-      if (!text.trim()) return
+      if (!text.trim() || !active()) return
       // 10-KB-Cap pro Eintrag; nur Preview im Ring, Volltext in den Store
       const capped = text.length > ENTRY_MAX ? text.slice(0, ENTRY_MAX) : text
       const entry = {

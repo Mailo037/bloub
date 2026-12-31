@@ -9,14 +9,17 @@ const fs = require('node:fs')
 const path = require('node:path')
 const provider = require('./provider.cjs')
 
-// userData -> { activeChatId: string | null, chats: Map<string, Chat> }
+// userData -> { activeChatId: string | null, chats: Map<string, Chat>, digests: Map<string, Digest> }
+// `chats` haelt nur Chats, die wirklich offen waren. Alle anderen stehen als
+// Digest (Listeneintrag + reiner Text fuer die Suche) im Speicher: ihre Bilder
+// liegen als Base64 in der Datei und kosteten sonst schnell 100 MB und mehr.
 const stores = new Map()
 const inFlightTitling = new Set()
 
 function getStore(userData) {
   const key = path.resolve(userData)
   if (!stores.has(key)) {
-    stores.set(key, { activeChatId: null, chats: new Map() })
+    stores.set(key, { activeChatId: null, chats: new Map(), digests: new Map() })
   }
   return stores.get(key)
 }
@@ -61,7 +64,7 @@ function saveChat(userData, chat) {
   const target = path.join(dir, `${chat.id}.json`)
   const tmp = path.join(dir, `${chat.id}.tmp.${Date.now()}.${Math.random().toString(36).slice(2, 6)}`)
   try {
-    fs.writeFileSync(tmp, JSON.stringify(chat, null, 2), 'utf8')
+    fs.writeFileSync(tmp, JSON.stringify(chat), 'utf8')
     fs.renameSync(tmp, target)
   } catch (err) {
     try {
@@ -244,6 +247,7 @@ function init(userData) {
   const store = getStore(userData)
   store.activeChatId = null
   store.chats.clear()
+  store.digests.clear()
 
   const dir = chatsDir(userData)
   fs.mkdirSync(dir, { recursive: true })
@@ -255,48 +259,79 @@ function init(userData) {
   return freshChat
 }
 
+/** Reiner Text eines Records, ohne Bilder und Tool-Argumente. */
+function recordText(record) {
+  if (typeof record.content === 'string') return record.content
+  if (Array.isArray(record.parts)) return record.parts.map((p) => p.text || '').join(' ')
+  return ''
+}
+
+/** Listeneintrag eines Chats; null fuer leere Entwuerfe. */
+function summarize(chat) {
+  if (!chat || !Array.isArray(chat.records) || chat.records.length === 0) return null
+  let lastMessage = ''
+  const last = chat.records[chat.records.length - 1]
+  if (typeof last.content === 'string') {
+    lastMessage = last.content.slice(0, 100)
+  } else if (Array.isArray(last.parts)) {
+    const t = last.parts.find((p) => p.type === 'text')?.text
+    if (t) lastMessage = t.slice(0, 100)
+  }
+  return {
+    id: chat.id,
+    title: chat.title || 'Untitled Chat',
+    manualTitle: !!chat.manualTitle,
+    autoTitled: !!chat.autoTitled,
+    createdAt: chat.createdAt || 0,
+    updatedAt: chat.updatedAt || chat.createdAt || 0,
+    archived: !!chat.archived,
+    messageCount: chat.records.length,
+    lastMessage,
+    lastSnippet: lastMessage,
+    firstMessage: firstMessage(chat)
+  }
+}
+
+/** IDs aller gespeicherten Chats. */
+function storedChatIds(userData) {
+  const dir = chatsDir(userData)
+  if (!fs.existsSync(dir)) return []
+  return fs.readdirSync(dir)
+    .filter((file) => file.endsWith('.json') && file !== 'active-chat.json' && !file.includes('.tmp.') && !file.startsWith('.'))
+    .map((file) => file.replace(/\.json$/, ''))
+    .filter(isValidChatId)
+}
+
+/** { summary, texts() } eines Chats, ohne ihn komplett im Speicher zu behalten. */
+function chatDigest(userData, id) {
+  const store = getStore(userData)
+  const open = store.chats.get(id)
+  if (open) return { summary: summarize(open), texts: () => (open.records ?? []).map(recordText) }
+
+  // Aendern kann eine Chat-Datei nur saveChat(), und dann steht der Chat in `chats`.
+  const known = store.digests.get(id)
+  if (known) return known
+  try {
+    const chat = JSON.parse(fs.readFileSync(path.join(chatsDir(userData), `${id}.json`), 'utf8'))
+    const texts = Array.isArray(chat.records) ? chat.records.map(recordText) : []
+    const digest = { summary: summarize(chat), texts: () => texts }
+    store.digests.set(id, digest)
+    return digest
+  } catch (err) {
+    console.error(`[history] failed to read chat ${id}:`, err)
+    return null
+  }
+}
+
 /** Listet alle Chats als Metadaten-Übersicht, sortiert nach updatedAt absteigend. */
 function listChats(userData, options = {}) {
   const { includeArchived = false } = options
-  const dir = chatsDir(userData)
-  if (!fs.existsSync(dir)) return []
-
   const list = []
   try {
-    const files = fs.readdirSync(dir)
-    for (const file of files) {
-      if (!file.endsWith('.json') || file === 'active-chat.json' || file.includes('.tmp.') || file.startsWith('.')) {
-        continue
-      }
-      const id = file.replace(/\.json$/, '')
-      if (!isValidChatId(id)) continue
-      const chat = getChat(userData, id)
-      if (!chat || !Array.isArray(chat.records) || chat.records.length === 0) continue
-      if (!includeArchived && chat.archived) continue
-
-      let lastMessage = ''
-      if (Array.isArray(chat.records) && chat.records.length > 0) {
-        const last = chat.records[chat.records.length - 1]
-        if (typeof last.content === 'string') {
-          lastMessage = last.content.slice(0, 100)
-        } else if (Array.isArray(last.parts)) {
-          const t = last.parts.find((p) => p.type === 'text')?.text
-          if (t) lastMessage = t.slice(0, 100)
-        }
-      }
-
-      list.push({
-        id: chat.id,
-        title: chat.title || 'Untitled Chat',
-        manualTitle: !!chat.manualTitle,
-        autoTitled: !!chat.autoTitled,
-        createdAt: chat.createdAt || 0,
-        updatedAt: chat.updatedAt || chat.createdAt || 0,
-        archived: !!chat.archived,
-        messageCount: Array.isArray(chat.records) ? chat.records.length : 0,
-        lastMessage,
-        lastSnippet: lastMessage
-      })
+    for (const id of storedChatIds(userData)) {
+      const summary = chatDigest(userData, id)?.summary
+      if (!summary || (!includeArchived && summary.archived)) continue
+      list.push({ ...summary })
     }
   } catch (err) {
     console.error('[history] failed to list chats:', err)
@@ -306,11 +341,29 @@ function listChats(userData, options = {}) {
   return list
 }
 
+/** Texts in a message of the user that main.cjs wrote. */
+const NOT_TYPED = /^\s*(\[attached (file|image): |The user just dropped these files onto you\.|\(empty message\))/
+
+/** What the chat began with. Names a chat in the list as long as it has no title. */
+function firstMessage(chat) {
+  for (const r of chat.records) {
+    if (r.role !== 'user' || isSystemNote(r)) continue
+    const text = r.parts?.find((p) => p.type === 'text' && p.text?.trim() && !NOT_TYPED.test(p.text))?.text
+    if (text) return text.trim().slice(0, 100)
+  }
+  return ''
+}
+
 /**
  * Hängt einen Record an einen bestimmten Chat an (oder an den aktiven Chat).
  * Schreibt bewusst NICHT mehr in chat-history.jsonl!
  */
 function appendRecord(userData, record, targetChatId) {
+  appendRecords(userData, [record], targetChatId)
+}
+
+/** Mehrere Records auf einmal: die Chat-Datei wird dafür nur einmal geschrieben. */
+function appendRecords(userData, records, targetChatId) {
   let id = targetChatId
   if (id !== undefined && !isValidChatId(id)) {
     throw new Error(`invalid targetChatId: ${id}`)
@@ -339,9 +392,8 @@ function appendRecord(userData, record, targetChatId) {
     }
   }
 
-  const rec = { ...record, ts: record.ts || Date.now() }
   if (!Array.isArray(chat.records)) chat.records = []
-  chat.records.push(rec)
+  for (const record of records) chat.records.push({ ...record, ts: record.ts || Date.now() })
   chat.updatedAt = Date.now()
   saveChat(userData, chat)
 }
@@ -436,6 +488,7 @@ function deleteChat(userData, id) {
   if (!isValidChatId(id)) return false
   const store = getStore(userData)
   store.chats.delete(id)
+  store.digests.delete(id)
   const target = path.join(chatsDir(userData), `${id}.json`)
   try {
     if (fs.existsSync(target)) {
@@ -462,43 +515,28 @@ function searchChats(userData, query) {
   const q = (query || '').trim().toLowerCase()
   if (!q) return listChats(userData, { includeArchived: false })
 
-  const dir = chatsDir(userData)
-  if (!fs.existsSync(dir)) return []
-
   const results = []
-  const files = fs.readdirSync(dir)
-  for (const file of files) {
-    if (!file.endsWith('.json') || file === 'active-chat.json' || file.includes('.tmp.') || file.startsWith('.')) continue
-    const id = file.replace(/\.json$/, '')
-    if (!isValidChatId(id)) continue
-    const chat = getChat(userData, id)
-    if (!chat || chat.archived || !Array.isArray(chat.records) || chat.records.length === 0) continue
+  for (const id of storedChatIds(userData)) {
+    const digest = chatDigest(userData, id)
+    const chat = digest?.summary
+    if (!chat || chat.archived) continue
 
     let matches = 0
     let snippet = ''
 
-    if (chat.title && chat.title.toLowerCase().includes(q)) {
+    if (chat.title.toLowerCase().includes(q)) {
       matches++
       snippet = `Title: ${chat.title}`
     }
 
-    if (Array.isArray(chat.records)) {
-      for (const r of chat.records) {
-        let text = ''
-        if (typeof r.content === 'string') text = r.content
-        else if (Array.isArray(r.parts)) {
-          text = r.parts.map((p) => p.text || '').join(' ')
-        }
-
-        if (text && text.toLowerCase().includes(q)) {
-          matches++
-          if (!snippet) {
-            const idx = text.toLowerCase().indexOf(q)
-            const start = Math.max(0, idx - 30)
-            const end = Math.min(text.length, idx + q.length + 50)
-            snippet = (start > 0 ? '…' : '') + text.slice(start, end).trim() + (end < text.length ? '…' : '')
-          }
-        }
+    for (const text of digest.texts()) {
+      const idx = text ? text.toLowerCase().indexOf(q) : -1
+      if (idx === -1) continue
+      matches++
+      if (!snippet) {
+        const start = Math.max(0, idx - 12)
+        const end = Math.min(text.length, idx + q.length + 50)
+        snippet = (start > 0 ? '…' : '') + text.slice(start, end).trim() + (end < text.length ? '…' : '')
       }
     }
 
@@ -506,9 +544,10 @@ function searchChats(userData, query) {
       results.push({
         id: chat.id,
         title: chat.title,
-        updatedAt: chat.updatedAt || chat.createdAt,
+        firstMessage: chat.firstMessage,
+        updatedAt: chat.updatedAt,
         createdAt: chat.createdAt,
-        messageCount: Array.isArray(chat.records) ? chat.records.length : 0,
+        messageCount: chat.messageCount,
         matches,
         snippet
       })
@@ -561,7 +600,7 @@ async function generateAndSetTitle(userData, chatId, cfg, force = false) {
     if (!firstUserText) return chat.title
 
     let newTitle = null
-    if (cfg && cfg.baseUrl) {
+    if (cfg && (cfg.baseUrl || provider.usesOpencode(cfg))) {
       try {
         newTitle = await provider.requestTitle(cfg, firstUserText)
       } catch {
@@ -629,6 +668,7 @@ module.exports = {
   setActiveChat,
   listChats,
   appendRecord,
+  appendRecords,
   loadRecords,
   renameChat,
   archiveChat,

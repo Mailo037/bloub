@@ -41,7 +41,9 @@ function buildRequest(req, cfg) {
       input.push({ type: 'function_call_output', call_id: m.toolCallId, output: m.content })
     }
   }
-  const body = { model: cfg.model, stream: true, max_output_tokens: req.maxTokens || 1024 }
+  const body = { model: cfg.model, stream: true }
+  // Thinking counts too, so a low limit could end a long step in the middle.
+  if (req.maxTokens) body.max_output_tokens = req.maxTokens
   if (req.system) body.instructions = req.system
   if (req.tools?.length) {
     body.tools = req.tools.map((t) => ({

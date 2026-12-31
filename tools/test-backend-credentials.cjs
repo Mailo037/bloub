@@ -165,9 +165,15 @@ function mainFixture(t) {
       if (name === 'electron') return electron
       if (name === './credentials.cjs') return require('../electron/credentials.cjs')
       if (name === './chat/saved-models.cjs') return require('../electron/chat/saved-models.cjs')
+      if (name === './chat/opencode/index.cjs') return require('../electron/chat/opencode/index.cjs')
       if (name === './chat/model-catalog.cjs') return { describeChoices: async rows => rows }
       if (name === './chat/gemini-audio.cjs') return audio
+      if (name === './chat/provider.cjs') return { ...require('../electron/chat/provider.cjs'), pingProvider: async args => { calls.push({ name: 'ping', args }); return { ok: true } } }
+      if (name === './chat/agent.cjs') return { createChat: () => ({}) }
+      if (name === './computer/index.cjs') return { available: () => false }
+      if (name === './onboarding.cjs') return { createOnboarding: () => ({ window: () => null, tell() {}, update() {}, release() {} }) }
       if (name === './chat/transcription.cjs') return { transcribe: args => { calls.push({ name: 'cloudOrLocal', args }); return Promise.resolve({ ok: true, text: 'offline transcript' }) } }
+      if (name === './speech/index.cjs') return require('../electron/speech/index.cjs')
       if (name === './chat/live-voice.cjs') return { connectVoice: args => { calls.push({ name: 'live', args }); return { close() {}, audio() {} } } }
       if (name.startsWith('node:')) return require(name)
       return {}
@@ -215,19 +221,25 @@ test('main credential IPC reports real disk failure without publishing replaceme
   assert.equal(fs.readFileSync(diskFile, 'utf8'), original)
 })
 
-test('main routes Gemini/OpenAI/local STT and live keys without custom audio endpoint leaks', async t => {
+test('main routes Gemini/OpenAI/Groq/server STT and live keys without custom audio endpoint leaks', async t => {
   const f = mainFixture(t)
-  f.invoke('provider:set-api-key', 'openai', 'fake-openai'); f.invoke('provider:set-api-key', 'gemini', 'fake-gemini')
+  f.invoke('provider:set-api-key', 'openai', 'fake-openai'); f.invoke('provider:set-api-key', 'gemini', 'fake-gemini'); f.invoke('provider:set-api-key', 'groq', 'fake-groq')
+  assert.ok(!JSON.stringify(f.invoke('config:get')).includes('groqKeyEnc'))
   const data = Buffer.from('fake recording').toString('base64')
-  for (const provider of ['gemini', 'openai', 'local']) {
+  for (const provider of ['gemini', 'openai', 'groq', 'server']) {
     f.config().audio.transcriptionProvider = provider
     f.config().audio.baseUrl = 'https://custom.invalid/v1'
     await f.invoke('audio:transcribe', { data, mime: 'audio/webm', source: 'voice-chat' })
     const call = f.calls.at(-1)
     assert.equal(call.name, provider === 'gemini' ? 'transcribe' : 'cloudOrLocal')
-    assert.equal(call.args.apiKey, provider === 'gemini' ? 'fake-gemini' : provider === 'openai' ? 'fake-openai' : '')
+    assert.equal(call.args.apiKey, provider === 'server' ? '' : `fake-${provider}`)
     if (provider === 'gemini') assert.equal(call.args.baseUrl, GEMINI_BASE_URL)
   }
+  // A model on this PC never falls back to a service on the internet.
+  const before = f.calls.length
+  f.config().audio.transcriptionProvider = 'local'
+  assert.equal((await f.invoke('audio:transcribe', { data, mime: 'audio/webm', source: 'voice-chat' })).ok, false)
+  assert.equal(f.calls.length, before)
   for (const provider of ['openai', 'gemini']) {
     f.config().audio.liveProvider = provider
     assert.equal(f.invoke('voice:start', `test-${provider}`).ok, true)
@@ -263,6 +275,79 @@ test('saved models from all configured providers survive switching, reload and s
   f.context.reloaded = JSON.parse(fs.readFileSync(path.join(f.dir, 'bloub-pet.config.json'), 'utf8'))
   vm.runInContext('config = reloaded', f.context)
   assert.equal((await f.invoke('chat:models')).length, rows.length)
+})
+
+test('switching to the local opencode and back keeps the API connection and its key', async t => {
+  const f = mainFixture(t)
+  f.invoke('provider:set-api-key', 'openai', 'fake-openai')
+  const { baseUrl, protocol, model } = f.config().chat
+  const [api] = await f.invoke('chat:models')
+  f.invoke('config:set', { chat: { backend: 'opencode', opencodeModel: '' } })
+  assert.equal(f.config().chat.backend, 'opencode')
+  assert.deepEqual([f.config().chat.baseUrl, f.config().chat.protocol, f.config().chat.model], [baseUrl, protocol, model])
+  assert.equal(f.invoke('provider:key-status', 'openai').hasKey, true)
+  f.invoke('config:set', { chat: { backend: 'api' } })
+  assert.equal((await f.invoke('chat:select-model', api.key, '')).ok, true)
+  assert.equal(f.config().chat.backend, 'api')
+  assert.equal(vm.runInContext('getApiKey()', f.context), 'fake-openai')
+})
+
+test('a key can be tried before it is saved and only goes to its own service', async t => {
+  const f = mainFixture(t)
+  f.config().chat.baseUrl = 'https://custom.invalid/v1'
+  f.invoke('provider:set-api-key', 'gemini', 'saved-gemini')
+  for (const [draft, host, key] of [
+    [{ provider: 'openai', key: ' new-openai ' }, 'api.openai.com', 'new-openai'],
+    [{ provider: 'gemini', key: 'new-gemini', baseUrl: 'https://evil.invalid/v1' }, 'generativelanguage.googleapis.com', 'new-gemini'],
+    [{ provider: 'gemini', key: '' }, 'generativelanguage.googleapis.com', 'saved-gemini']
+  ]) {
+    assert.equal((await f.invoke('chat:test-provider', draft)).ok, true)
+    const { args } = f.calls.at(-1)
+    assert.deepEqual([new URL(args.baseUrl).hostname, args.apiKey], [host, key])
+  }
+  for (const provider of ['custom', null, undefined]) assert.equal((await f.invoke('chat:test-provider', { provider, key: 'x' })).ok, false)
+  assert.equal(f.calls.length, 3)
+  assert.equal(f.invoke('provider:key-status', 'openai').hasKey, false)
+  assert.equal(f.invoke('provider:key-status', 'gemini').hasKey, true)
+  await f.invoke('chat:test-provider')
+  assert.equal(f.calls.at(-1).args.baseUrl, 'https://custom.invalid/v1')
+})
+
+test('settings with gpt-4o-mini, which OpenAI switches off, move on to its replacement', async t => {
+  const f = mainFixture(t)
+  const openai = { baseUrl: 'https://api.openai.com/v1', protocol: 'openai-completions' }
+  const own = { baseUrl: 'http://localhost:1234/v1', protocol: 'openai-completions', model: 'gpt-4o-mini' }
+  const load = chat => {
+    fs.writeFileSync(path.join(f.dir, 'bloub-pet.config.json'), JSON.stringify({ chat }))
+    vm.runInContext("agentMod.chatDefaults = () => ({}); recallMod.recallDefaults = () => ({}); syncSystemDriveGrant = applyAutoStart = () => {}; loadConfig()", f.context)
+    return JSON.parse(JSON.stringify(f.config().chat))
+  }
+  let chat = load({ ...openai, model: 'gpt-4o-mini', verbosity: 'brief', modelProfiles: [{ ...openai, model: 'gpt-4o-mini', models: ['gpt-4o-mini', 'gpt-5.6-terra', 'gpt-6-luna'] }, { ...own, models: ['gpt-4o-mini'] }] })
+  assert.equal(chat.model, 'gpt-6-luna')
+  assert.equal(chat.verbosity, 'brief')
+  assert.deepEqual(chat.modelProfiles.map(p => [p.model, p.models]), [['gpt-6-luna', ['gpt-6-luna', 'gpt-5.6-terra']], ['gpt-4o-mini', ['gpt-4o-mini']]])
+  assert.equal(load(own).model, 'gpt-4o-mini', 'another service may still have it')
+  assert.equal(load({ ...openai, model: 'gpt-5.6-terra' }).model, 'gpt-5.6-terra')
+  load({ ...openai, model: 'gpt-4o-mini' })
+  f.invoke('provider:set-api-key', 'openai', 'fake-openai')
+  assert.equal((await f.invoke('chat:models')).find(m => m.id === 'gpt-6-luna').name, 'GPT-6 Luna')
+})
+
+test('OpenAI gets the request its models want, other services the common one', () => {
+  const { buildRequest, pingRequest } = require('../electron/chat/protocols/openai-completions.cjs')
+  const request = { messages: [{ role: 'user', content: 'Hi' }], tools: [{ name: 'fs_read', description: '', parameters: {} }], maxTokens: 16 }
+  const sent = (baseUrl, model) => [buildRequest(request, { baseUrl, model }), pingRequest({ baseUrl, model })]
+    .map(({ body }) => [body.max_tokens, body.max_completion_tokens, body.reasoning_effort])
+  const both = value => [value, value]
+  assert.deepEqual(sent('https://api.openai.com/v1', 'gpt-6-luna'), both([undefined, 16, 'none']))
+  assert.deepEqual(sent('https://api.openai.com/v1', 'gpt-5.6-terra'), both([undefined, 16, undefined]))
+  assert.deepEqual(sent(`${GEMINI_BASE_URL}/openai`, 'gemini-2.5-flash'), both([16, undefined, undefined]))
+  assert.deepEqual(sent('http://localhost:1234/v1', 'gpt-6-luna'), both([16, undefined, undefined]))
+  const { chatDefaults, supportsVision } = require('../electron/chat/agent.cjs')
+  const { PRESETS } = require('../electron/chat/saved-models.cjs')
+  const { baseUrl, protocol, model } = chatDefaults()
+  assert.deepEqual({ baseUrl, protocol, model, name: 'GPT-6 Luna' }, PRESETS[0])
+  assert.ok(PRESETS.every(p => supportsVision(p.model)), 'the models Bloub starts with see pictures')
 })
 
 test('main rejects Gemini TTS for OpenAI voice selection before calling provider', async t => {

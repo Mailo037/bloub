@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, safeStorage, shell, desktopCapturer } = require('electron')
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, safeStorage, shell, desktopCapturer, powerMonitor, net, utilityProcess } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -23,12 +23,17 @@ const agentMod = require('./chat/agent.cjs')
 const history = require('./chat/history.cjs')
 const toolsMod = require('./chat/tools.cjs')
 const provider = require('./chat/provider.cjs')
+const opencode = require('./chat/opencode/index.cjs')
+const { createOnboarding } = require('./onboarding.cjs')
 const recallMod = require('./recall/orchestrator.cjs')
 const shellHook = require('./recall/shell-hook.cjs')
 const recallStore = require('./recall/store.cjs')
+const recallSpool = require('./recall/spool.cjs')
 const browserLinkMod = require('./recall/browser-link.cjs')
 const geminiAudio = require('./chat/gemini-audio.cjs')
-const { createCredentialStore, publicConfig, mergeRendererConfig, writeConfigAtomic, GEMINI_BASE_URL } = require('./credentials.cjs')
+const { createSpeech } = require('./speech/index.cjs')
+const computer = require('./computer/index.cjs')
+const { createCredentialStore, trustedProvider, publicConfig, mergeRendererConfig, writeConfigAtomic, GEMINI_BASE_URL } = require('./credentials.cjs')
 
 Menu.setApplicationMenu(null)
 
@@ -108,6 +113,13 @@ const CHAT_WIN_W = 460
 const CHAT_WIN_H = 680
 const CHAT_WIN_MIN_W = 380
 const CHAT_WIN_MIN_H = 460
+
+/**
+ * Chat and settings: the page background (--bg in src/ui/theme.css). Windows 11
+ * draws a line around every window with a frame, in the system accent colour if
+ * the user turned that on. In the background colour it cannot be seen.
+ */
+const PLAIN_WINDOW = { backgroundColor: '#181818', accentColor: '#181818' }
 
 /** Gemeinsame Chromeless-Flags fuer rahmenlose Fenster. */
 function overlayWindowOptions(extra) {
@@ -195,12 +207,39 @@ function restorePetOnTop() {
   setPetTaskbar(false)
 }
 
+/**
+ * Gesperrter Bildschirm: das Fenster gilt weiter als sichtbar, zu sehen ist es
+ * nicht. Wird bei jedem Watchdog-Tick neu abgefragt, damit kein verpasstes
+ * Ereignis den Bloub einfrieren kann.
+ */
+function isScreenLocked() {
+  if (process.platform === 'linux') return false
+  try {
+    return powerMonitor.getSystemIdleState(60) === 'locked'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Dem Pet-Renderer melden, ob sein Fenster zu sehen ist. Ausgeblendet zeichnet
+ * er nichts mehr und auch der Cursor wird nicht mehr abgefragt.
+ */
+let petShown = true
+function setPetShown(shown) {
+  if (petShown === shown) return
+  petShown = shown
+  if (win && !win.isDestroyed()) win.webContents.send('pet:shown', shown)
+  if (shown) restartCursorPolling()
+}
+
 /** Ein Watchdog-Tick: sichtbar -> on top & raus aus der Taskbar; sonst -> Taskbar. */
 function petWatchdogCheck() {
   if (!win || win.isDestroyed()) return
   let visible = false
   try {
     visible = win.isVisible()
+    setPetShown(visible && !win.isMinimized() && !isScreenLocked())
   } catch {
     return
   }
@@ -400,13 +439,15 @@ function loadConfig() {
     /** Beim PC-Start automatisch starten (Login-Item). Default AUS. */
     autostart: false
   }
+  // Who has used Bloub before does not need the introduction.
   try {
-    config = { ...fallback, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }
+    config = { ...fallback, onboarded: true, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }
   } catch {
-    config = fallback
+    // Only the tests load this file from another one, always without a config.
+    config = { ...fallback, onboarded: !!module.parent?.filename }
   }
   // chat-Abschnitt tief verschmelzen, damit neue Schluessel nach Updates da sind
-  config.chat = { ...agentMod.chatDefaults(), ...(config.chat ?? {}) }
+  config.chat = savedModels.replaceOldModels({ ...agentMod.chatDefaults(), ...(config.chat ?? {}) })
   if (!Array.isArray(config.chat.grants)) config.chat.grants = []
   // recall-Abschnitt ebenso (OFF by default — nichts vor Consent)
   config.recall = { ...recallMod.recallDefaults(), ...(config.recall ?? {}) }
@@ -429,7 +470,7 @@ function loadConfig() {
 
 /** Grant auf das Systemlaufwerk (C:\) je nach fullDriveAccess-Flag hinzufuegen/entfernen. */
 function syncSystemDriveGrant() {
-  const root = process.platform === 'win32' ? 'C:\\' : '/'
+  const root = systemRoot()
   const norm = (p) => { try { return path.resolve(p).toLowerCase() } catch { return p.toLowerCase() } }
   const idx = config.chat.grants.findIndex((g) => norm(g.path) === norm(root))
   if (config.chat.fullDriveAccess && idx === -1) {
@@ -472,9 +513,10 @@ const credentials = createCredentialStore({
 })
 
 function broadcastConfig() {
-  for (const w of [win, settingsWin, chatWin]) {
+  for (const w of [win, settingsWin, chatWin, onboarding.window()]) {
     if (w && !w.isDestroyed()) w.webContents.send('config:changed', publicConfig(config))
   }
+  onboarding.update()
 }
 
 /**
@@ -521,10 +563,11 @@ function applyAutoStart() {
  * Erlaubt das freie Ziehen des Pet-Fensters über ALLE angeschlossenen Monitore.
  * Verhindert gleichzeitig, dass das Pet im Nirgendwo (außerhalb aller Monitore)
  * verloren geht (z.B. wenn ein Monitor ausgesteckt wird).
+ * The + 0 turns -0 into 0. Electron stops with an error dialog at -0.
  */
 function clampToDisplays(x, y, width = 620, height = 620) {
   const displays = screen.getAllDisplays()
-  if (!displays || displays.length === 0) return [Math.round(x), Math.round(y)]
+  if (!displays || displays.length === 0) return [Math.round(x) + 0, Math.round(y) + 0]
 
   const cx = x + width / 2
   const cy = y + height / 2
@@ -539,7 +582,7 @@ function clampToDisplays(x, y, width = 620, height = 620) {
       cy >= wa.y - MARGIN &&
       cy <= wa.y + wa.height + MARGIN
     ) {
-      return [Math.round(x), Math.round(y)]
+      return [Math.round(x) + 0, Math.round(y) + 0]
     }
   }
 
@@ -550,7 +593,7 @@ function clampToDisplays(x, y, width = 620, height = 620) {
   const clampedCx = Math.min(Math.max(cx, wa.x + MARGIN), wa.x + wa.width - MARGIN)
   const clampedCy = Math.min(Math.max(cy, wa.y + MARGIN), wa.y + wa.height - MARGIN)
 
-  return [Math.round(clampedCx - width / 2), Math.round(clampedCy - height / 2)]
+  return [Math.round(clampedCx - width / 2) + 0, Math.round(clampedCy - height / 2) + 0]
 }
 
 function rendererPreload() {
@@ -560,10 +603,15 @@ function rendererPreload() {
 let winX = 0
 let winY = 0
 
+/** Where Bloub belongs: the last place someone put him, or the right side of the screen. */
+function petHome() {
+  const x = Number.isFinite(config.x) ? config.x : workAreaRight()
+  const y = Number.isFinite(config.y) ? config.y : workAreaMiddleY()
+  return clampToDisplays(x, y, 620, 620)
+}
+
 function createWindow() {
-  const initialX = Number.isFinite(config.x) ? config.x : workAreaRight()
-  const initialY = Number.isFinite(config.y) ? config.y : workAreaMiddleY()
-  const [x, y] = clampToDisplays(initialX, initialY, 620, 620)
+  const [x, y] = config.onboarded ? petHome() : onboarding.firstPosition()
   winX = x
   winY = y
 
@@ -620,14 +668,32 @@ function createWindow() {
   attachPetRecoveryHandlers(petWindow)
   petWindow.show()
   petWindow.moveTop()
+  // Der 'show'-Handler haengt hier noch nicht dran (neues Fenster nach einem Verlust).
+  setPetShown(true)
   console.log('[main] window shown, bounds:', JSON.stringify(petWindow.getBounds()), 'isVisible:', petWindow.isVisible())
 
   // Bloub darf nie verloren gehen: wird er unsichtbar/minimiert, in die Taskbar
   // legen; wird er gezeigt/restored, sofort zurueck auf always-on-top.
-  petWindow.on('hide', () => setPetTaskbar(true))
-  petWindow.on('minimize', () => setPetTaskbar(true))
-  petWindow.on('show', () => restorePetOnTop())
-  petWindow.on('restore', () => restorePetOnTop())
+  petWindow.on('hide', () => {
+    setPetTaskbar(true)
+    setPetShown(false)
+  })
+  petWindow.on('minimize', () => {
+    setPetTaskbar(true)
+    setPetShown(false)
+  })
+  petWindow.on('show', () => {
+    restorePetOnTop()
+    setPetShown(true)
+  })
+  petWindow.on('restore', () => {
+    restorePetOnTop()
+    setPetShown(true)
+  })
+  // Ein (neu) geladener Renderer geht von "sichtbar" aus — sonst nachmelden.
+  petWindow.webContents.on('did-finish-load', () => {
+    if (!petShown) petWindow.webContents.send('pet:shown', false)
+  })
   petWindow.on('always-on-top-changed', (_e, isAlwaysOnTop) => {
     // Feuerwehr: verliert er den Top-Zustand (z. B. durch einen Z-Ordnungs-
     // Konflikt), sofort wieder anheben.
@@ -676,7 +742,7 @@ function showSettings() {
       // Opaquer Hintergrund: bei einer gerundeten Karte duerfen an den Ecken
       // keine schwarzen Transparent-Flaechen des Desktop-Compositors blitzen.
       transparent: false,
-      backgroundColor: '#0a0a0a',
+      ...PLAIN_WINDOW,
       roundedCorners: true,
       // Windows kann die echte Fensterrundung nur mit diesem Stil sauber
       // zeichnen. Die eigenen Resize-Zonen bleiben trotzdem erhalten.
@@ -727,9 +793,76 @@ function closeSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close()
 }
 
+/* ------------------------------------------------------ introduction */
+
+const onboarding = createOnboarding({
+  openCard: (bounds) => {
+    const card = new BrowserWindow(
+      overlayWindowOptions({
+        ...bounds,
+        transparent: false,
+        ...PLAIN_WINDOW,
+        roundedCorners: true,
+        thickFrame: true,
+        resizable: false,
+        skipTaskbar: true,
+        alwaysOnTop: true,
+        show: false,
+        icon: windowIcon(),
+        webPreferences: { preload: rendererPreload(), contextIsolation: true, nodeIntegration: false }
+      })
+    )
+    card.webContents.on('page-title-updated', (e) => e.preventDefault())
+    card.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+      if (level >= 2) console.error(`[onboarding] ${message} (${sourceId}:${line})`)
+    })
+    card.setAlwaysOnTop(true, 'floating')
+    applyOverlayChrome(card)
+    loadRenderer(card, 'onboarding.html')
+    card.once('ready-to-show', () => card.show())
+    return card
+  },
+  pet: {
+    position: () => [winX, winY],
+    move: (x, y) => {
+      winX = x
+      winY = y
+      if (win && !win.isDestroyed()) win.setPosition(x, y)
+    },
+    send: (channel, payload) => {
+      if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
+    },
+    raise: () => {
+      if (win && !win.isDestroyed()) win.moveTop()
+    },
+    // A window that is still loading shows itself when it is ready.
+    show: () => {
+      if (win && !win.isDestroyed() && !win.isVisible() && !win.webContents.isLoading()) win.showInactive()
+    }
+  },
+  home: petHome,
+  ballSize: () => config.ballSize,
+  beforeOpen: closeSettings,
+  done: () => {
+    if (config.onboarded || isQuitting) return
+    config.onboarded = true
+    saveConfig()
+  }
+})
+
 /* ------------------------------------------------------- chat window */
 
+/** Resolves once a new chat window shows its chat. What is sent earlier would get lost. */
+let chatReady = Promise.resolve()
+let chatIsReady = () => {}
+ipcMain.on('chat:ready', () => chatIsReady())
+
 function openChatWindow() {
+  // opencode braucht ein bis drei Sekunden: vor der ersten Nachricht starten
+  if (provider.usesOpencode(config.chat)) {
+    getChat()
+    void opencode.warmUp(config.chat).then(started => { if (started) broadcastConfig() })
+  }
   if (chatWin && !chatWin.isDestroyed()) {
     if (chatWin.isMinimized()) chatWin.restore()
     chatWin.show()
@@ -750,6 +883,7 @@ function openChatWindow() {
   y = Math.min(Math.max(y, workArea.y + 10), workArea.y + workArea.height - CHAT_WIN_H - 10)
   x = Math.min(Math.max(x, workArea.x + 10), workArea.x + workArea.width - CHAT_WIN_W - 10)
 
+  chatReady = new Promise((resolve) => { chatIsReady = resolve })
   chatWin = new BrowserWindow(
     overlayWindowOptions({
       x,
@@ -759,7 +893,7 @@ function openChatWindow() {
       minWidth: CHAT_WIN_MIN_W,
       minHeight: CHAT_WIN_MIN_H,
       transparent: false,
-      backgroundColor: '#242424',
+      ...PLAIN_WINDOW,
       roundedCorners: true,
       thickFrame: true,
       resizable: true,
@@ -875,6 +1009,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * Abschluss des gesamten Turns ausgeblendet (siehe queueDrawHide).
  */
 let drawActive = false
+/** Laufende pet_draw_path-Calls (auch aus anderen Chats). */
+let drawsRunning = 0
 let drawSegments = [] // { d, color, width } — fertig gemalte Pfade dieses Turns
 let drawHideTimer = null
 
@@ -899,7 +1035,13 @@ function renderDrawSvg(w, activeD, activeColor, activeWidth) {
 }
 
 function drawClear(w) {
-  return w.webContents.executeJavaScript(`(function(){var s=document.getElementById('draw-canvas');s.innerHTML='';})()`)
+  // queueDrawHide fades the canvas out, the next drawing has to be seen again.
+  return w.webContents.executeJavaScript(`(function(){var s=document.getElementById('draw-canvas');s.innerHTML='';s.style.opacity='1';})()`)
+}
+
+/** Zeichenflaeche schliessen: versteckt belegt sie weiter Speicher, neu anlegen dauert nur kurz. */
+function closeDrawWin() {
+  if (drawWin && !drawWin.isDestroyed()) drawWin.destroy()
 }
 
 /**
@@ -914,13 +1056,13 @@ function queueDrawHide() {
     drawHideTimer = null
     drawActive = false
     drawSegments = []
-    // SVG-Opacity sanft ausfaden (0.6s CSS-Transition im Overlay), dann verstecken
+    // SVG-Opacity sanft ausfaden (0.6s CSS-Transition im Overlay), dann schliessen
     if (drawWin && !drawWin.isDestroyed()) {
       drawWin.webContents.executeJavaScript('document.getElementById("draw-canvas").style.opacity="0"').catch(() => {})
     }
-    // Warten bis die Transition durch ist, dann verstecken
+    // Warten bis die Transition durch ist (ausser es wird schon wieder gezeichnet)
     setTimeout(() => {
-      if (drawWin && !drawWin.isDestroyed()) drawWin.hide()
+      if (!drawActive && drawsRunning === 0) closeDrawWin()
     }, 650)
     // Lock freigeben, damit der Bloub wieder in normalen Zustand zurueckkehrt
     if (win && !win.isDestroyed()) {
@@ -930,18 +1072,27 @@ function queueDrawHide() {
   }, 1500)
 }
 
+/** Ein Turn ist zu Ende: eine noch offene Zeichenflaeche wegraeumen. */
+function clearDrawingSoon() {
+  if (drawWin) queueDrawHide()
+}
+
 /**
  * pet_draw_path: bewegt das Pet-Fenster (Bloub) Punkt fuer Punkt ueber den
  * Bildschirm und zeichnet dabei eine Linie in einem transparenten Overlay.
  * Gibt die Bildschirm-WorkArea zurueck, damit die AI beim naechsten Call
  * sinnvolle Koordinaten waehlen kann.
  */
-async function drawPathOnScreen({ points, color }) {
+async function drawPathOnScreen({ points, color, signal }) {
   const currentDisplay = screen.getDisplayNearestPoint({ x: Math.round(winX + 310), y: Math.round(winY + 310) }) || screen.getPrimaryDisplay()
   const { workArea } = currentDisplay
+  drawsRunning++
   try {
     if (!points || points.length < 2) return { ok: false, error: 'need at least 2 points' }
+    onboarding.release()
     const w = await drawReady()
+    // Stop: the turn is over and does not wait, so the line must not go on without it.
+    if (signal?.aborted) return { ok: false, error: 'stopped' }
     w.setBounds({ x: workArea.x, y: workArea.y, width: workArea.width, height: workArea.height })
     // Neuer Turn? Dann leere Flaeche; sonst reichen die bisherigen Pfade weiter.
     if (!drawActive) {
@@ -993,7 +1144,7 @@ async function drawPathOnScreen({ points, color }) {
       const dy = target.y - current.y
       const dist = Math.hypot(dx, dy)
       const steps = Math.max(1, Math.ceil(dist / 14))
-      for (let i = 1; i <= steps; i++) {
+      for (let i = 1; i <= steps && !signal?.aborted; i++) {
         const t = i / steps
         const px = Math.round(current.x + dx * t)
         const py = Math.round(current.y + dy * t)
@@ -1011,6 +1162,7 @@ async function drawPathOnScreen({ points, color }) {
         await pushTo(px, py, target.draw, target)
         await sleep(16)
       }
+      if (signal?.aborted) break
       current = { x: target.x, y: target.y }
     }
     saveConfig()
@@ -1025,11 +1177,14 @@ async function drawPathOnScreen({ points, color }) {
       workArea: { x: workArea.x, y: workArea.y, width: workArea.width, height: workArea.height }
     }
   } catch (err) {
-    if (drawWin && !drawWin.isDestroyed()) drawWin.hide()
     drawActive = false
     drawSegments = []
     if (win && !win.isDestroyed()) win.webContents.send('pet:anim-hold', false)
     return { ok: false, error: err?.message || String(err) }
+  } finally {
+    drawsRunning--
+    // Failed, or stopped while the canvas was still loading and queueDrawHide has already been here.
+    if (!drawActive && drawsRunning === 0) closeDrawWin()
   }
 }
 
@@ -1126,13 +1281,37 @@ function virtualDesktopBounds() {
   return { x0, y0, width: x1 - x0, height: y1 - y0 }
 }
 
+/** Monitor-IDs von links nach rechts, dann oben nach unten; bis zur naechsten Monitor-Aenderung gecacht. */
+let displayOrder = null
+
+function displayIds() {
+  displayOrder ??= [...screen.getAllDisplays()]
+    .sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y)
+    .map((d) => d.id)
+  return displayOrder
+}
+
+function watchDisplays() {
+  const forget = () => {
+    displayOrder = null
+  }
+  screen.on('display-added', forget)
+  screen.on('display-removed', forget)
+  screen.on('display-metrics-changed', forget)
+}
+
 /** Stabile 1-basierte Monitor-Nummer (links nach rechts, dann oben nach unten). */
 function displayIndexForId(displayId) {
-  const sorted = [...screen.getAllDisplays()].sort(
-    (a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y
-  )
-  const idx = sorted.findIndex((d) => d.displayId === displayId)
+  const idx = displayIds().indexOf(displayId)
   return idx === -1 ? 1 : idx + 1
+}
+
+/**
+ * Bild fuer das Modell kodieren. JPEG statt PNG: das Kodieren laeuft im
+ * Main-Prozess, und PNG fror dort alles fast eine halbe Sekunde ein (JPEG: ~40 ms).
+ */
+function encodeScreenshot(image) {
+  return { mime: 'image/jpeg', data: image.toJPEG(90).toString('base64') }
 }
 
 /**
@@ -1225,11 +1404,9 @@ async function takeScreenshot() {
 
         if (parts.length > 0) {
           const out = nativeImage.createFromBitmap(canvas, { width: W, height: H })
-          const png = out.toPNG()
           return {
             ok: true,
-            mime: 'image/png',
-            data: png.toString('base64'),
+            ...encodeScreenshot(out),
             width: W,
             height: H,
             layout: `Combined screenshot of ${parts.length} display(s), stitched by real position: ${parts.join('; ')}.`
@@ -1256,11 +1433,9 @@ async function takeScreenshot() {
     }
     const img = matched.thumbnail
     const size = img.getSize()
-    const png = img.toPNG()
     return {
       ok: true,
-      mime: 'image/png',
-      data: png.toString('base64'),
+      ...encodeScreenshot(img),
       width: size.width,
       height: size.height
     }
@@ -1281,6 +1456,44 @@ ipcMain.on('pet:custom-anim-done', (_e, id) => {
     resolve()
   }
 })
+
+/* ------------------------------------------------------- using the PC */
+
+/** Runs in a page: would Enter send, save or answer something there? */
+const WAITS_FOR_ENTER = `(() => {
+  const at = document.activeElement
+  const typed = at?.isContentEditable || (at?.matches('textarea, input:not([type]), input[type="text"], input[type="search"], input[type="password"], input[type="url"], input[type="email"], input[type="number"]') && at.value.trim())
+  return !!typed || !!document.querySelector('.k-overlay:not(.leaving) .k-dialog, #attachment-tray:not(.hidden) > :not(.leaving), .chip.clickable:not(.leaving)')
+})()`
+
+let pcControl = null
+/** What the pet wants: true lets the mouse through to the desktop. */
+let petLetsThrough = false
+
+/** Mouse and keyboard for the AI, null where that does not work. Nothing starts before the first use. */
+function getPcControl() {
+  if (!pcControl && computer.available()) {
+    pcControl = computer.createPcControl({
+      electron: { BrowserWindow, screen, globalShortcut, ipcMain, desktopCapturer, powerMonitor, shell },
+      options: (extra) => overlayWindowOptions({
+        ...extra,
+        webPreferences: { preload: rendererPreload(), contextIsolation: true, nodeIntegration: false }
+      }),
+      load: (window, file) => { applyOverlayChrome(window); loadRenderer(window, file) },
+      windows: () => ({ pet: win, others: [chatWin, settingsWin, onboarding.window()] }),
+      petIgnores: () => petLetsThrough,
+      onStop: () => getChat().abort(),
+      openUrl: (url) => (/^ms-settings:/i.test(url) ? shell.openExternal(url) : openSafeExternal(url)),
+      ownShortcuts: () => [activeHotkey, 'Ctrl+Alt+P'],
+      drafting: async () => {
+        const focused = BrowserWindow.getFocusedWindow()
+        const pages = focused ? [focused] : [win, chatWin, settingsWin, onboarding.window()].filter((window) => window && !window.isDestroyed() && window.isVisible())
+        return (await Promise.all(pages.map((window) => window.webContents.executeJavaScript(WAITS_FOR_ENTER)))).some(Boolean)
+      }
+    })
+  }
+  return pcControl
+}
 
 let chat = null
 
@@ -1341,49 +1554,34 @@ function getChat() {
         }
       },
       takeScreenshot,
-      onDrawPath: (payload) => drawPathOnScreen(payload)
+      onDrawPath: (payload) => drawPathOnScreen(payload),
+      pc: getPcControl()
     })
   }
   return chat
 }
 
+function sendToPet(ev) {
+  if (win && !win.isDestroyed()) win.webContents.send('chat:event', ev)
+}
+
 function sendChatEvent(ev) {
   // Das Chat-Dock lebt im Pet-Fenster — Events gehen dorthin
-  if (win && !win.isDestroyed()) win.webContents.send('chat:event', ev)
-  if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send('chat:event', ev)
+  sendToPet(ev)
+  sendToChatWindow(ev)
   // Zeichnung: die Linien bleiben sichtbar, bis der Turn komplett fertig ist —
   // dann 1,5 s stehen lassen und ausblenden. Ermoeglicht mehrere
   // pet_draw_path-Calls (z. B. zwei Drawings mit zwei Toolcodes).
   if (ev.type === 'done') queueDrawHide()
 }
 
-let chatVisible = false
-
-function showChat() {
-  openChatWindow()
-  if (!win || win.isDestroyed()) return
-  if (getChat().hasPendingTail()) sendChatEvent({ type: 'pending-tail' })
-  chatVisible = true
-  applyOverlayChrome(win)
-  win.webContents.send('ui:chat-visibility', true)
-}
-
-function hideChat() {
-  if (chatWin && !chatWin.isDestroyed()) chatWin.hide()
-  if (!win || win.isDestroyed()) return
-  chatVisible = false
-  win.webContents.send('ui:chat-visibility', false)
-  applyOverlayChrome(win)
+function sendToChatWindow(ev) {
+  if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send('chat:event', ev)
 }
 
 function toggleChat() {
-  if (chatWin && !chatWin.isDestroyed() && chatWin.isVisible()) {
-    chatWin.hide()
-    chatVisible = false
-  } else {
-    openChatWindow()
-    chatVisible = true
-  }
+  if (chatWin && !chatWin.isDestroyed() && chatWin.isVisible()) chatWin.hide()
+  else openChatWindow()
 }
 
 /* ------------------------------------------------------------ autopilot */
@@ -1398,6 +1596,8 @@ function toggleChat() {
  * wird. Läuft nie, während ein User-Turn aktiv ist.
  */
 let autoPilotTimer = null
+/** The bar under Bloub shows a check-in that is not over yet. */
+let checkInShown = false
 
 function scheduleAutoPilot() {
   clearTimeout(autoPilotTimer)
@@ -1427,12 +1627,25 @@ function autoPilotTick() {
   // Der Bloub denkt waehrend des Ticks (wacht damit optisch auf)
   if (win && !win.isDestroyed()) win.webContents.send('pet:play-state', 'thinking', 8)
   if (mode === 'visible') {
-    showChat()
-    // Wie ein eigener Turn behandeln: Dock auf, Thinking-Anim, Stream-Setup
-    sendChatEvent({ type: 'accepted', chipText: '', attachments: [] })
-    void chat.runAutopilot(sendChatEvent, { silent: false })
+    // Most check-ins end without a word. The answer only opens once there is one.
+    let open = false
+    const show = (ev) => {
+      sendToPet(ev)
+      void chatReady.then(() => sendToChatWindow(ev))
+      checkInShown = ev.type !== 'done' && ev.type !== 'error'
+      if (ev.type === 'done') queueDrawHide()
+    }
+    void chat.runAutopilot((ev) => {
+      if (!open) {
+        if (ev.type !== 'error' && !(ev.type === 'token' && ev.text.trim())) return
+        open = true
+        openChatWindow()
+        show({ type: 'accepted', chipText: '', attachments: [] })
+      }
+      show(ev)
+    }, { silent: false }).finally(clearDrawingSoon)
   } else {
-    void chat.runAutopilot(sendChatEvent, { silent: true })
+    void chat.runAutopilot(sendChatEvent, { silent: true }).finally(clearDrawingSoon)
   }
 }
 
@@ -1462,6 +1675,38 @@ function classifyDroppedPath(p) {
   return { kind: 'unknown', name: path.basename(p), path: p, size: st.size }
 }
 
+/** opencode kennt seine Modelle selbst und meldet, wenn eines keine Bilder sieht. */
+function chatSeesImages() {
+  return provider.usesOpencode(config.chat) || agentMod.supportsVision(config.chat.model)
+}
+
+function systemRoot() {
+  return process.platform === 'win32' ? 'C:\\' : '/'
+}
+/** The whole drive is no folder like the others, it only comes with its own switch. */
+const isSystemRoot = (folder) => {
+  try { return fs.realpathSync(folder).toLowerCase() === systemRoot().toLowerCase() } catch { return false }
+}
+const DRIVE_HINT = 'Turn on “The whole C: drive” in Settings → Permissions for that'
+
+/** Give the AI access to a folder. Returns the real path, or null when it is gone or the whole drive. */
+function grantFolder(folder) {
+  let resolved
+  try {
+    resolved = fs.realpathSync(folder)
+  } catch {
+    return null
+  }
+  const grants = config.chat.grants
+  if (!grants.some((g) => g.path.toLowerCase() === resolved.toLowerCase())) {
+    if (isSystemRoot(resolved)) return null
+    grants.push({ path: resolved, allowSecrets: false, grantedAt: Date.now() })
+    saveConfig()
+    broadcastConfig()
+  }
+  return resolved
+}
+
 /**
  * Dateien anhaengen. Vom Pet (Drop auf den Ball) mit Vortex + automatischer
  * Inspektion; aus dem Chatfenster mit { inspect: false } — dort landen die
@@ -1476,17 +1721,10 @@ ipcMain.handle('chat:attach', (_e, paths, opts) => {
     if (!info) continue
     if (info.kind === 'folder') {
       // Workspace-Grant anlegen (dedupe ueber den aufgeloesten Pfad)
-      let resolved
-      try {
-        resolved = fs.realpathSync(info.path)
-      } catch {
+      const resolved = grantFolder(info.path)
+      if (!resolved) {
+        if (isSystemRoot(info.path)) chips.push({ kind: 'unknown', name: info.path, size: 0, note: DRIVE_HINT })
         continue
-      }
-      const grants = config.chat.grants
-      if (!grants.some((g) => g.path.toLowerCase() === resolved.toLowerCase())) {
-        grants.push({ path: resolved, allowSecrets: false, grantedAt: Date.now() })
-        saveConfig()
-        broadcastConfig()
       }
       chips.push({ kind: 'grant', name: info.name, path: resolved })
       absorbedSomething = true
@@ -1500,7 +1738,7 @@ ipcMain.handle('chat:attach', (_e, paths, opts) => {
       absorbedSomething = true
     } else {
       const id = `a${chatState.nextAttachmentId++}`
-      const visionOk = info.kind !== 'image' || agentMod.supportsVision(config.chat.model)
+      const visionOk = info.kind !== 'image' || chatSeesImages()
       chatState.attachments.set(id, { ...info, id })
       chips.push({
         kind: info.kind,
@@ -1514,7 +1752,7 @@ ipcMain.handle('chat:attach', (_e, paths, opts) => {
   }
   if (chips.length > 0 && inspect) {
     sendChatEvent({ type: 'attachments', chips })
-    showChat()
+    openChatWindow()
     // Der Bloub schluckt das Angebot
     if (absorbedSomething && win && !win.isDestroyed()) win.webContents.send('pet:play-state', 'absorb')
 
@@ -1533,9 +1771,9 @@ ipcMain.handle('chat:attach', (_e, paths, opts) => {
             // Gleicher Chat wie Dock und Chatfenster (der aktive), damit alle
             // Events dieses Turns dieselbe chatId tragen.
             const chatId = history.getActiveChatId(app.getPath('userData')) || undefined
+            checkInShown = false
             sendChatEvent({ type: 'accepted', chipText: '', attachments: inspectIds, chatId })
             await getChat().runTurn(parts, sendChatEvent, chatId)
-            if (win && !win.isDestroyed()) win.webContents.send('pet:play-state', 'wink')
           } catch (err) {
             sendChatEvent({ type: 'error', message: err?.message || String(err) })
           }
@@ -1564,7 +1802,7 @@ ipcMain.handle('chat:attach-data', (_e, payload) => {
     fs.writeFileSync(file, buf)
     const name = String(payload?.name || '').trim().slice(0, 120) || `pasted-image${ext}`
     chatState.attachments.set(id, { kind: 'image', id, name, path: file, size: buf.length, temp: true })
-    const visionOk = agentMod.supportsVision(config.chat.model)
+    const visionOk = chatSeesImages()
     return { ok: true, chip: { kind: 'image', id, name, size: buf.length, note: visionOk ? undefined : 'needs vision model' } }
   } catch (err) {
     return { ok: false, error: err?.message || String(err) }
@@ -1587,7 +1825,7 @@ async function buildUserParts(text, attachmentIds) {
           text: `\n\n[attached file: ${att.name}]\n${capped.toString('utf8')}${buf.length > ATTACH_TEXT_MAX ? '\n[file truncated]' : ''}`
         })
       } else if (att.kind === 'image') {
-        if (agentMod.supportsVision(config.chat.model)) {
+        if (chatSeesImages()) {
           const ext = path.extname(att.path).toLowerCase()
           const mime = ext === '.png' ? 'image/png' : ext === '.gif' ? 'image/gif' : ext === '.webp' ? 'image/webp' : 'image/jpeg'
           parts.push({ type: 'image', mime, data: fs.readFileSync(att.path).toString('base64') })
@@ -1620,8 +1858,8 @@ function registerHotkeys() {
     if (tray && !tray.isDestroyed() && !hotkeyFallbackNotified) {
       hotkeyFallbackNotified = true
       tray.displayBalloon?.({
-        title: 'Bloub Pet — hotkey changed',
-        content: `${primary} was already taken. Use Ctrl+Alt+B to summon the bloub chat.`,
+        title: 'Your shortcut is taken',
+        content: `Another app already uses ${primary}. Press Ctrl+Alt+B to talk to Bloub.`,
         iconType: 'info'
       })
     }
@@ -1630,6 +1868,7 @@ function registerHotkeys() {
   }
   // Recall-Pause-Hotkey (Default Ctrl+Alt+P): friert Aufnahme sofort ein.
   globalShortcut.register('Ctrl+Alt+P', () => toggleRecallPause())
+  pcControl?.bar.keepShortcuts()
 }
 
 /* Push-to-Talk: pttHotkey (Default Alt+X) im fokussierten Pet-Fenster ->
@@ -1650,25 +1889,33 @@ function setupPttKeyDetection() {
   if (!target) return
   // "Alt+X" o.ä. in einen (alt, ctrl, shift, meta, key) Erkennungstoken zerlegen
   const parts = target.toLowerCase().split('+')
-  const keyToken = parts.pop() || 'x'
+  const last = parts.pop() || 'x'
+  // Settings store the names Electron uses for shortcuts, key events have their own.
+  const keyToken = { space: ' ', plus: '+', return: 'enter', up: 'arrowup', down: 'arrowdown', left: 'arrowleft', right: 'arrowright' }[last] ?? last
   const want = { alt: parts.includes('alt'), ctrl: parts.includes('ctrl') || parts.includes('control'), shift: parts.includes('shift'), meta: parts.includes('meta') || parts.includes('super') || parts.includes('cmd'), key: keyToken }
 
+  // Shift and AltGr turn "2" into another sign. Settings store the key itself then.
+  const mainKey = (input) => input.key.toLowerCase() === want.key ||
+    (!/^[a-z0-9]$/i.test(input.key) && /^(?:Key|Digit)([A-Z0-9])$/.exec(input.code)?.[1].toLowerCase() === want.key)
+  const modifier = { alt: 'alt', control: 'ctrl', shift: 'shift', meta: 'meta' }
   pttInputHandler = (_event, input) => {
     if (input.type !== 'keyDown' && input.type !== 'keyUp') return
+    // Whichever key of the combination is let go first ends the recording.
+    if (input.type === 'keyUp') {
+      if (!pttDown || !(mainKey(input) || want[modifier[input.key.toLowerCase()]])) return
+      pttDown = false
+      if (win && !win.isDestroyed()) win.webContents.send('chat:ptt-end')
+      return
+    }
     const isTarget =
-      (input.key === want.key || input.key.toLowerCase() === want.key) &&
+      mainKey(input) &&
       !!(input.alt) === !!want.alt &&
       !!(input.control) === !!want.ctrl &&
       !!(input.shift) === !!want.shift &&
       !!(input.meta) === !!want.meta
-    if (!isTarget) return
-    if (input.type === 'keyDown' && !pttDown) {
-      pttDown = true
-      if (win && !win.isDestroyed()) win.webContents.send('chat:ptt-start')
-    } else if (input.type === 'keyUp' && pttDown) {
-      pttDown = false
-      if (win && !win.isDestroyed()) win.webContents.send('chat:ptt-end')
-    }
+    if (!isTarget || pttDown) return
+    pttDown = true
+    if (win && !win.isDestroyed()) win.webContents.send('chat:ptt-start')
   }
   win.webContents.on('before-input-event', pttInputHandler)
 }
@@ -1706,8 +1953,6 @@ ipcMain.handle('provider:key-status', (_e, providerName) => credentials.provider
 /* --------------------------------------------------------- chat ipc */
 
 ipcMain.on('ui:toggle-chat', () => toggleChat())
-ipcMain.on('ui:show-chat', () => showChat())
-ipcMain.on('ui:hide-chat', () => hideChat())
 
 ipcMain.on('pet:request-chat-toggle', () => toggleChat())
 
@@ -1719,19 +1964,27 @@ async function runUserTurn(sender, parts, chatId, chipText, attachmentIds) {
   const emitTurn = fromChatWindow
     ? (ev) => { if (!sender.isDestroyed()) sender.send('chat:event', { ...ev, chatId }) }
     : sendChatEvent
+  // The message replaces a check-in without a word. The bar only hears of messages
+  // written there, so it has to be told that the check-in is over.
+  if (checkInShown && fromChatWindow) sendToPet({ type: 'done', truncated: true })
+  checkInShown = false
   emitTurn({ type: 'accepted', chipText, attachments: attachmentIds, chatId })
   try {
     await getChat().runTurn(parts, emitTurn, chatId)
   } catch (err) {
     emitTurn({ type: 'error', message: err?.message || String(err), chatId })
   }
-  // Abschluss-Wink ans Pet melden (der Loop hat fertig geantwortet)
-  if (win && !win.isDestroyed()) win.webContents.send('pet:play-state', 'wink')
-  chatVisible = false
+  // Turns aus dem Chat-Fenster melden ihr 'done' nur dort, und nach einem Stop
+  // kann noch eine Zeichnung zu Ende laufen: die Zeichenflaeche hier wegraeumen.
+  clearDrawingSoon()
+  // The dock saw the end of its own turn and reacts by itself. Only turns from
+  // the chat window have to be announced to the pet.
+  if (fromChatWindow && win && !win.isDestroyed()) win.webContents.send('pet:play-state', 'answered')
   return true
 }
 
 ipcMain.handle('chat:send', async (_e, payload) => {
+  onboarding.tell('chat')
   const parts = await buildUserParts(payload?.text, payload?.attachmentIds)
   const chatId = payload?.chatId || history.getActiveChatId(app.getPath('userData')) || 'default'
   return runUserTurn(_e.sender, parts, chatId, payload?.text?.trim() ?? '', payload?.attachmentIds ?? [])
@@ -1756,11 +2009,24 @@ ipcMain.on('chat:abort', (_e, payload) => {
 })
 
 const savedModels = require('./chat/saved-models.cjs')
-async function configuredModels() {
-  const rows = savedModels.choices(config.chat, name => credentials.providerStatus(name).hasKey)
-  return require('./chat/model-catalog.cjs').describeChoices(rows)
+
+/** opencode-Status fuer Settings und Modellmenue. Der Prompt kommt vom Chat-Controller. */
+function opencodeStatus(options) {
+  getChat()
+  return opencode.status(config.chat, options)
 }
-ipcMain.handle('chat:models', configuredModels)
+
+async function configuredModels({ start = false } = {}) {
+  const rows = await require('./chat/model-catalog.cjs').describeChoices(
+    savedModels.choices(config.chat, name => credentials.providerStatus(name).hasKey))
+  // Im Menue nur, wenn der User opencode nutzt oder schon eingerichtet hat.
+  const active = provider.usesOpencode(config.chat)
+  if (!active && !config.chat.opencodeModel) return rows
+  return [...savedModels.opencodeChoices(config.chat, await opencodeStatus({ start: start && active })), ...rows]
+}
+ipcMain.handle('opencode:status', (_e, options) => opencodeStatus({ start: !!options?.start, refresh: !!options?.refresh }))
+// `start`: das Menue wird geoeffnet und braucht die aktuelle Liste von opencode
+ipcMain.handle('chat:models', (_e, options) => configuredModels({ start: !!options?.start }))
 ipcMain.handle('chat:edit-models', (_e, action, id) => {
   try {
     const next = { ...config, chat: savedModels.editModels(config.chat, action, id) }
@@ -1773,7 +2039,7 @@ ipcMain.handle('chat:edit-models', (_e, action, id) => {
 ipcMain.handle('chat:select-model', async (_e, key, level) => {
   const row = (await configuredModels()).find(m => m.key === key)
   if (!row) return { ok: false, error: 'This model is no longer configured.' }
-  const next = mergeRendererConfig(config, { chat: { baseUrl: row.baseUrl, protocol: row.protocol, model: row.id, reasoningLevel: row.levels.includes(level) ? level : '' } })
+  const next = mergeRendererConfig(config, { chat: savedModels.selection(row, level) })
   next.chat.modelProfiles = savedModels.rememberTransition(config.chat, next.chat)
   if (!saveConfigNow(next)) return { ok: false, error: 'Could not save model selection.' }
   config = next
@@ -1781,7 +2047,11 @@ ipcMain.handle('chat:select-model', async (_e, key, level) => {
   return { ok: true }
 })
 ipcMain.handle('chat:list', () => history.listChats(app.getPath('userData')))
-ipcMain.handle('chat:get', (_e, id) => history.getChat(app.getPath('userData'), id))
+ipcMain.handle('chat:get', (_e, id) => {
+  const stored = history.getChat(app.getPath('userData'), id)
+  // A window that opens in the middle of an answer has missed how it began.
+  return stored && { ...stored, busy: !!chat?.isBusy(id) }
+})
 ipcMain.handle('chat:new', (_e, title) => history.createChat(app.getPath('userData'), title))
 ipcMain.handle('chat:select', (_e, id) => {
   const ud = app.getPath('userData')
@@ -1792,15 +2062,20 @@ ipcMain.handle('chat:select', (_e, id) => {
 })
 ipcMain.handle('chat:rename', (_e, id, title) => history.renameChat(app.getPath('userData'), id, title, true))
 ipcMain.handle('chat:archive', (_e, id) => history.archiveChat(app.getPath('userData'), id))
-ipcMain.handle('chat:delete', (_e, id) => history.deleteChat(app.getPath('userData'), id))
+ipcMain.handle('chat:delete', (_e, id) => {
+  opencode.forget(id)
+  return history.deleteChat(app.getPath('userData'), id)
+})
 ipcMain.handle('chat:search', (_e, query) => history.searchChats(app.getPath('userData'), query))
 ipcMain.handle('chat:regenerate-title', async (_e, id) => {
   const cfgChat = {
     baseUrl: config.chat.baseUrl,
     protocol: config.chat.protocol,
     model: config.chat.model,
-    apiKey: getApiKey()
+    apiKey: getApiKey(),
+    ...savedModels.opencodeFields(config.chat)
   }
+  getChat()
   return history.generateAndSetTitle(app.getPath('userData'), id, cfgChat)
 })
 ipcMain.handle('chat:get-active', () => history.getActiveChatId(app.getPath('userData')))
@@ -1819,13 +2094,21 @@ ipcMain.on('ui:maximize-chat-window', () => {
   }
 })
 
-ipcMain.handle('chat:test-provider', async () => {
+ipcMain.handle('chat:test-provider', async (_e, draft) => {
+  if (draft) {
+    // A key that is not saved yet only ever goes to the service it is for.
+    const preset = savedModels.PRESETS.find((p) => trustedProvider(p.baseUrl) === draft.provider)
+    if (!preset) return { ok: false, error: 'Unsupported provider.' }
+    return provider.pingProvider({ ...preset, apiKey: String(draft.key || '').trim() || credentials.getProviderKey(draft.provider) })
+  }
   const cfgChat = {
     baseUrl: config.chat.baseUrl,
     protocol: config.chat.protocol,
     model: config.chat.model,
-    apiKey: getApiKey()
+    apiKey: getApiKey(),
+    ...savedModels.opencodeFields(config.chat)
   }
+  getChat()
   return provider.pingProvider(cfgChat)
 })
 
@@ -1849,16 +2132,7 @@ ipcMain.handle('hotkey:set', (_e, combo) => {
   return { activeHotkey }
 })
 
-ipcMain.handle('hotkey:test', (_e, combo) => {
-  let ok = false
-  try {
-    ok = !!globalShortcut.register(combo, () => {})
-    if (ok) globalShortcut.unregister(combo)
-  } catch {
-    ok = false
-  }
-  return { ok, activeHotkey }
-})
+ipcMain.handle('hotkey:status', () => ({ activeHotkey }))
 
 /* ------------------------------------------------------------ audio ipc */
 
@@ -1905,17 +2179,42 @@ ipcMain.handle('audio:set-transcription-key', (_e, key) =>
   saveCredential(() => credentials.setProviderKey('openai', key)))
 ipcMain.handle('audio:has-transcription-key', () => credentials.providerStatus('openai'))
 
-function transcribeRecording(audioBuffer, mime) {
-  const transcriptionProvider = config.audio?.transcriptionProvider || 'openai'
-  if (transcriptionProvider === 'gemini') {
+/** Speech to text with one of the services that are not on this PC, or with the person's own server. */
+function transcribeOnline(service, { audioBuffer, mime }) {
+  if (service === 'gemini') {
     return geminiAudio.transcribe({ apiKey: getAudioApiKey(), baseUrl: GEMINI_BASE_URL, audioBuffer, mime })
   }
   return require('./chat/transcription.cjs').transcribe({
-    provider: transcriptionProvider,
-    apiKey: transcriptionProvider === 'openai' ? credentials.getProviderKey('openai') : '',
+    provider: service,
+    apiKey: service === 'server' ? '' : credentials.getProviderKey(service),
     localUrl: config.audio?.whisperUrl, audioBuffer, mime
   })
 }
+
+const speech = createSpeech({
+  dir: path.join(app.getPath('userData'), 'speech-models'),
+  ipcMain,
+  utilityProcess,
+  // The way through the network that the rest of Windows uses, with its proxy.
+  fetch: (url, options) => net.fetch(url, options),
+  audio: () => config.audio ?? {},
+  hasKey: (service) => credentials.providerStatus(service).hasKey,
+  online: transcribeOnline,
+  changed: () => {
+    if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('speech:changed', speech.status())
+  },
+  choose: (audio) => {
+    config = mergeRendererConfig(config, { audio })
+    saveConfig()
+    broadcastConfig()
+  },
+  log: runtimeIssue
+})
+ipcMain.handle('speech:status', () => speech.status())
+ipcMain.handle('speech:prepare', () => speech.prepare())
+ipcMain.handle('speech:download', (_e, id) => speech.download(id))
+ipcMain.handle('speech:cancel', (_e, id) => speech.cancelDownload(id))
+ipcMain.handle('speech:remove', (_e, id) => speech.remove(id))
 
 ipcMain.handle('audio:set-ptt-hotkey', (_e, combo) => {
   const c = String(combo ?? '').trim() || null
@@ -1930,14 +2229,14 @@ ipcMain.handle('audio:set-ptt-hotkey', (_e, combo) => {
 
 ipcMain.handle('audio:test', async () => {
   const apiKey = getAudioApiKey()
-  if (!apiKey) return { ok: false, error: 'Gemini API key not set (Audio tab)' }
+  if (!apiKey) return { ok: false, error: 'There is no Gemini key yet. Add one in Settings → AI model.' }
   return await geminiAudio.ping({
     apiKey,
     baseUrl: GEMINI_BASE_URL
   })
 })
 
-// Push-to-Talk: Aufnahme (base64-Audio) -> Gemini-STT -> Text an den Renderer zurueck.
+// Recordings: a window sends what the microphone heard, and gets the text back.
 const dictationStore = require('./dictations.cjs')
 ipcMain.handle('audio:copy-dictation', (_e, id) => {
   const entry = dictationStore.list(app.getPath('userData')).find(e => e.id === id)
@@ -1957,14 +2256,14 @@ ipcMain.handle('audio:download-dictation', async (event, id) => {
   fs.writeFileSync(result.filePath, data)
   return true
 })
-ipcMain.handle('audio:retry-dictation', async (_e, id) => {
+ipcMain.handle('audio:retry-dictation', async (event, id) => {
   const { entry, data } = dictationStore.audio(app.getPath('userData'), id)
-  const result = await transcribeRecording(data, entry.mime)
+  const result = await speech.transcribe(event.sender, { audioBuffer: data, mime: entry.mime })
   if (result.ok && result.text?.trim()) dictationStore.setText(app.getPath('userData'), id, result.text)
   return result
 })
 ipcMain.handle('audio:dictations', () => dictationStore.list(app.getPath('userData')))
-ipcMain.handle('audio:transcribe', async (_e, payload) => {
+ipcMain.handle('audio:transcribe', async (event, payload) => {
   const data = payload?.data
   if (!data || typeof data !== 'string') return { ok: false, text: '', error: 'no audio data' }
   let buf
@@ -1975,7 +2274,7 @@ ipcMain.handle('audio:transcribe', async (_e, payload) => {
   }
   if (!buf.length) return { ok: false, text: '', error: 'empty audio data' }
   if (buf.length > 18 * 1024 * 1024) return { ok: false, text: '', error: 'audio is too large' }
-  const result = await transcribeRecording(buf, payload?.mime || 'audio/webm')
+  const result = await speech.transcribe(event.sender, { audioBuffer: buf, mime: payload?.mime || 'audio/webm' })
   if (payload?.source !== 'voice-chat') {
     try { dictationStore.save(app.getPath('userData'), result.ok ? result.text : '', buf, payload?.mime || 'audio/webm') }
     catch (error) { runtimeIssue('dictation-save', error) }
@@ -1987,7 +2286,7 @@ ipcMain.handle('audio:transcribe', async (_e, payload) => {
 ipcMain.handle('audio:speak', async (_e, text) => {
   if (config.audio?.liveProvider === 'openai') return { ok: false, data: '', error: 'Read-aloud is only available with Gemini.' }
   const apiKey = getAudioApiKey()
-  if (!apiKey || !text) return { ok: false, data: '', error: apiKey ? 'empty text' : 'Gemini API key not set (Audio tab)' }
+  if (!apiKey || !text) return { ok: false, data: '', error: apiKey ? 'empty text' : 'There is no Gemini key yet. Add one in Settings → AI model.' }
   const a = config.audio || {}
   const result = await geminiAudio.textToSpeech({
     apiKey,
@@ -2005,7 +2304,7 @@ ipcMain.handle('audio:speak-stream', (event, text) => {
   const apiKey = getAudioApiKey()
   const clean = String(text || '').trim().slice(0, 6000)
   if (!apiKey || !clean) {
-    return { ok: false, error: apiKey ? 'empty text' : 'Gemini API key not set (Audio tab)' }
+    return { ok: false, error: apiKey ? 'empty text' : 'There is no Gemini key yet. Add one in Settings → AI model.' }
   }
   const requestId = `${event.sender.id}-${Date.now()}-${++audioSpeechStreamSeq}`
   const controller = new AbortController()
@@ -2047,7 +2346,7 @@ ipcMain.handle('audio:cancel-speak', (event, requestId) => {
 ipcMain.handle('audio:preview-voice', async (_event, voice) => {
   if (config.audio?.liveProvider === 'openai') return { ok: false, data: '', error: 'Read-aloud is only available with Gemini.' }
   const apiKey = getAudioApiKey()
-  if (!apiKey) return { ok: false, data: '', error: 'Gemini API key not set (Audio tab)' }
+  if (!apiKey) return { ok: false, data: '', error: 'There is no Gemini key yet. Add one in Settings → AI model.' }
   const allowed = new Set(['Achird', 'Kore', 'Puck', 'Aoede', 'Sulafat', 'Leda'])
   const selected = allowed.has(String(voice)) ? String(voice) : 'Achird'
   const result = await geminiAudio.textToSpeech({
@@ -2071,15 +2370,29 @@ ipcMain.handle('grants:set-secrets', (_e, grantPath, allowSecrets) => {
   return config.chat.grants
 })
 
+ipcMain.handle('grants:add', async (event) => {
+  const { dialog } = require('electron')
+  const parent = BrowserWindow.fromWebContents(event.sender)
+  const { filePaths } = await dialog.showOpenDialog(parent, {
+    title: 'Folders Bloub may use',
+    properties: ['openDirectory', 'multiSelections']
+  })
+  for (const folder of filePaths) {
+    if (!grantFolder(folder) && isSystemRoot(folder)) {
+      await dialog.showMessageBox(parent, { message: 'The whole C: drive has its own switch', detail: 'It is below the list of folders.' })
+    }
+  }
+  return config.chat.grants
+})
+
 ipcMain.handle('grants:remove', (_e, grantPath) => {
-  const systemRoot = process.platform === 'win32' ? 'C:\\' : '/'
   const samePath = (a, b) => {
     try { return path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() } catch { return a === b }
   }
   // Das Entfernen von C:\ muss den dazugehoerigen Schalter wirklich
   // ausschalten. Sonst wuerde der Root-Grant beim naechsten Config-Sync
   // unbemerkt wieder auftauchen.
-  if (samePath(grantPath, systemRoot)) config.chat.fullDriveAccess = false
+  if (samePath(grantPath, systemRoot())) config.chat.fullDriveAccess = false
   config.chat.grants = config.chat.grants.filter((x) => x.path !== grantPath)
   saveConfig()
   broadcastConfig()
@@ -2134,6 +2447,8 @@ ipcMain.handle('recall:index-now', () => recallMod.runIndex())
 
 ipcMain.handle('recall:purge', () => {
   const freed = recallStore.purgeEverything(app.getPath('userData'))
+  // Commands that are still waiting would turn up right after.
+  recallSpool.drainOnce(app.getPath('userData'), { keep: false })
   // Index/State neu anlegen (leer), Engine verwerfen
   if (recallMod.isStarted()) {
     recallMod.runIndex()
@@ -2163,10 +2478,13 @@ ipcMain.handle('recall:extension-folder', () => {
   const dest = path.join(app.getPath('userData'), 'recall', 'bloub-link')
   try {
     fs.rmSync(dest, { recursive: true, force: true })
-    fs.cpSync(src, dest, { recursive: true })
+    // Not cpSync: it can not read from the packed app's archive.
+    fs.mkdirSync(dest, { recursive: true })
+    for (const name of fs.readdirSync(src)) fs.copyFileSync(path.join(src, name), path.join(dest, name))
   } catch (err) {
     return { ok: false, error: String(err?.message ?? err) }
   }
+  void shell.openPath(dest)
   return { ok: true, folder: dest, port: browserLinkMod.getLinkInfo()?.port ?? null }
 })
 
@@ -2180,7 +2498,8 @@ function workAreaRight() {
 
 function workAreaMiddleY() {
   const { workArea } = screen.getPrimaryDisplay()
-  return workArea.y + Math.round(workArea.height * 0.3)
+  // On a small screen the bar below him has to fit as well.
+  return workArea.y + Math.round(Math.min(workArea.height * 0.3, workArea.height - 440))
 }
 
 /* ---------------------------------------------------------------- ipc */
@@ -2207,6 +2526,7 @@ function flushPendingPetDragMove() {
   winX = x
   winY = y
   win.setPosition(x, y)
+  if (onboarding.dragged(dx, dy)) return
   config.x = x
   config.y = y
 }
@@ -2238,6 +2558,7 @@ ipcMain.on('pet:dragEnd', () => {
   flushPendingPetDragMove()
   petDragging = false
   lastCursorKey = ''
+  if (onboarding.dropped()) return
   if (win && !win.isDestroyed()) {
     const [actualX, actualY] = win.getPosition()
     winX = actualX
@@ -2253,7 +2574,9 @@ ipcMain.on('pet:dragEnd', () => {
 // when it comes back over the ball.
 ipcMain.on('pet:setIgnore', (_e, ignore) => {
   if (!win) return
-  win.setIgnoreMouseEvents(!!ignore, { forward: true })
+  petLetsThrough = !!ignore
+  if (pcControl) pcControl.bar.petMouse()
+  else win.setIgnoreMouseEvents(petLetsThrough, { forward: true })
 })
 
 /* --------------------------------------- globaler Cursor-Follow (Multi-Monitor) */
@@ -2270,34 +2593,35 @@ ipcMain.on('pet:setIgnore', (_e, ignore) => {
 
 let cursorPollTimer = null
 let lastCursorKey = ''
+let lastCursorMoveAt = 0
 
-/** Stabile 1-basierte Monitor-Nummer (links nach rechts, dann oben nach unten). */
-function displayIndexFor(displayId) {
-  const sorted = [...screen.getAllDisplays()].sort(
-    (a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y
-  )
-  const idx = sorted.findIndex((d) => d.displayId === displayId)
-  return idx === -1 ? 1 : idx + 1
-}
+/** Abfrage-Abstand, solange sich der Cursor bewegt. */
+const CURSOR_POLL_MS = 16
+/** Cursor steht seit CURSOR_REST_AFTER_MS still: seltener nachsehen. */
+const CURSOR_REST_POLL_MS = 60
+const CURSOR_REST_AFTER_MS = 1000
+/** Pet ausgeblendet oder Tracking abgeschaltet: nur noch pruefen, ob es wieder losgeht. */
+const CURSOR_OFF_POLL_MS = 500
 
-function startCursorPolling() {
-  if (cursorPollTimer) return
-  cursorPollTimer = setInterval(() => {
-    // Opt-in-Gate: bei deaktiviertem Tracking wird einfach nichts gesendet —
-    // der Renderer faellt automatisch auf den DOM-Zeiger zurueck.
-    if (!config || config.globalCursorTracking === false) return
-    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return
-    // Waerend eines Drags steht der Pointer unter Capture; Cursor-Polling wuerde
-    // nur mit jeder Fensterbewegung neue IPC-Arbeit erzeugen und das Ziehen
-    // ausbremsen. Nach dem Loslassen wird lastCursorKey zurueckgesetzt.
-    if (petDragging) return
-    try {
-      const pt = screen.getCursorScreenPoint()
-      const bounds = win.getContentBounds()
-      // Nur senden, wenn sich wirklich etwas bewegt hat (IPC-Spam vermeiden)
-      const key = `${pt.x}:${pt.y}:${bounds.x}:${bounds.y}`
-      if (key === lastCursorKey) return
+/** Einmal nachsehen, ob sich der Cursor bewegt hat; liefert den Abstand bis zur naechsten Abfrage. */
+function pollCursor() {
+  // Opt-in-Gate: bei deaktiviertem Tracking wird einfach nichts gesendet —
+  // der Renderer faellt automatisch auf den DOM-Zeiger zurueck.
+  if (!config || config.globalCursorTracking === false || !petShown) return CURSOR_OFF_POLL_MS
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return CURSOR_OFF_POLL_MS
+  // Waerend eines Drags steht der Pointer unter Capture; Cursor-Polling wuerde
+  // nur mit jeder Fensterbewegung neue IPC-Arbeit erzeugen und das Ziehen
+  // ausbremsen. Nach dem Loslassen wird lastCursorKey zurueckgesetzt.
+  if (petDragging) return CURSOR_POLL_MS
+  const now = Date.now()
+  try {
+    const pt = screen.getCursorScreenPoint()
+    const bounds = win.getContentBounds()
+    // Nur senden, wenn sich wirklich etwas bewegt hat (IPC-Spam vermeiden)
+    const key = `${pt.x}:${pt.y}:${bounds.x}:${bounds.y}`
+    if (key !== lastCursorKey) {
       lastCursorKey = key
+      lastCursorMoveAt = now
       const disp = screen.getDisplayNearestPoint(pt)
       win.webContents.send('pet:global-cursor', {
         // Position relativ zum Pet-Fenster (auch ausserhalb des Fensters)
@@ -2310,20 +2634,36 @@ function startCursorPolling() {
         wx: bounds.x,
         wy: bounds.y,
         // Monitor-Kennung fuer das kleine ID-Tag
-        display: disp ? displayIndexFor(disp.displayId) : 1,
-        displayCount: screen.getAllDisplays().length
+        display: disp ? displayIndexForId(disp.id) : 1,
+        displayCount: displayIds().length
       })
-    } catch {
-      /* best effort */
     }
-  }, 16)
+  } catch {
+    /* best effort */
+  }
+  return now - lastCursorMoveAt < CURSOR_REST_AFTER_MS ? CURSOR_POLL_MS : CURSOR_REST_POLL_MS
+}
+
+function startCursorPolling() {
+  if (cursorPollTimer) return
+  const next = () => {
+    cursorPollTimer = setTimeout(next, pollCursor())
+  }
+  cursorPollTimer = setTimeout(next, CURSOR_POLL_MS)
 }
 
 function stopCursorPolling() {
   if (cursorPollTimer) {
-    clearInterval(cursorPollTimer)
+    clearTimeout(cursorPollTimer)
     cursorPollTimer = null
   }
+}
+
+/** Laufendes Polling sofort wieder aufnehmen (Pet wurde eingeblendet). */
+function restartCursorPolling() {
+  if (!cursorPollTimer) return
+  stopCursorPolling()
+  startCursorPolling()
 }
 
 ipcMain.on('ui:toggle-settings', () => {
@@ -2364,10 +2704,13 @@ ipcMain.handle('config:get', () => publicConfig(config))
 
 ipcMain.handle('config:set', (_e, partial) => {
   const previousChat = config.chat
+  const previousAutostart = !!config.autostart
   config = mergeRendererConfig(config, partial)
   config.chat.modelProfiles = savedModels.rememberTransition(previousChat, config.chat)
+  if (!provider.usesOpencode(config.chat)) opencode.shutdown()
   syncSystemDriveGrant()
-  applyAutoStart()
+  // Schreibt unter Windows in die Registry: nicht bei jedem Schieberegler-Schritt.
+  if (!!config.autostart !== previousAutostart) applyAutoStart()
   saveConfig()
   broadcastConfig()
   scheduleAutoPilot()
@@ -2444,7 +2787,7 @@ async function gitUpdateCheck(gitRoot) {
     latestVersion: behind > 0 ? `${branch} @ ${behind} behind` : branch,
     releaseName: `Branch ${branch}${ahead > 0 ? ` (${ahead} ahead)` : ''}`,
     releaseNotes: behind > 0
-      ? `${behind} commit(s) available on ${upstream}.${dirty ? ' Local uncommitted changes present — commit or stash them before pulling.' : ''}`
+      ? `${behind} commit(s) available on ${upstream}.${dirty ? ' There are local changes. Commit or stash them before you update.' : ''}`
       : `Up to date with ${upstream}.${dirty ? ' (local uncommitted changes exist)' : ''}`,
     gitBranch: branch,
     gitBehind: behind,
@@ -2506,7 +2849,8 @@ async function installGitUpdate(gitRoot) {
   }
   broadcastUpdateProgress(90, 'Restarting app...')
   await new Promise((r) => setTimeout(r, 400))
-  broadcastUpdateProgress(100, 'Updated — restarting...')
+  broadcastUpdateProgress(100, 'Updated. Restarting...')
+  opencode.shutdown({ now: true })
   setTimeout(() => {
     app.relaunch()
     app.exit(0)
@@ -2644,7 +2988,7 @@ async function runUpdateCheck() {
       updateAvailable: false,
       currentVersion,
       latestVersion: currentVersion,
-      releaseNotes: 'Running from source without a git checkout — clone https://github.com/Mailo037/bloub.git to enable auto-update.',
+      releaseNotes: 'This copy runs from source without git, so it can not update itself. Clone https://github.com/Mailo037/bloub.git to get updates.',
       htmlUrl: 'https://github.com/Mailo037/bloub',
       checkedAt: Date.now()
     }
@@ -2897,6 +3241,8 @@ function requestQuit() {
   stopPetRendererHealthCheck()
   // Laufende Agent-Arbeit sauber beenden: Provider-Stream + Tool-Calls abbrechen
   if (chat) chat.abort()
+  opencode.shutdown({ now: true })
+  pcControl?.close()
   // Custom-Animation-Waiter freigeben, damit kein Promise haengen bleibt
   for (const resolve of customAnimWaiters.values()) resolve()
   customAnimWaiters.clear()
@@ -2906,6 +3252,7 @@ function requestQuit() {
   if (chatWin && !chatWin.isDestroyed()) {
     chatWin.hide()
   }
+  onboarding.window()?.hide()
   if (win && !win.isDestroyed()) {
     win.webContents.send('pet:quit-requested')
     setTimeout(() => {
@@ -2932,7 +3279,7 @@ function buildTrayMenu() {
   const recallOn = !!config.recall?.enabled
   return Menu.buildFromTemplate([
     {
-      label: 'Show Pet',
+      label: 'Show Bloub',
       click: () => {
         if (win && !win.isDestroyed()) {
           win.show()
@@ -2941,12 +3288,15 @@ function buildTrayMenu() {
       }
     },
     {
-      label: 'Center Pet',
+      label: 'Move to the middle',
       click: () => {
         if (win && !win.isDestroyed()) {
           const { workArea } = screen.getPrimaryDisplay()
           const nx = Math.round(workArea.x + workArea.width / 2 - 310)
           const ny = Math.round(workArea.y + workArea.height / 2 - 330)
+          onboarding.release()
+          winX = nx
+          winY = ny
           win.setPosition(nx, ny)
           config.x = nx
           config.y = ny
@@ -2957,8 +3307,8 @@ function buildTrayMenu() {
       }
     },
     {
-      label: 'Open Chat',
-      click: () => showChat()
+      label: 'Open chat',
+      click: () => openChatWindow()
     },
     {
       label: 'Settings…',
@@ -2968,14 +3318,14 @@ function buildTrayMenu() {
     {
       // Pause-Switch: friert SOFORT jede Aufnahme ein (Producer pruefen
       // isActive() vor jedem Schreibvorgang).
-      label: 'Pause recall',
+      label: 'Pause activity recording',
       type: 'checkbox',
       checked: recallMod.isManuallyPaused(),
       enabled: recallOn,
       click: () => toggleRecallPause()
     },
     {
-      label: 'Recall: index now',
+      label: 'Update activity search',
       enabled: recallOn,
       click: () => recallMod.runIndex()
     },
@@ -3014,7 +3364,10 @@ app.whenReady().then(() => {
   loadConfig()
   history.init(app.getPath('userData'))
   createWindow()
+  if (!config.onboarded) onboarding.open()
   startPetWatchdog()
+  // Nach dem Entsperren nicht erst auf den naechsten Watchdog-Tick warten
+  if (process.platform !== 'linux') powerMonitor.on('unlock-screen', petWatchdogCheck)
   startPetRendererHealthCheck()
   setupPttKeyDetection()
   attachPttBlurGuard()
@@ -3027,6 +3380,7 @@ app.whenReady().then(() => {
 
   // Update-Status an das Pet-Fenster senden (Edit-Button-Typ)
   broadcastUpdateStateToPet()
+  watchDisplays()
   startCursorPolling()
   createTray()
   registerHotkeys()
@@ -3046,6 +3400,7 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll()
   history.close(app.getPath('userData'))
   recallMod.stopRecall()
+  speech.stop()
 })
 
 app.on('window-all-closed', (event) => {

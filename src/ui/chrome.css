@@ -1,24 +1,124 @@
-/* Shared desktop chrome: dark native controls and quiet, rounded scrollbars. */
-:root { color-scheme: dark; }
+/* Shared by all windows: tokens, motion, scrollbars, focus and menus. */
+@import './theme.css';
+@import './motion.css';
 
 *::-webkit-scrollbar { width: 8px; height: 8px; }
-*::-webkit-scrollbar-track { background: transparent; }
-*::-webkit-scrollbar-thumb {
-  background: #ffffff30;
-  border: 2px solid transparent;
-  background-clip: padding-box;
-  border-radius: 999px;
-}
-*::-webkit-scrollbar-thumb:hover { background-color: #ffffff50; }
-*::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+*::-webkit-scrollbar-track,
 *::-webkit-scrollbar-corner { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--round);
+  background: var(--text-4) padding-box;
+}
+*::-webkit-scrollbar-thumb:hover { background-color: var(--text-3); }
+*::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 
-@supports (corner-shape: squircle) {
-  .well, .nav-item, .k-select-menu, #pet-menu, .recent-chats-box {
-    corner-shape: squircle;
-  }
+/* No outlines, except while someone moves with Tab. See ui/keyboard.ts. */
+:focus-visible { outline: none; }
+:where(.tabbing) :focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 2px; }
+
+/* ---------------------------------------------------------------- scroll fade */
+
+/* The edges of a scroll area fade only on the side where more content waits.
+   Driven by the scroll position itself, so it costs no script.
+   Every scroll area is in one of the two lists. A surface with a colour of its own does
+   not scroll itself, it holds an area that does. Otherwise the surface would fade too. */
+@property --fade-top { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fade-bottom { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fade-left { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fade-right { syntax: '<length>'; inherits: false; initial-value: 0px; }
+
+@keyframes scroll-fade-top { to { --fade-top: var(--fade, 20px); } }
+@keyframes scroll-fade-bottom { from { --fade-bottom: var(--fade, 20px); } }
+@keyframes scroll-fade-left { to { --fade-left: 28px; } }
+@keyframes scroll-fade-right { from { --fade-right: 28px; } }
+
+/* Up and down */
+.main-content,
+.sidebar-nav,
+.update-notes,
+.control-text > p,
+.control-text > ul,
+#standalone-input,
+#chat-input,
+#chip-row,
+.messages-container,
+.empty-state,
+.history-list,
+.k-select-options,
+.step,
+#reply-scroll {
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent);
+  animation: scroll-fade-top linear both, scroll-fade-bottom linear both;
+  animation-timeline: scroll(self), scroll(self);
+  animation-range: 0 32px, calc(100% - 32px) 100%;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .pet-menu-item, .nav-item, .recent-chat-chip { transition: none; }
+/* Only a few lines high */
+#chat-input, #chip-row { --fade: 10px; }
+
+/* Sideways */
+.md-lite pre,
+.md-table-scroll {
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
+  animation: scroll-fade-left linear both, scroll-fade-right linear both;
+  animation-timeline: scroll(self inline), scroll(self inline);
+  animation-range: 0 32px, calc(100% - 32px) 100%;
 }
+
+/* In a round surface the bar ends before the corners begin. */
+:is(.control-text > *, #reply-scroll)::-webkit-scrollbar-track { margin-block: 14px; }
+:is(.md-lite pre, .md-table-scroll)::-webkit-scrollbar-track { margin-inline: 14px; }
+
+/* ---------------------------------------------------------------------- menus */
+
+/* Every menu, dropdown and popover is the same surface. */
+.menu,
+.k-select-menu,
+#pet-menu,
+.model-popover {
+  padding: 5px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+
+.menu { position: fixed; z-index: 900; -webkit-app-region: no-drag; display: flex; flex-direction: column; min-width: 180px; max-width: 280px; }
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: 13px/1.4 var(--font);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--t-fast) ease;
+}
+.menu-item svg { flex-shrink: 0; color: var(--text-3); }
+.menu-item:is(:hover, :focus-visible) { outline: none; background: var(--hover); }
+.menu-item.danger, .menu-item.danger svg { color: var(--danger-soft); }
+.menu-item.danger:hover, .menu-item.danger:focus-visible { background: var(--danger-tint); }
+
+/* -------------------------------------------------------------------- helpers */
+
+.hidden { display: none !important; }
+.no-drag { -webkit-app-region: no-drag; }
+
+/* Icons share one line style, whatever the markup says. */
+:is(button, .search-icon, .nav-icon) > svg[stroke='currentColor'],
+.search-icon,
+.nav-icon { stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Buttons give a little when pressed. */
+button { font-family: inherit; }
+button:not(:disabled, .nav-item, .menu-item, .history-item *, .model-option, .model-current, .recent-chat-chip, .resource-link):active { scale: 0.96; }

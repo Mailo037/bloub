@@ -1,4 +1,5 @@
 import { TAU, clamp, createRng, r2 } from './math'
+import { life } from './motion'
 
 /* ------------------------------------------------------------------ couleurs */
 
@@ -53,6 +54,11 @@ export interface DotRender {
   d?: string
   /** rotation appliquee a `d`, en degres */
   rot?: number
+  /**
+   * Part of the face: degrees to the right of and below the middle. The engine
+   * puts it on the turning head and `x`, `y` only nudge it from there.
+   */
+  face?: { side: number; below: number }
 }
 
 /**
@@ -254,7 +260,7 @@ export function particles(t: number, scale: number): DotRender[] {
       y: Math.sin(a) * rho * scale,
       r: (0.04 + 0.028 * clamp(u / 0.55)) * scale,
       depth: clamp(1 - rho / 0.8),
-      opacity: clamp(u / 0.06) * clamp((0.62 - u) / 0.08)
+      opacity: life(u / 0.62, 0.25, 0.25)
     })
   }
   return out

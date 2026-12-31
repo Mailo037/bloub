@@ -3,16 +3,21 @@
 // Tools) und erneut aufrufen (max 6 Hops).
 // Sieht nur die normalisierte Form aus provider.cjs / tools.cjs.
 const os = require('node:os')
+const { randomUUID } = require('node:crypto')
 const provider = require('./provider.cjs')
 const history = require('./history.cjs')
 const toolsMod = require('./tools.cjs')
+const opencode = require('./opencode/index.cjs')
+const { takesPictures } = require('./model-catalog.cjs')
+const { isPcTool, pcPrompt } = require('../computer/tools.cjs')
 
 const MAX_TOOL_HOPS = 6
+/** So many looks at the screen stay in a request. Older ones show a screen that is gone. */
+const SCREENS_KEPT = 3
 
-/** Erzeugt bei jedem Turn einen frischen System-Prompt mit Echtzeit-Kontext (Uhrzeit, Zeitzone, User, OS). */
-function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 'read', shellEnabled = false, memoryEnabled = false, recallEnabled = false, actions = {}, budgets = {}) {
+/** Aktuelle lokale Zeit als Prompt-Zeile. */
+function clockLine() {
   const now = new Date()
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   const locale = Intl.DateTimeFormat().resolvedOptions().locale || 'de-DE'
 
   // Lokale Datums- und Uhrzeitformatierung
@@ -28,6 +33,18 @@ function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 're
     second: '2-digit',
     hour12: false
   })
+  return `Current Local Date & Time: ${localDateStr}, ${localTimeStr}`
+}
+
+/**
+ * System-Prompt mit Echtzeit-Kontext (Uhrzeit, Zeitzone, User, OS). `clock`
+ * ersetzt die Uhrzeit: opencode behaelt den Prompt ueber viele Turns und bekommt
+ * die Zeit deshalb pro Nachricht.
+ */
+function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 'read', shellEnabled = false, memoryEnabled = false, recallEnabled = false, actions = {}, budgets = {}, pc = null, clock = clockLine()) {
+  const now = new Date()
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  const locale = Intl.DateTimeFormat().resolvedOptions().locale || 'de-DE'
 
   // UTC-Offset (z. B. UTC+02:00)
   const offsetMin = -now.getTimezoneOffset()
@@ -63,7 +80,7 @@ function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 're
     VERBOSITY_LINES[verbosity] || VERBOSITY_LINES.balanced,
     '',
     '### Current Environment & User Context:',
-    `- Current Local Date & Time: ${localDateStr}, ${localTimeStr}`,
+    `- ${clock}`,
     `- Time Zone: ${timeZone} (${utcOffset})`,
     `- User: ${username}`,
     `- System Locale / Region: ${locale}`,
@@ -109,6 +126,8 @@ function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 're
       '- If the user asks you to stop animating or calm down, call `pet_stop_animation` (or `pet_animate` with "stop").',
       '- REACTION animations live in `pet_animate` too: the moment you figure something out or find what you were looking for, call `aha` (joyful hop with wide eyes). ' +
         'Whenever something fails or goes wrong, call `ohno` (worried head shake). Use them spontaneously — they run alongside your answer.',
+      '- Moods with a ready-made animation: `celebrate` (a real success), `love` (someone is kind to you), `laugh` (a good joke), `cry` (sad news), ' +
+        '`wave` (hello or goodbye), `dance`, `juggle`, `spin`, `bounce` (just for fun), `melt` (too hot, overwhelmed or embarrassed).',
       '- `pet_custom_animate` lets you design your own animation with keyframes: choose kind=body, kind=expression, or kind=both. ' +
         'With kind=both the body and expression tracks play in parallel and you wait until both are finished.',
       '',
@@ -146,8 +165,10 @@ function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 're
     '- `system_info` returns OS, CPU, RAM, uptime, hostname and user — use it when the conversation touches the computer.',
     '- `system_focused_app` tells you which app/window the user is currently working in (Windows).',
     '- `system_media_info` tells you what music/media is currently playing (Windows).',
-    '- `desktop_screenshot` takes a screenshot of the screen and attaches it as an image — describe what you see. ' +
-      'Use it sparingly and only when it helps (e.g. when asked "what is on my screen?").',
+    pc
+      ? '- `pc_look` shows you the screen, for example when the user asks what is on it. See "Using the PC of the user".'
+      : '- `desktop_screenshot` takes a screenshot of the screen and attaches it as an image — describe what you see. ' +
+        'Use it sparingly and only when it helps (e.g. when asked "what is on my screen?").',
     ...(canDraw
       ? ['- `pet_draw_path` makes you walk across the screen and paint a visible line: give absolute screen coordinates ' +
           '(the tool result reports the screen work area so you can aim correctly). Use it to draw something fun, e.g. ' +
@@ -157,19 +178,19 @@ function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 're
     shellEnabled
       ? '- `shell_exec` lets you run terminal commands on the user\'s machine (user has opted in). ' +
         'Be careful, helpful and explicit: only run commands that are safe and relevant, never destructive ones without asking.'
-      : '- Terminal commands are disabled — the user has not enabled "Terminal access" in Pad settings yet.',
+      : '- Terminal commands are disabled. The user can turn on "Run commands" in Settings → Permissions.',
     memoryEnabled
       ? '- You have a persistent MEMORY that survives across chat sessions: use `memory_write` to save stable facts ' +
         'about the user (name, preferences, projects, important dates) and `memory_get` to recall them. ' +
         'At the start of a conversation, check memory to remember who you are talking to; save new important facts as you learn them.'
-      : '- Persistent memory is disabled — the user has not enabled "Memory" in Pad settings yet.',
+      : '- Persistent memory is disabled. The user can turn on "Remember things about me" in Settings → Chat.',
     recallEnabled
       ? '- ACTIVITY RECALL is enabled: `timeline_search` (full-text over recorded activity), `terminal_history` (executed ' +
         'commands with cwd + exit code — ideal for "what did I run / how do I undo it"), `browser_actions` (web posts/forms ' +
         'the user submitted) and `timeline_context` (compact "what was I doing" digest). All timestamps in tool results are ' +
         'LOCAL time. Use these tools whenever the user asks what they did, ran or posted. If recall answers come back empty, ' +
         'say so plainly — never invent history.'
-      : '- Activity recall is disabled — the user has not enabled "Recall" in Pad settings yet.',
+      : '- Activity recall is disabled. The user can turn on "Record my activity" in Settings → Activity.',
     fileAccess === 'none'
       ? 'File access is disabled — no filesystem tools are available.'
       : (grants && grants.length > 0)
@@ -178,9 +199,10 @@ function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 're
             'Use fs_write to create or replace a file, and fs_edit to replace a unique text fragment. ' +
             'Be careful — write changes are permanent.'
           : 'Granted workspace folders give you READ access: you can list, read and search files inside them. ' +
-            'Write operations are disabled. Ask the user to enable "read/write" in Pad settings if you need to edit files.')
+            'Write operations are disabled. Ask the user to set "File access" to "Read and change" in Settings → Permissions if you need to edit files.')
         : 'Granted workspace folders are needed to access files. The user can drop a folder onto the bloub to grant access.'
   )
+  if (pc) lines.push('', ...pcPrompt({ ...pc, shellEnabled }))
 
   return lines.join('\n')
 }
@@ -188,15 +210,31 @@ function buildSystemPrompt(grants = [], verbosity = 'balanced', fileAccess = 're
 /** Vision-Heuristik: bekannte multimodale Modellfamilien. */
 function supportsVision(model) {
   const m = (model || '').toLowerCase()
-  return /gpt-4|gpt-5|gpt-4o|o3|o4|claude-[3-9]|gemini|llava|vl|vision|minicpm|pixtral/.test(m)
+  return new RegExp([
+    'gpt-[4-9]', '(?:^|[/-])(?:o1(?!-mini|-preview)|o3(?!-mini)|o4)', 'claude-(?:[3-9]|opus|sonnet|haiku|fable)', 'gemini', 'gemma-?[3-9]', 'llama-?4', 'llama-?3\\.2-(?:11|90)b',
+    'llava', 'vl', 'vision', 'minicpm', 'pixtral', 'ministral-3-', 'mistral-(?:medium|small-?(?:3\\.[1-9]|4|latest|2506|2603)|large-(?:3|latest|2512))', 'grok-[4-9]', 'kimi-k2\\.[5-9]', 'qwen-?3\\.[5-9]', 'glm-\\d[\\d.]*v',
+    'nova-(?:lite|pro|premier)', 'phi-\\d-multimodal', 'molmo', 'moondream', 'omni'
+  ].join('|')).test(m)
+}
+
+/** The list of known models first, then the name. A server that gets a picture its model can not see refuses the whole message. */
+async function seesPictures(cfg) {
+  // opencode knows its models and says so when one can not see.
+  if (provider.usesOpencode(cfg)) return true
+  return (await takesPictures(cfg).catch(() => undefined)) ?? supportsVision(cfg.model)
 }
 
 function chatDefaults() {
   return {
     baseUrl: 'https://api.openai.com/v1',
     protocol: 'openai-completions',
-    model: 'gpt-4o-mini',
+    model: 'gpt-6-luna',
     apiKeyEnc: '',
+    // 'api' = Endpunkt oben mit Key, 'opencode' = lokal installiertes opencode
+    backend: 'api',
+    opencodePath: '', // leer = automatisch suchen
+    opencodeModel: '', // leer = Muse Ember (gratis), sonst opencodes Standard
+    opencodeEffort: '',
     maxHistoryTurns: 40,
     voiceAlways: false,
     chatHotkey: 'Super+Alt+X',
@@ -214,6 +252,9 @@ function chatDefaults() {
     drawAccess: true,
     maxToolCallsPerTurn: 12,
     maxDrawCallsPerTurn: 2,
+    // Mouse and keyboard (Windows): 'never', 'ask' once per task, or 'allowed'
+    pcControl: 'ask',
+    maxPcStepsPerTurn: 40,
     // Autopilot: periodischer Selbst-Check. 'off' | 'silent' (nur Aktionen,
     // nie Text) | 'visible' (Antwort wird im Chat gezeigt).
     autoPilot: 'off',
@@ -229,13 +270,30 @@ function chatDefaults() {
  * - onPetAction(action) fuehrt Pet-Aktionen (Shape, Expression, Animation) aus
  * - takeScreenshot() liefert { ok, mime, data, width, height } fuer desktop_screenshot
  * - memoryFilePath: Pfad der persistenten Memory-Datei (aus userData)
- * - onDrawPath({ points, color }) bewegt den Bloub ueber den Bildschirm und malt eine Linie
+ * - onDrawPath({ points, color, signal }) bewegt den Bloub ueber den Bildschirm und malt eine Linie
+ * - pc: { turn(options) } lets the AI use mouse and keyboard, null where that does not work
  */
-function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFilePath, onDrawPath }) {
+/** Why a check-in was cut off: a real message came in. */
+const REPLACED = Symbol('replaced')
+const STOPPED = { ok: false, content: '(stopped by the user)', isError: true }
+
+/** The result of a tool, or `STOPPED` as soon as the person presses Stop: nobody waits for a slow command. */
+function untilStopped(work, signal) {
+  if (signal.aborted) return Promise.resolve(STOPPED)
+  return new Promise((resolve, reject) => {
+    const stop = () => resolve(STOPPED)
+    signal.addEventListener('abort', stop, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
+  })
+}
+
+function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFilePath, onDrawPath, pc = null }) {
   const activeRuns = new Map()
+  /** The newest run of each chat, also after it ended. An older one has nothing left to say. */
+  const latestRuns = new Map()
+  /** Per chat a promise that resolves once its newest run has written down everything. */
+  const endings = new Map()
   let autopilotAbort = null
-  /** Nicht abgeschlossener Text des letzten Laufs je Chat — fuer "..." beim naechsten Summon. */
-  const pendingTailByChat = new Map()
   /** Screenshots aus desktop_screenshot je Chat: verhindert Cross-Chat Kontext-Leakage. */
   const pendingScreenshotsByChat = new Map()
 
@@ -266,11 +324,16 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
    * fuer Calls, die nicht mehr ausgefuehrt werden duerfen. Die Budget-Zaehler
    * bleiben im ctx-Objekt erhalten und laufen ueber alle Hops eines Turns.
    */
-  function budgetBatch(toolCalls, budgetState) {
+  function budgetBatch(toolCalls, budgetState, pcTurn = null) {
     const runnable = []
     const skipped = new Map()
     for (let i = 0; i < toolCalls.length; i++) {
       const tc = toolCalls[i]
+      // Using the PC takes many small steps and counts them itself.
+      if (isPcTool(tc.name) && pcTurn?.usable) {
+        runnable.push(tc)
+        continue
+      }
       if (budgetState.drawsLeft <= 0 && tc.name === 'pet_draw_path') {
         skipped.set(i, { ok: false, content: 'draw budget reached for this turn', isError: true })
         continue
@@ -286,7 +349,11 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
     return { runnable, skipped }
   }
 
-  function buildNormalizedRequest(records, useTools, targetChatId) {
+  /**
+   * `pcTurn`: this turn may use the PC. `screens`: what the model saw in this turn, by the id
+   * of the tool call. It is never written to the chat, where it would only be private and old.
+   */
+  function buildNormalizedRequest(records, useTools, targetChatId, { pcTurn = null, screens = new Map(), picture = null } = {}) {
     // Records -> normalisierte Messages; Budget: tool-Paare zuerst kappen
     const messages = []
     for (const r of records) {
@@ -298,7 +365,8 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
       } else if (r.role === 'assistant') {
         messages.push({ role: 'assistant', content: r.content ?? '', toolCalls: r.toolCalls })
       } else if (r.role === 'tool') {
-        messages.push({ role: 'tool', toolCallId: r.toolCallId, name: r.name, content: r.content })
+        const screen = screens.get(r.toolCallId)
+        messages.push({ role: 'tool', toolCallId: r.toolCallId, name: r.name, content: screen ? `${r.content}\n\n${screen}` : r.content })
       }
     }
     // Screenshots als eigene User-Message anhaengen, damit das Modell sie sieht (pro Chat isoliert)
@@ -309,12 +377,29 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
       for (const s of shots) parts.push({ type: 'image', mime: s.mime, data: s.data })
       messages.push({ role: 'user', content: parts })
     }
-    const grants = getCfg().chat.grants || []
-    const verbosity = getCfg().chat.verbosity || 'balanced'
-    const fileAccess = getCfg().chat.fileAccess || 'read'
-    const shellEnabled = !!getCfg().chat.shellEnabled
-    const memoryEnabled = getCfg().chat.memoryEnabled !== false
+    if (picture) {
+      messages.push({
+        role: 'user',
+        content: [{ type: 'text', text: '(picture of the screen as it is now, taken by the app)' }, { type: 'image', mime: picture.mime, data: picture.data }]
+      })
+    }
+    return {
+      ...promptAndTools(useTools, { pcTurn }),
+      messages,
+      // Nur fuer opencode: Session pro Chat und Uhrzeit pro Nachricht
+      conversationId: targetChatId || 'autopilot',
+      clock: clockLine()
+    }
+  }
+
+  /** System-Prompt und Tools fuer die aktuellen Einstellungen. `pcTurn`: Maus und Tastatur sind dabei. */
+  function promptAndTools(useTools, { pcTurn = null, clock } = {}) {
     const cfgChat = getCfg().chat
+    const grants = cfgChat.grants || []
+    const verbosity = cfgChat.verbosity || 'balanced'
+    const fileAccess = cfgChat.fileAccess || 'read'
+    const shellEnabled = !!cfgChat.shellEnabled
+    const memoryEnabled = cfgChat.memoryEnabled !== false
     const actions = actionsFromCfg(cfgChat)
     const budgets = budgetsFromCfg(cfgChat)
     let recallEnabled = false
@@ -323,32 +408,64 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
     } catch {
       /* Recall nicht installiert */
     }
+    const pcRules = pcTurn ? { mode: pcTurn.mode, steps: pcTurn.steps, vision: pcTurn.vision } : null
+    let tools = useTools ? toolsMod.TOOLS_FOR_MODEL(grants, fileAccess, { shellEnabled, memoryEnabled, recallEnabled, actions, pc: !!pcTurn }) : []
+    if (pcTurn && !pcTurn.usable) tools = tools.filter((tool) => !isPcTool(tool.name))
+    if (useTools === 'pc') tools = tools.filter((tool) => isPcTool(tool.name))
     return {
-      system: buildSystemPrompt(grants, verbosity, fileAccess, shellEnabled, memoryEnabled, recallEnabled, actions, budgets),
-      messages,
-      tools: useTools ? toolsMod.TOOLS_FOR_MODEL(grants, fileAccess, { shellEnabled, memoryEnabled, recallEnabled, actions }) : []
+      system: buildSystemPrompt(grants, verbosity, fileAccess, shellEnabled, memoryEnabled, recallEnabled, actions, budgets, pcRules, clock),
+      tools
     }
+  }
+
+  /** What the settings say about mouse and keyboard, null when they are off or this PC has none to offer. */
+  function pcRulesOf(cfgChat) {
+    const mode = cfgChat.pcControl || 'ask'
+    if (!pc || mode === 'never' || !cfgChat.toolsEnabled) return null
+    const wanted = Math.floor(Number(cfgChat.maxPcStepsPerTurn))
+    return { mode, steps: wanted >= 1 ? wanted : 40 }
+  }
+
+  /** Mouse and keyboard for one message, null when they are off or this PC has none to offer. */
+  async function startPcTurn(cfgChat, signal) {
+    const rules = pcRulesOf(cfgChat)
+    if (!rules) return null
+    const { mode, steps } = rules
+    const vision = await seesPictures(cfgChat)
+    const control = pc.turn({ signal, mode, steps, shellEnabled: !!cfgChat.shellEnabled, vision })
+    return { ...control, mode, steps, vision, get usable() { return control.usable } }
   }
 
   /** Letzte maxHistoryTurns Records laden und für das LLM bereitstellen. */
   function budgetedRecords(maxTurns, targetChatId) {
     const all = history.loadRecords(userData, 0, targetChatId)
+    // A note from the agent itself looks like a message, but it is not what the person wants.
+    const asks = (r) => r.role === 'user' && !history.isSystemNote(r)
     const limit = maxTurns && maxTurns > 0 ? maxTurns : 40
     if (all.length <= limit) {
-      const firstUserIdx = all.findIndex((r) => r.role === 'user')
+      const firstUserIdx = all.findIndex(asks)
       return firstUserIdx >= 0 ? all.slice(firstUserIdx) : all
     }
-    let slice = all.slice(-limit)
-    const firstUserIdx = slice.findIndex((r) => r.role === 'user')
-    if (firstUserIdx > 0) {
-      slice = slice.slice(firstUserIdx)
-    }
-    return slice
+    const last = all.findLastIndex(asks)
+    if (last < 0) return all.slice(-limit)
+    // A task on the PC takes many steps. What is running now stays whole. Of the tasks before it
+    // only the words stay, or "go on" would reach the model without anything to go on with.
+    const over = new Set(all.slice(0, last)
+      .filter((r) => r.toolCalls?.length > 0 && r.toolCalls.every((tc) => isPcTool(tc.name)))
+      .flatMap((r) => r.toolCalls.map((tc) => tc.id)))
+    const before = all.slice(0, last)
+      .filter((r) => !over.has(r.role === 'tool' ? r.toolCallId : r.toolCalls?.[0]?.id))
+      .slice(-limit)
+    const first = before.findIndex(asks)
+    return [...(first >= 0 ? before.slice(first) : []), ...all.slice(last)]
   }
 
   /** Tool-Kontext fuer executeTool — von User-Turns und Autopilot-Ticks geteilt. */
-  function buildToolCtx(cfgChat, targetChatId, sendWithChatId) {
+  function buildToolCtx(cfgChat, targetChatId, sendWithChatId, signal, pcTurn = null) {
     return {
+      // Stop: laufende Tools duerfen vorzeitig aufhoeren
+      signal,
+      pc: pcTurn,
       grants: cfgChat.grants,
       fileAccess: cfgChat.fileAccess || 'read',
       shellEnabled: !!cfgChat.shellEnabled,
@@ -364,7 +481,8 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
       takeScreenshot: typeof takeScreenshot === 'function'
         ? async () => {
             const shot = await takeScreenshot()
-            if (shot.ok && targetChatId) {
+            // Stopped in the meantime: the picture must not go out with the next message.
+            if (shot.ok && targetChatId && !signal?.aborted) {
               const list = pendingScreenshotsByChat.get(targetChatId) || []
               list.push(shot)
               pendingScreenshotsByChat.set(targetChatId, list)
@@ -387,15 +505,30 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
 
   async function runTurn(userParts, send, chatId) {
     const targetChatId = chatId || history.getOrCreateActiveChat(userData, { preferVisible: true }).id
-    if (activeRuns.has(targetChatId)) {
-      activeRuns.get(targetChatId).abort()
+    activeRuns.get(targetChatId)?.abort()
+    // The person comes first: a check-in on Bloub's own initiative makes way without a word.
+    if (autopilotAbort) {
+      autopilotAbort.abort(REPLACED)
+      autopilotAbort = null
     }
     const ac = new AbortController()
     activeRuns.set(targetChatId, ac)
+    latestRuns.set(targetChatId, ac)
 
+    // A run that was replaced may take a while to notice, for example inside a tool.
+    // Its events carry the same chat id, so they would land in the answer after it.
     const sendWithChatId = (ev) => {
-      send({ ...ev, chatId: targetChatId })
+      if (latestRuns.get(targetChatId) === ac) send({ ...ev, chatId: targetChatId })
     }
+
+    // The run before this one writes down its last results first. In between, a question
+    // would tear a tool call and its result apart, and AI services refuse such a chat.
+    const before = endings.get(targetChatId)
+    let ended
+    const ending = new Promise((resolve) => { ended = resolve })
+    endings.set(targetChatId, ending)
+    if (before) await Promise.race([before, new Promise((resolve) => setTimeout(resolve, 3000))])
+    pendingScreenshotsByChat.delete(targetChatId)
 
     const cfgChat = getCfg().chat
     // Budgets gelten pro Turn ueber alle Hops hinweg
@@ -419,7 +552,14 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
       /* ignore auto title error */
     }
 
+    const pcTurn = await startPcTurn(cfgChat, ac.signal)
+    /** What the model saw of the screen, by tool call. Only for this turn. */
+    const screens = new Map()
+    let picture = null
+
     let hop = 0
+    let refused = 0 // rounds in a row in which every call was over the budget
+    let round = 0
     let assistantText = ''
     let truncated = false
     // Wurde im vorherigen Hop Text gezeigt? Dann beim neuen Text-Segment
@@ -427,14 +567,16 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
     let hadTextSegment = false
     try {
       while (true) {
-        if (hop > 0 && hadTextSegment) {
+        if (round++ > 0 && hadTextSegment) {
           sendWithChatId({ type: 'clear' })
         }
         assistantText = ''
         hadTextSegment = false
         // Budget ausgeschoept? Dann keine Tools mehr anbieten — nur noch Text.
-        const useTools = !!cfgChat.toolsEnabled && budgetState.callsLeft > 0
-        const req = buildNormalizedRequest(budgetedRecords(cfgChat.maxHistoryTurns, targetChatId), useTools, targetChatId)
+        // A model that keeps calling what it does not get has to answer with text too.
+        const useTools = !!cfgChat.toolsEnabled && refused < 2 && (budgetState.callsLeft > 0 || (!!pcTurn?.usable && 'pc'))
+        const req = buildNormalizedRequest(budgetedRecords(cfgChat.maxHistoryTurns, targetChatId), useTools, targetChatId, { pcTurn, screens, picture })
+        picture = null
         const toolCalls = []
 
         let hadError = false
@@ -447,7 +589,6 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
               case 'token':
                 assistantText += ev.text
                 hadTextSegment = true
-                pendingTailByChat.set(targetChatId, true)
                 sendWithChatId({ type: 'token', text: ev.text })
                 break
               case 'tool_call':
@@ -470,6 +611,12 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
         if (ac.signal.aborted) truncated = true
 
         if (toolCalls.length > 0 && !truncated) {
+          // Some servers give every call the same id or none, and the results would get mixed up.
+          const used = new Set(history.loadRecords(userData, 0, targetChatId).flatMap((r) => (r.toolCalls ?? []).map((tc) => tc.id)))
+          for (const tc of toolCalls) {
+            if (!tc.id || used.has(tc.id)) tc.id = `call_${randomUUID().replace(/-/g, '')}`
+            used.add(tc.id)
+          }
           // Assistant-Turn samt Calls persistent machen, dann Tools laufen lassen
           history.appendRecord(userData, { role: 'assistant', content: assistantText, toolCalls }, targetChatId)
 
@@ -480,7 +627,10 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
           // Budgets anwenden: ueberzaehlige Calls werden gar nicht erst
           // ausgefuehrt und bekommen ein Fehler-Ergebnis (der Call selbst ist
           // trotzdem Teil der Konversation, damit das Protokoll konsistent bleibt).
-          const { runnable, skipped } = budgetBatch(toolCalls, budgetState)
+          const pcCalls = toolCalls.filter((tc) => isPcTool(tc.name))
+          const pcRound = pcCalls.length > 0 && !!pcTurn?.usable
+          const { runnable, skipped } = budgetBatch(toolCalls, budgetState, pcTurn)
+          refused = runnable.length === 0 ? refused + 1 : 0
 
           // Kein roher Tool-Name im Chat: die AI schreibt bei jedem Call eine
           // kurze Notiz (note) mit, die UEBER der Antwort gerendert wird.
@@ -504,18 +654,20 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
           // Zustand veraendern:
           //   memory_write  -> read-modify-write auf EINER Memory-Datei
           //   pet_draw_path -> bewegt das Pet-Fenster / malt auf dem Overlay
+          //   pc_*          -> there is one mouse and one keyboard
           const SERIAL_TOOLS = new Set(['memory_write', 'pet_draw_path'])
-          const serial = runnable.filter((tc) => SERIAL_TOOLS.has(tc.name))
-          const parallel = runnable.filter((tc) => !SERIAL_TOOLS.has(tc.name))
+          const inTurn = (tc) => SERIAL_TOOLS.has(tc.name) || isPcTool(tc.name)
+          const serial = runnable.filter(inTurn)
+          const parallel = runnable.filter((tc) => !inTurn(tc))
 
-          const toolCtx = buildToolCtx(cfgChat, targetChatId, sendWithChatId)
+          const toolCtx = buildToolCtx(cfgChat, targetChatId, sendWithChatId, ac.signal, pcTurn)
 
           // Ergebnisse rueckfuehren an die Original-Reihenfolge der Calls
           const results = new Array(toolCalls.length)
           for (const [idx, res] of skipped) results[idx] = res
           const runOne = async (tc, idx) => {
-            const result = await toolsMod.executeTool(tc.name, tc.argsJson, toolCtx)
-            if (!result.ok) {
+            const result = await untilStopped(toolsMod.executeTool(tc.name, tc.argsJson, toolCtx), ac.signal)
+            if (!result.ok && !ac.signal.aborted) {
               sendWithChatId({ type: 'note', text: `⚠ ${(result.content || '').slice(0, 80)}` })
             }
             results[idx] = result
@@ -527,22 +679,40 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
           }
           // Serial-Batch: nacheinander, damit kein Zustand kollidiert
           for (const tc of serial) {
+            if (ac.signal.aborted) break
             await runOne(tc, toolCalls.indexOf(tc))
           }
 
-          // Tool-Ergebnisse in Original-Reihenfolge persistieren
-          for (let i = 0; i < toolCalls.length; i++) {
-            const tc = toolCalls[i]
-            const result = results[i] || { ok: false, content: '(tool not executed)', isError: true }
-            history.appendRecord(userData, {
+          // After its steps the model sees the screen as it is now, without asking for it.
+          // A slow program must not hold up Stop: the results below have to be written before the next message.
+          const seen = pcRound && !ac.signal.aborted ? await untilStopped(pcTurn.afterRound(), ac.signal) : null
+          if (seen && !ac.signal.aborted) {
+            screens.set(pcCalls.at(-1).id, seen.text)
+            if (screens.size > SCREENS_KEPT) screens.delete(screens.keys().next().value)
+            picture = seen.picture
+          }
+
+          // Chat inzwischen geloescht? Schreiben wuerde ihn neu anlegen.
+          if (!history.getChat(userData, targetChatId)) return
+          // Tool-Ergebnisse in Original-Reihenfolge persistieren — in einem Rutsch,
+          // jedes Speichern schreibt den ganzen Chat (samt Bildern) neu.
+          history.appendRecords(userData, toolCalls.map((tc, i) => {
+            const result = results[i] || (ac.signal.aborted ? STOPPED : { ok: false, content: '(tool not executed)', isError: true })
+            return {
               role: 'tool',
               toolCallId: tc.id,
               name: tc.name,
               content: result.content ?? '',
               isError: result.isError
-            }, targetChatId)
+            }
+          }), targetChatId)
+          if (ac.signal.aborted) {
+            history.appendRecord(userData, { role: 'assistant', content: '', truncated: true }, targetChatId)
+            sendWithChatId({ type: 'done', truncated: true })
+            return
           }
-          if (++hop >= MAX_TOOL_HOPS) {
+          if (pcRound) hop = 0
+          else if (++hop >= MAX_TOOL_HOPS) {
             history.appendRecord(userData, { role: 'user', parts: [{ type: 'text', text: '(system note: tool budget exhausted — answer now)' }] }, targetChatId)
             sendWithChatId({ type: 'note', text: '… tool budget reached — answering now' })
           }
@@ -550,19 +720,24 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
         }
 
         // Finaler Text-Turn (oder Abbruch): persistieren + abschliessen
+        if (!history.getChat(userData, targetChatId)) return
         history.appendRecord(userData, {
           role: 'assistant',
           content: assistantText,
           truncated: truncated || undefined
         }, targetChatId)
-        pendingTailByChat.set(targetChatId, truncated)
         sendWithChatId({ type: 'done', truncated, usage: undefined })
         return
       }
     } finally {
+      // Gibt einen opencode-Turn frei, der noch auf ein Tool-Ergebnis wartet
+      ac.abort()
+      pcTurn?.end()
       if (activeRuns.get(targetChatId) === ac) {
         activeRuns.delete(targetChatId)
       }
+      ended()
+      if (endings.get(targetChatId) === ending) endings.delete(targetChatId)
     }
   }
 
@@ -571,6 +746,10 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
       if (activeRuns.has(chatId)) {
         activeRuns.get(chatId).abort()
         activeRuns.delete(chatId)
+      } else if (autopilotAbort) {
+        // Nothing of its own runs in this chat, so what the person sees and stops is a check-in.
+        autopilotAbort.abort()
+        autopilotAbort = null
       }
     } else {
       for (const ac of activeRuns.values()) ac.abort()
@@ -597,10 +776,12 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
    * silent=true: keinerlei Text-Events gehen an den Renderer, nur Tool-
    * Aktionen (Animationen, Zeichnen ...) sind sichtbar.
    */
-  async function runAutopilot(send, { silent = false } = {}) {
+  async function runAutopilot(emit, { silent = false } = {}) {
     if (activeRuns.size > 0 || autopilotAbort) return
     const ac = new AbortController()
     autopilotAbort = ac
+    const replaced = () => ac.signal.reason === REPLACED
+    const send = (ev) => { if (!replaced()) emit(ev) }
     try {
       const cfgChat = getCfg().chat
       const base = buildNormalizedRequest(budgetedRecords(cfgChat.maxHistoryTurns), !!cfgChat.toolsEnabled)
@@ -611,6 +792,8 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
           '(autopilot tick — AUTOMATED check-in. The user did NOT send a message and did NOT ask you to do anything; this is your own periodic self-initiative. ' +
           'Briefly consider whether there is anything genuinely worth doing right now with your tools — something small and helpful, or a playful action (an animation, a little drawing). ' +
           'If yes, do it right away with one or two tool calls. ' +
+          // opencode has one list of tools for everything
+          (provider.usesOpencode(cfgChat) && pcRulesOf(cfgChat) ? 'The pc_ tools do not work in a check-in. ' : '') +
           (silent
             ? 'SILENT MODE: the user must not be disturbed with text — never write user-visible text, act purely through tools, or do nothing.'
             : 'If you write any visible text, make unmistakably clear in a short phrase at the start that this was your own initiative and not an answer to a request (e.g. starting with "(automatisch)" or "nur so von mir aus:"). If there is nothing worth doing, do nothing at all and write no text.') +
@@ -627,7 +810,7 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
         let hadError = false
         await provider.streamChat(
           cfgChat,
-          { system: base.system, messages, tools: base.tools },
+          { ...base, messages },
           ac.signal,
           (ev) => {
             if (ev.type === 'token') {
@@ -641,7 +824,12 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
             }
           }
         )
-        if (hadError || ac.signal.aborted) return
+        if (hadError) return
+        // Stopped by the person: whoever shows this turn has to hear that it is over.
+        if (ac.signal.aborted) {
+          if (!silent) send({ type: 'done', truncated: true })
+          return
+        }
         if (toolCalls.length === 0 || ++hop >= 3) {
           if (!silent) send({ type: 'done', truncated: false })
           return
@@ -649,14 +837,14 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
         if (!silent) send({ type: 'tools' })
         // Budgets auch im Autopilot anwenden
         const { runnable, skipped } = budgetBatch(toolCalls, budgetState)
-        const toolCtx = buildToolCtx(cfgChat, 'default', send)
+        const toolCtx = { ...buildToolCtx(cfgChat, 'default', send, ac.signal), checkIn: true }
         const results = await Promise.all(
-          runnable.map((tc) => toolsMod.executeTool(tc.name, tc.argsJson, toolCtx))
+          runnable.map((tc) => untilStopped(toolsMod.executeTool(tc.name, tc.argsJson, toolCtx), ac.signal))
         )
         messages.push({ role: 'assistant', content: assistantText, toolCalls })
         for (let i = 0; i < toolCalls.length; i++) {
           const result = skipped.get(i) || (results[runnable.indexOf(toolCalls[i])] || { ok: false, content: '(tool not executed)', isError: true })
-          if (!result.ok && !silent) {
+          if (!result.ok && !silent && !ac.signal.aborted) {
             send({ type: 'note', text: `⚠ ${(result.content || '').slice(0, 80)}` })
           }
           messages.push({
@@ -669,17 +857,26 @@ function createChat({ userData, getCfg, onPetAction, takeScreenshot, memoryFileP
         }
       }
     } finally {
+      ac.abort()
       if (autopilotAbort === ac) autopilotAbort = null
+      // Autopilot-Screenshots holt niemand ab: sonst sammeln sie sich bis zum Beenden an.
+      if (!activeRuns.has('default')) pendingScreenshotsByChat.delete('default')
     }
   }
 
-  /** "..." falls waehrend Verstecken noch etwas kam. */
-  function hasPendingTail(chatId) {
-    const targetId = chatId || history.getActiveChatId(userData) || 'default'
-    return !!pendingTailByChat.get(targetId)
-  }
+  opencode.configure({
+    userData,
+    // opencode learns the tools once, when it starts. Whether one may run is decided on every call.
+    getSpec: () => {
+      const rules = pcRulesOf(getCfg().chat)
+      return promptAndTools(!!getCfg().chat.toolsEnabled, {
+        pcTurn: rules && { ...rules, vision: true, usable: true },
+        clock: 'Current Local Date & Time: see the <context> block at the start of the latest message. The app adds that block; the user does not see it.'
+      })
+    }
+  })
 
-  return { runTurn, runAutopilot, abort, isBusy, hasPendingTail, supportsVision }
+  return { runTurn, runAutopilot, abort, isBusy, supportsVision }
 }
 
 module.exports = { createChat, chatDefaults, supportsVision, MAX_TOOL_HOPS }

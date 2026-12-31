@@ -1,8 +1,10 @@
 @import './ui/chrome.css';
-@import './ui/theme.css';
 
 :root {
   --ball-size: 200px;
+  /* Surfaces on the desktop let a little of it through. */
+  --glass: color-mix(in srgb, var(--surface) 96%, transparent);
+  --grip: color-mix(in srgb, var(--text), var(--bg) 48%);
 }
 
 * {
@@ -17,9 +19,12 @@ body {
   height: 100%;
   background: transparent;
   overflow: hidden;
-  font-family: 'Segoe UI', system-ui, sans-serif;
-  color: #e8e6e0;
+  font-family: var(--font);
+  color: var(--text);
 }
+
+/* Nobody sees the hidden pet: stop what runs forever. The rest runs on, JS waits for its end. */
+body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play-state: paused !important; }
 
 #stage {
   position: relative;
@@ -37,11 +42,11 @@ body {
   width: var(--ball-size);
   height: var(--ball-size);
   transform-origin: center center;
+  transition: translate var(--t-spring) var(--spring), scale var(--t-spring) var(--spring);
 }
 
-/* Eigene Compositor-Ebene fuer die elastische Drag-Bewegung. Sie ist bewusst
-   vom Spawn-/Despawn-Transform des Parents getrennt, damit beide Animationen
-   sich nicht gegenseitig ueberschreiben. */
+/* Moves with the drag and wobbles. Its own layer, so it never overwrites the
+   transform of #ball-wrap. */
 #drag-wrap {
   width: 100%;
   height: 100%;
@@ -49,48 +54,12 @@ body {
   will-change: transform;
 }
 
-#ball-wrap.spawn-in {
-  animation: bloubSpawn 0.62s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-}
-
-#ball-wrap.despawn-out {
-  animation: bloubDespawn 0.44s cubic-bezier(0.36, 0, 0.66, -0.56) forwards;
-  pointer-events: none;
-}
-
-@keyframes bloubSpawn {
-  0% {
-    transform: scale(0);
-    opacity: 0;
-  }
-  60% {
-    transform: scale(1.12);
-    opacity: 1;
-  }
-  80% {
-    transform: scale(0.95);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-@keyframes bloubDespawn {
-  0% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  25% {
-    transform: scale(1.18);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(0);
-    opacity: 0;
-  }
-}
+/* Bloub drops in like a rubber ball and takes a breath before it leaves. One
+   curve from start to end: stops in between would make it halt at each of them. */
+#ball-wrap.spawn-in { animation: bloub-in 0.95s var(--bounce); }
+#ball-wrap.despawn-out { animation: bloub-out 0.46s cubic-bezier(0.45, 0, 0.75, -0.5) forwards; pointer-events: none; }
+@keyframes bloub-in { from { transform: scale(0); opacity: 0; } }
+@keyframes bloub-out { to { transform: scale(0); opacity: 0; } }
 
 #bot {
   width: 100%;
@@ -105,1011 +74,265 @@ body {
 
 /* -------------------------------------------------------- edit button */
 
+/* Same surface as every floating control around the ball */
 #edit {
   position: absolute;
   top: -6px;
   right: -6px;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: rgba(17, 19, 24, 0.92);
-  color: #e8e6e0;
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--round);
+  background: var(--surface);
+  color: var(--text-2);
   cursor: pointer;
   opacity: 0;
-  transform: scale(0.7);
-  transition: opacity 0.18s ease, transform 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
-  padding: 0;
+  scale: 0.8;
+  transition: opacity var(--t-fade) var(--ease), scale var(--t-fade) var(--ease), background var(--t-fast) ease, color var(--t-fast) ease;
 }
+#edit svg { width: 16px; height: 16px; }
+#edit:hover { background: var(--hover); color: var(--text); }
+#ball-wrap:hover #edit, body.settings-open #edit, #edit:focus-visible { opacity: 1; scale: 1; }
 
-#edit:hover {
-  background: rgba(91, 140, 255, 0.35);
-  box-shadow: 0 0 12px rgba(91, 140, 255, 0.5);
-}
-
-#edit svg {
-  width: 12px;
-  height: 12px;
-}
-
-#ball-wrap:hover #edit,
-body.settings-open #edit {
-  opacity: 1;
-  transform: scale(1);
-}
-
-/* Update verfuegbar: Edit-Button wird blau + leuchtet */
-#edit.update-available {
-  border-color: rgba(64, 150, 255, 0.75);
-  background: rgba(37, 99, 235, 0.95);
-  color: #ffffff;
-  box-shadow: 0 0 14px rgba(59, 130, 246, 0.85), 0 0 4px rgba(59, 130, 246, 0.9);
-}
-
-#edit.update-available:hover {
-  background: rgba(37, 99, 235, 1);
-  box-shadow: 0 0 20px rgba(59, 130, 246, 1);
-}
+/* A new version is waiting */
+#edit.update-available { background: var(--accent); color: var(--on-accent); }
+#edit.update-available:hover { background: var(--accent-hover); }
 
 /* ---------------------------------------------------------- chat-dock */
 
 /*
- * Das Dock schwebt unter dem Ball, im selben Fenster — kein eigener
- * Hintergrund, nur die Eingabe-Pill und der Text. Sichtbarkeit steuert main.
+ * The dock floats below the ball in the same window: first the bar, which never
+ * moves, then files, notes and the answer. Everything in it has a surface, loose
+ * text could not be read on every wallpaper. The height is capped to the room
+ * below the ball; longer answers scroll in #reply-scroll.
  */
 #chat-dock {
   position: absolute;
   top: calc(50% + var(--ball-size) * .35 + 14px);
   left: 50%;
-  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
   width: min(340px, calc(100vw - 32px));
-  /*
-   * Hartes Limit: der Dock darf NIE in den Bloub hineinwachsen. Die Hoehe
-   * ist auf den Platz unter dem Ball beschraenkt (Fensterhoehe minus
-   * Dock-Top minus Rand) — alles darueber laeuft in #reply-scroll.
-   */
-  max-height: calc(
-    100vh - (50% + var(--ball-size) * .35 + 14px) - 14px
-  );
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  animation: dockIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  max-height: calc(100vh - (50% + var(--ball-size) * .35 + 14px) - 4px);
+  transform: translateX(-50%);
   transform-origin: top center;
-}
-
-#chat-dock.closing {
-  animation: dockOut 0.16s cubic-bezier(0.4, 0, 1, 1) forwards;
-  pointer-events: none;
-}
-
-#chat-dock.hidden {
-  display: none;
-}
-
-@keyframes dockIn {
-  from {
-    opacity: 0;
-    transform: translateX(-50%) translateY(-6px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0) scale(1);
-  }
-}
-
-@keyframes dockOut {
-  from {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translateX(-50%) translateY(-6px) scale(0.96);
-  }
-}
-
-#chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px;
-}
-
-#chip-row:empty {
-  display: none;
-}
-
-/*
- * Aktivitaets-Notizen der AI: kurze Captions (z. B. "adding a little life ✨")
- * UEBER der Antwort, dezent kleiner — niemals Teil der Antwort selbst.
- */
-#note-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 3px 8px;
-}
-
-#note-row:empty {
-  display: none;
-}
-
-.note-line {
-  font-size: 10.5px;
-  line-height: 1.5;
-  color: var(--color-text-dim);
-  font-style: italic;
-  letter-spacing: 0.01em;
-  animation: noteIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@keyframes noteIn {
-  from {
-    opacity: 0;
-    transform: translateY(-3px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.note-out {
-  animation: noteOut 0.25s cubic-bezier(0.4, 0, 1, 1) forwards;
-  pointer-events: none;
-}
-
-@keyframes noteOut {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-}
-
-/*
- * Chips sind BLOSSER TEXT: kein Hintergrund, keine Umrandung — die Frage
- * und Anhaenge erscheinen als dezente Zeile ueber der Antwort.
- */
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  color: var(--color-text-dim);
-  font-size: 11px;
-  line-height: 1.5;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.chip .chip-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.chip.clickable {
-  cursor: pointer;
-}
-
-.chip.clickable:hover {
-  color: var(--color-text);
-}
-
-.chip .shield {
-  border: none;
-  background: none;
-  padding: 0;
-  cursor: pointer;
-  font-size: 10.5px;
-  opacity: 0.45;
-}
-
-.chip .shield.on {
   opacity: 1;
+  animation: dock-in var(--t-spring) var(--spring);
+  transition: width var(--t-spring) var(--spring), opacity var(--t-fade) var(--ease), display var(--t-fade) allow-discrete;
 }
+#chat-dock.closing { animation: dock-out var(--t-fade) ease-in forwards; pointer-events: none; }
+@keyframes dock-in { from { opacity: 0; translate: 0 -6px; scale: 0.96; } }
+@keyframes dock-out { to { opacity: 0; translate: 0 -6px; scale: 0.96; } }
 
-/* ---------------------------------------- antwort: nur text + glimmer */
+#chat-dock :is(#reply, #chip-row) { margin-top: 8px; }
 
-#reply {
-  position: relative;
-  width: 100%;
-  /* Antwort waechst, aber scrollt, sobald der Dock voll ist — Input nie abgeschnitten */
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  transition: opacity 0.5s ease;
-}
+/* On the card of the introduction there is only him. The bar comes back once he is on the
+   desktop, or when someone talks to him already. */
+.on-card #chat-dock:not(:has(#reply:not(.hidden), #mic-row:not(.hidden), #voice-row:not(.hidden))) { display: none; opacity: 0; }
+.on-card #edit { display: none; }
 
-/* Antwort sanft ausfaden, bevor sie (bei neuem Segment oder Archivieren) entfernt wird. */
-#reply.fade-out {
-  opacity: 0;
-}
+/* What Bloub is doing and what is attached. Both stay small, the answer needs the room. */
+#chip-row { display: flex; flex: none; flex-wrap: wrap; justify-content: center; gap: 4px; max-height: 62px; overflow: hidden auto; scrollbar-width: none; }
+#chip-row:empty { display: none; }
+/* One note at a time: the next one takes the place of the last. The row opens and closes
+   with a curve, so the answer below never jumps. */
+#note-row { display: grid; flex: none; grid-template-rows: minmax(0, 0fr); justify-items: center; overflow: hidden; transition: grid-template-rows var(--t-move) var(--ease), margin-top var(--t-move) var(--ease); }
+#note-row > * { grid-area: 1 / 1; }
+#note-row:has(.note-line:not(.note-out)) { grid-template-rows: minmax(0, 1fr); margin-top: 8px; }
+/* Answer and draft need the room more than the note. */
+#chat-dock:has(#reply:not(.hidden)):has(.filled) #note-row { grid-template-rows: minmax(0, 0fr); margin-top: 0; }
+#chat-dock:has(#reply:not(.hidden)) #chat-input { max-height: 50px; }
+#chat-dock:has(#reply:not(.hidden)) #chip-row { max-height: 28px; }
+#chat-dock:has(#reply:not(.hidden)) .note-line { -webkit-line-clamp: 1; }
+.note-line, .chip { max-width: 100%; padding: 4px 12px; border-radius: var(--radius-sm); background: var(--glass); color: var(--text-2); font-size: 12px; line-height: 18px; animation: note-in var(--t-spring) var(--spring); }
+.note-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.note-out { animation: note-out var(--t-move) ease-in forwards; pointer-events: none; }
+@keyframes note-in { from { opacity: 0; translate: 0 6px; scale: 0.92; } }
+/* The start is written down because .leaving is already at 0. */
+@keyframes note-out { from { opacity: 1; } to { opacity: 0; translate: 0 -8px; } }
 
-#reply.hidden {
-  display: none;
-}
+.chip { display: inline-flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
+.chip > svg, .chip-btn { flex: none; }
+.chip .chip-name { overflow: hidden; text-overflow: ellipsis; }
+.chip.clickable { cursor: pointer; }
+.chip.clickable:hover { color: var(--text); }
+.chip-btn { display: grid; place-items: center; width: 22px; height: 22px; margin: -2px -4px -2px 0; padding: 0; border: 0; border-radius: var(--round); background: transparent; color: var(--text-3); cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease; }
+.chip-btn:hover, .chip-btn.on { background: var(--hover); color: var(--text); }
 
-#reply-close,
-#reply-audio {
+/* ------------------------------------------------------------- answer */
+
+#reply { position: relative; display: flex; flex: 0 1 auto; flex-direction: column; width: 100%; min-height: 0; margin-bottom: 32px; border-radius: var(--radius); background: var(--glass); opacity: 1; transform-origin: top center; transition: opacity var(--t-move) var(--ease), translate var(--t-spring) var(--spring), scale var(--t-spring) var(--spring); }
+@starting-style { #reply { opacity: 0; translate: 0 -10px; scale: 0.94; } }
+#reply.fade-out { opacity: 0; }
+
+/* Below the card, so that they never cover the text. They wait a moment before they go,
+   long enough for the mouse to cross the gap. */
+#reply-close, #reply-audio {
   position: absolute;
-  top: -8px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(18, 20, 26, 0.88);
-  color: var(--color-text-dim);
-  font-size: 10.5px;
-  line-height: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  transform: scale(0.85);
-  transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+  top: calc(100% + 4px);
   z-index: 15;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-}
-
-#reply-close {
-  right: -2px;
-}
-
-#reply-audio {
-  right: 22px;
-}
-
-#reply:hover #reply-close,
-#reply:hover #reply-audio:not(:disabled),
-#reply-audio.playing,
-#reply-audio.loading {
-  opacity: 1;
-  pointer-events: auto;
-  transform: scale(1);
-}
-
-#reply-close:hover,
-#reply-audio:hover {
-  background: rgba(255, 255, 255, 0.18);
-  color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.32);
-  transform: scale(1.12);
-}
-
-#reply-audio:disabled {
-  display: none;
-}
-
-#reply-audio.playing {
-  color: #93c5fd;
-  border-color: rgba(147, 197, 253, 0.55);
-  background: rgba(37, 99, 235, 0.32);
-}
-
-#reply-audio.loading svg {
-  animation: reply-audio-pulse 0.85s ease-in-out infinite alternate;
-}
-
-@keyframes reply-audio-pulse {
-  from { opacity: 0.35; }
-  to { opacity: 1; }
-}
-
-#reply-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 4px 10px;
-  font-size: 13px;
-  line-height: 1.55;
-  text-align: center;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 8px rgba(0, 0, 0, 0.5);
-  overscroll-behavior: contain;
-}
-
-#reply-scroll.can-scroll-top.can-scroll-bottom {
-  mask-image: linear-gradient(to bottom, transparent 0px, black 16px, black calc(100% - 16px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, black 16px, black calc(100% - 16px), transparent 100%);
-}
-
-#reply-scroll.can-scroll-top:not(.can-scroll-bottom) {
-  mask-image: linear-gradient(to bottom, transparent 0px, black 16px, black 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, black 16px, black 100%);
-}
-
-#reply-scroll.can-scroll-bottom:not(.can-scroll-top) {
-  mask-image: linear-gradient(to bottom, black 0%, black calc(100% - 16px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, black 0%, black calc(100% - 16px), transparent 100%);
-}
-
-#reply-scroll::-webkit-scrollbar {
-  width: 7px;
-}
-
-#reply-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-#reply-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: var(--radius-pill);
-  background-clip: content-box;
-}
-
-/*
- * Der Glimmer: Gradient-Sweep von links nach rechts ueber background-clip:
- * text — GPU-komponiert, keine JS-Arbeit pro Frame. Kinder erben die
- * Transparenz, sonst brechen strong/em/code den Effekt.
- */
-.glimmer {
-  background: linear-gradient(90deg, #4a4a4c 25%, #f0efec 50%, #4a4a4c 75%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: glimmerSweep 1.4s linear infinite;
-}
-
-.glimmer * {
-  color: transparent !important;
-  background: none !important;
-  box-shadow: none !important;
-}
-
-@keyframes glimmerSweep {
-  from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: -200% 0;
-  }
-}
-
-#reply-body.error {
-  color: var(--color-danger);
-}
-
-.md-lite p {
-  margin: 0 0 0.45em;
-}
-
-.md-lite p:last-child {
-  margin-bottom: 0;
-}
-
-.md-lite code {
-  font-family: Consolas, 'Cascadia Mono', monospace;
-  font-size: 11.5px;
-  padding: 0 4px;
-  border-radius: 4px;
-  background: rgba(120, 130, 170, 0.18);
-}
-
-.md-lite pre {
-  margin: 0.35em auto;
-  padding: 6px 8px;
-  background: rgba(5, 5, 8, 0.78);
-  border-radius: var(--radius-md);
-  overflow-x: auto;
-  text-align: left;
-  /* Duene, dunkle Scrollbar statt der komplett weissen Standard-Leiste */
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
-}
-
-.md-lite pre::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
-}
-
-.md-lite pre::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.md-lite pre::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.18);
-  border-radius: var(--radius-pill);
-  background-clip: content-box;
-}
-
-.md-lite pre code {
-  background: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  white-space: pre;
-}
-
-/*
- * Strukturierte Antworten im Dock: Listen, Zitate, Tabellen und Code
- * linksbuendig, damit sie trotz zentriertem Antworttext lesbar bleiben.
- */
-.md-lite .md-h {
-  margin: 0.55em 0 0.3em;
-  font-size: 13.5px;
-  font-weight: 650;
-}
-
-.md-lite > .md-h:first-child {
-  margin-top: 0;
-}
-
-.md-lite ul,
-.md-lite ol,
-.md-lite blockquote,
-.md-table-wrap {
-  text-align: left;
-}
-
-.md-lite ul,
-.md-lite ol {
-  display: inline-block;
-  max-width: 100%;
-  margin: 0 0 0.45em;
-  padding-left: 18px;
-}
-
-.md-lite li {
-  margin: 2px 0;
-}
-
-.md-lite li > ul,
-.md-lite li > ol {
-  display: block;
-  margin: 2px 0 0;
-}
-
-.md-lite li.md-task {
-  list-style: none;
-  margin-left: -16px;
-}
-
-.md-lite .md-task-box {
-  display: inline-block;
-  width: 11px;
-  height: 11px;
-  margin-right: 6px;
-  border: 1px solid currentColor;
-  border-radius: 3px;
-  font-size: 9px;
-  line-height: 10px;
-  text-align: center;
-}
-
-.md-lite blockquote {
-  margin: 0 0 0.45em;
-  padding-left: 9px;
-  border-left: 2px solid rgba(255, 255, 255, 0.25);
-}
-
-.md-lite hr {
-  margin: 0.6em 0;
   border: 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.18);
-}
-
-.md-lite a.md-link {
-  color: #9cc2ff;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  border-radius: var(--round);
+  background: var(--glass);
+  color: var(--text-2);
   cursor: pointer;
-}
-
-.md-table-wrap {
-  margin: 0.35em 0;
-  overflow-x: auto;
-}
-
-.md-lite table {
-  margin: 0 auto;
-  border-collapse: collapse;
-  font-size: 11.5px;
-  background: rgba(5, 5, 8, 0.6);
-}
-
-.md-lite th,
-.md-lite td {
-  padding: 3px 8px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.md-code {
-  margin: 0.35em 0;
-  overflow: hidden;
-  border-radius: var(--radius-md);
-  background: rgba(5, 5, 8, 0.78);
-  text-align: left;
-  text-shadow: none;
-}
-
-.md-code-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 2px 4px 0 8px;
-  font-size: 10px;
-  color: var(--color-text-dim);
-}
-
-.md-code-copy {
-  padding: 2px 6px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: inherit;
-  font-size: 10px;
-  cursor: pointer;
-}
-
-.md-code-copy:hover {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.md-lite .md-code pre {
-  margin: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-#reply-body.error .error-title {
-  display: block;
-  font-weight: 600;
-}
-
-#reply-body.error .error-hint {
-  display: block;
-  font-size: 11.5px;
-  opacity: 0.85;
-}
-
-.status-line {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text-dim);
-  letter-spacing: 0.02em;
-  padding: 4px 0;
-}
-
-.truncated-note {
-  display: block;
-  margin-top: 3px;
-  font-size: 10px;
-  color: var(--color-text-dim);
-}
-
-/* --------------------------------------------------- eingabe-pill */
-
-#input-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  flex: 0 0 auto;
-  transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-#input-row.sending {
   opacity: 0;
-  transform: translateY(-6px) scale(0.96);
-  pointer-events: none;
+  scale: 0.7;
+  visibility: hidden;
+  transition: opacity var(--t-fade) var(--ease) 0.25s, scale var(--t-spring) var(--spring) 0.25s, visibility var(--t-fade) 0.25s, background var(--t-fast) ease, color var(--t-fast) ease;
 }
+#reply-close { right: 8px; }
+#reply-audio { right: 40px; }
+#reply:hover :is(#reply-close, #reply-audio:not(:disabled)), :root.tabbing #reply :is(#reply-close, #reply-audio:not(:disabled)), #reply-audio:is(.playing, .loading) { opacity: 1; scale: 1; visibility: visible; transition-delay: 0s; }
+:is(#reply-close, #reply-audio):hover { background: var(--active); color: var(--text); }
+#reply-audio:disabled { display: none; }
+#reply-audio.playing { background: var(--accent); color: var(--on-accent); }
+#reply-audio.loading svg { animation: breathe 0.85s ease-in-out infinite alternate; }
+@keyframes breathe { from { opacity: 0.35; } }
 
-#input-row.collapsed {
-  display: none;
+#reply-scroll { flex: 1 1 auto; min-height: 0; margin-right: 4px; padding: 11px 6px 11px 18px; overflow: hidden auto; scrollbar-gutter: stable; font-size: 13px; line-height: 1.55; text-align: center; overscroll-behavior: contain; }
+
+/* Thinking: a sweep of light over the text. Children inherit the transparency,
+   otherwise strong, em and code would break it. */
+/* chat.ts holds this animation and moves it on about 30 times a second: running freely it
+   paints with every picture of the monitor. */
+.glimmer { background: linear-gradient(90deg, var(--active) 25%, var(--text) 50%, var(--active) 75%) 0 0 / 200% 100%; background-clip: text; color: transparent; animation: glimmer 1.6s var(--ease-loop) infinite; }
+@media (prefers-reduced-motion: no-preference) {
+  .glimmer * { background: none !important; color: transparent !important; }
 }
+@keyframes glimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
-#input-row.hidden {
-  display: none;
-}
+#reply-body.error { color: var(--danger-soft); }
+#reply-body.error .error-title { display: block; font-weight: 600; }
+#reply-body.error .error-hint { display: block; color: var(--text-2); font-size: 12px; }
+.status-line { font-weight: 500; }
 
-/*
- * Schwarze Pill-Eingabe. scrollbar aus + resize none: KEINE nativen Pfeile,
- * das Auto-Wachsen uebernimmt chat.ts.
- */
-#chat-input {
-  flex: 1;
-  resize: none;
-  overflow-x: hidden;
-  overflow-y: auto;
-  min-height: 40px;
-  height: 40px;
-  max-height: 90px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  border-radius: 20px;
-  background: var(--color-input);
-  color: var(--color-text);
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 1.5;
-  padding: 9px 14px;
-  outline: none;
-  -webkit-user-select: text;
-  user-select: text;
-  -webkit-appearance: none;
-  appearance: none;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
-}
+/* Structured answers read left aligned, even though short ones are centred. */
+.md-lite p { margin: 0 0 0.45em; }
+.md-lite :is(p, blockquote > *):last-child { margin-bottom: 0; }
+.md-lite .md-h { margin: 0.55em 0 0.3em; font-size: 13.5px; font-weight: 650; }
+.md-lite > .md-h:first-child { margin-top: 0; }
+.md-lite :is(ul, ol, blockquote), .md-table-wrap, .md-code, .md-lite pre { text-align: left; }
+.md-lite :is(ul, ol) { display: inline-block; max-width: 100%; margin: 0 0 0.45em; padding-left: 18px; }
+.md-lite li { margin: 2px 0; }
+.md-lite li > :is(ul, ol) { display: block; margin: 2px 0 0; }
+.md-lite li.md-task { margin-left: -18px; list-style: none; }
+.md-lite .md-task-box { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-right: 6px; border-radius: var(--round); background: var(--active); vertical-align: -3px; }
+.md-lite .done > .md-task-box { background: var(--accent); }
+.md-lite .md-task-box svg { stroke-width: 3; }
+.md-lite blockquote { margin: 0 0 0.45em; padding: 8px 14px; border-radius: var(--radius-sm); background: var(--bg); color: var(--text-2); }
+.md-lite hr { width: 32px; height: 4px; margin: 0.8em auto; border: 0; border-radius: var(--round); background: var(--active); }
+.md-lite a.md-link { color: var(--accent-soft); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.md-lite code { padding: 0 4px; border-radius: var(--radius-sm); background: var(--raised); font-family: var(--mono); font-size: 11.5px; }
+.md-lite pre { margin: 0; padding: 6px 14px 10px; overflow-x: auto; }
+.md-lite pre code { padding: 0; background: none; white-space: pre; }
+.md-table-wrap { margin: 0.35em 0; overflow: hidden; border-radius: var(--radius-sm); background: var(--bg); }
+.md-table-scroll { overflow-x: auto; }
+.md-lite table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.md-lite :is(th, td) { padding: 6px 14px; }
+.md-lite tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--raised) 45%, transparent); }
+.md-code { margin: 0.35em 0; overflow: hidden; border-radius: var(--radius-sm); background: var(--bg); }
+.md-code-head { display: flex; align-items: center; justify-content: space-between; padding: 5px 5px 0 14px; color: var(--text-3); font-size: 11px; }
+.md-code-copy { padding: 3px 8px; border: 0; border-radius: var(--round); background: none; color: inherit; font-size: 11px; cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease; }
+.md-code-copy:hover { background: var(--hover); color: var(--text); }
 
-/* Eingabe-Scrollbar: dezent dunkel, nicht weiss — passt zum dunklen Theme */
-#chat-input::-webkit-scrollbar {
-  width: 5px;
-}
+/* ------------------------------------------------- the bar under the ball */
 
-#chat-input::-webkit-scrollbar-track {
-  background: transparent;
-}
+.pet-dock-content { display: flex; flex-direction: column; min-height: 0; max-height: 450px; opacity: 1; transform-origin: top center; transition: max-height var(--t-move) var(--ease), opacity var(--t-fade) var(--ease), translate var(--t-spring) var(--spring), scale var(--t-spring) var(--spring); }
+#chat-dock.pet-compact { width: 32px; }
+#chat-dock.pet-compact .pet-dock-content { max-height: 0; overflow: hidden; opacity: 0; translate: 0 -6px; scale: 0.7; pointer-events: none; }
 
-#chat-input::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-}
+/* Mouse is away: only a small grip stays. Mid grey, so it shows on light and dark wallpapers. */
+.pet-dock-mini { position: absolute; top: 0; left: 50%; width: 30px; height: 7px; padding: 0; border: 0; border-radius: var(--round); background: var(--grip); opacity: 0; transform: translateX(-50%); scale: 0.5; pointer-events: none; transition: opacity var(--t-fade) var(--ease), scale var(--t-spring) var(--spring); }
+#chat-dock.pet-compact .pet-dock-mini { opacity: 1; scale: 1; pointer-events: auto; }
+.pet-dock-mini::before { position: absolute; inset: -12px; content: ''; }
 
-#chat-input::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
-}
+/* One bar for writing, talking, stopping and recording. Small while idle, as
+   wide as the answer while it is in use. Only the row inside changes. */
+#pet-bar { flex: none; align-self: center; width: 236px; max-width: 100%; padding: 5px; overflow: hidden; border-radius: var(--radius); background: var(--glass); transition: width var(--t-spring) var(--spring); }
+#pet-bar:has(#chat-input:focus, .filled, #mic-row:not(.hidden), #voice-row:not(.hidden)),
+#chat-dock:has(#reply:not(.hidden)) #pet-bar { width: 100%; }
 
-#chat-input::-webkit-scrollbar {
-  display: none;
-}
+.bar-row { display: flex; align-items: center; gap: 2px; min-height: 32px; }
+#input-row { align-items: flex-end; cursor: text; }
 
-/* Fokus bleibt schwarz/grau — KEIN blauer Saum */
-#chat-input:focus {
-  border-color: rgba(255, 255, 255, 0.22);
-  outline: none;
-}
-
-#chat-input::placeholder {
-  color: var(--color-text-dim);
-}
-
-/* Eigener Hold-to-talk-Control: bewusst kein natives Mikrofon-Widget. */
-#mic-hold {
+.bar-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   padding: 0;
-  border-radius: 50%;
-  border: 1px solid rgba(147, 197, 253, 0.2);
-  background: rgba(30, 41, 59, 0.82);
-  color: #a9c8ff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: grab;
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
-  transition: transform 0.14s ease, color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
-}
-
-#mic-hold:hover,
-#mic-hold:focus-visible {
-  color: #ffffff;
-  border-color: rgba(147, 197, 253, 0.48);
-  background: rgba(37, 99, 235, 0.38);
-  outline: none;
-  transform: scale(1.06);
-}
-
-#mic-hold:active,
-#mic-hold.holding {
-  cursor: grabbing;
-  color: #ffffff;
-  border-color: rgba(252, 165, 165, 0.65);
-  background: rgba(239, 68, 68, 0.55);
-  transform: scale(0.92);
-}
-
-/* Runder Send-Knopf in der gewaehlten Bloub-Farbe (setzt chat.ts) */
-#send {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: #16203a;
-  color: #e8e6e0;
-  font-size: 14px;
-  line-height: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-  transition: transform 0.12s ease, filter 0.12s ease;
-}
-
-#send:hover {
-  filter: brightness(1.2);
-  transform: scale(1.06);
-}
-
-/* ------------------------------------------------- context menu */
-
-#pet-menu {
-  position: absolute;
-  z-index: 1000;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px;
-  min-width: 148px;
-  max-height: calc(100% - 24px);
-  overflow-y: auto;
-  background: #292929;
-  border: 1px solid #404040;
-  border-radius: 12px;
-  box-shadow: 0 12px 32px #0006, 0 2px 6px #0003;
-  user-select: none;
-}
-#pet-menu.hidden { display: none; }
-.pet-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 28px;
-  padding: 4px 8px;
-  border: none;
-  border-radius: 11px;
+  border: 0;
+  border-radius: var(--round);
   background: transparent;
-  color: #ededed;
-  font: 400 13px/1.4 "Segoe UI", system-ui, sans-serif;
-  text-align: left;
+  color: var(--text-2);
   cursor: pointer;
-  transition: background 120ms ease;
+  transition: background var(--t-fast) ease, color var(--t-fast) ease, scale var(--t-fast) var(--ease);
 }
-.pet-menu-item:hover { background: #3a3a3a; }
-.pet-menu-item:focus-visible { outline: 2px solid #7aaaff; outline-offset: -2px; background: #3a3a3a; }
-.pet-menu-item.danger { color: #ededed; }
-.pet-menu-item.danger:hover { background: #443132; color: #ffc0c0; }
-.pet-menu-icon { width: 14px; height: 14px; flex-shrink: 0; opacity: .85; }
-.pet-menu-separator { height: 1px; margin: 3px 8px; background: #414141; }
+.bar-btn:hover { background: var(--hover); color: var(--text); }
+#send[data-action='send'] { background: var(--accent); color: var(--on-accent); }
+#send[data-action='send']:hover { background: var(--accent-hover); }
+#send[data-action='stop'] { background: var(--hover); color: var(--text); }
+#send[data-action='stop']:hover { background: var(--active); }
+
+/* chat.ts grows the field with its text. */
+#chat-input { flex: 1; min-width: 0; height: 32px; min-height: 32px; max-height: 90px; padding: 7px 4px 7px 9px; border: 0; outline: none; background: transparent; color: var(--text); font: 13px/18px var(--font); resize: none; overflow: hidden auto; scrollbar-width: none; -webkit-user-select: text; user-select: text; transition: height var(--t-fade) var(--ease); }
+#chat-input::-webkit-scrollbar { display: none; }
+#chat-input::placeholder { color: var(--text-3); }
+
+.bar-status { flex: 1; min-width: 0; padding: 7px 9px; color: var(--text); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+
+/* Push-to-talk. The bars follow the real voice, chat.ts sets their height. */
+#mic-meter { display: flex; align-items: center; justify-content: center; gap: 2px; flex: none; width: 32px; height: 32px; border-radius: var(--round); background: var(--active); color: var(--text-2); transition: background var(--t-fade) ease, color var(--t-fade) ease; }
+#mic-meter i { width: 3px; height: 4px; border-radius: var(--round); background: currentColor; transition: height var(--t-fast) var(--ease); }
+#mic-row[data-state='live'] #mic-meter { background: var(--danger-tint); color: var(--danger-soft); }
+#mic-row[data-state='transcribing'] #mic-meter { background: var(--accent-tint); color: var(--accent-soft); }
+#mic-row[data-state='transcribing'] #mic-meter i { animation: transcribe 0.78s ease-in-out infinite alternate; }
+#mic-meter i:nth-child(even) { animation-delay: -0.26s; }
+#mic-meter i:nth-child(3) { animation-delay: -0.52s; }
+@keyframes transcribe { from { height: 4px; opacity: 0.45; } to { height: 18px; opacity: 1; } }
+
+/* Live voice. The orb follows the actual sound. */
+.voice-orb-space { display: grid; place-items: center; flex: none; width: 32px; height: 32px; }
+.voice-orb { --voice-level: 0; display: block; width: 14px; height: 14px; border-radius: 50%; background: var(--text); scale: calc(1 + var(--voice-level) * 0.9); transition: background var(--t-move) ease; }
+#voice-row[data-state='speaking'] .voice-orb { background: var(--accent-soft); }
+#voice-row[data-state='connecting'] .voice-orb { animation: voice-breathe 1.4s ease-in-out infinite; }
+#voice-row[data-state='error'] .voice-orb { background: var(--danger-soft); }
+@keyframes voice-breathe { 50% { opacity: 0.4; transform: scale(0.85); } }
+.voice-mute[aria-pressed='true'] { background: var(--hover); color: var(--text); }
+.voice-end { color: var(--danger-soft); }
+.voice-end:hover { background: var(--danger-tint); color: var(--danger-soft); }
+#chat-dock.voice-active :is(#reply, #chip-row, #note-row) { display: none; }
+
+/* -------------------------------------------------------- pet menu */
+
+/* Surface and rows look like .menu in ui/chrome.css. */
+#pet-menu { position: absolute; z-index: 1000; display: flex; flex-direction: column; min-width: 168px; }
 
 /* -------------------------------------------------- monitor-id tag */
 
-/* Kleine Monitor-Kennung, die am (globalen) Cursor klebt. Ist der Cursor auf
-   einem anderen Monitor, klemmt sie sich an den Fensterrand in seine Richtung.
-   Rein dekorativ: kein Klick-Ziel, kein Drag-Target. */
-.display-tag {
-  position: absolute;
-  z-index: 5;
-  pointer-events: none;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(10, 10, 14, 0.72);
-  color: #e8e6e0;
-  font-family: 'Cascadia Mono', 'Consolas', monospace;
-  font-size: 11px;
-  line-height: 1.4;
-  letter-spacing: 0.04em;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-  transition: opacity 0.25s ease;
-}
-
-.display-tag.hidden {
-  opacity: 0;
-}
-
-/* -------------------------------------------- push-to-talk mikro-zustand */
-
-/* Waehrend der Aufnahme ersetzt das animierte runde Mikro die Eingabezeile. */
-#mic-row {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  flex: 0 0 auto;
-  width: 100%;
-  padding: 6px 0 12px;
-}
-
-/* Der Aufnahmebereich wird per Zustandsklasse gesteuert. Ohne diese explizite
-   Regel blieb er trotz `hidden` als "Transcribing…" sichtbar. */
-#mic-row.hidden {
-  display: none;
-}
-
-#mic-btn {
-  --lvl: 0;
-  position: relative;
-  width: 54px;
-  height: 54px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(37, 99, 235, 0.35);
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: visible;
-  box-shadow: 0 4px 18px rgba(37, 99, 235, 0.35);
-}
-
-/* Lautstaerke-Kreis: die Animation wird nur aktiv, wenn gesprochen wird.
-   --lvl (0..1) steuert Groesse und Farbe => reagiert auf die echte Stimme. */
-#mic-btn::after {
-  content: '';
-  position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  border: 2px solid rgba(96, 165, 250, 0.6);
-  opacity: calc(0.2 + var(--lvl, 0) * 0.8);
-  transform: scale(calc(1 + var(--lvl, 0) * 0.35));
-  transition: transform 0.08s linear, opacity 0.08s linear;
-}
-
-#mic-level {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  opacity: 0;
-  transform: scale(0.75);
-  transition: opacity 0.16s ease, transform 0.16s ease;
-  z-index: 2;
-}
-
-#mic-level span {
-  width: 3px;
-  height: 5px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #ffffff 0%, #bfdbfe 100%);
-  box-shadow: 0 0 7px rgba(191, 219, 254, 0.55);
-  transition: height 0.07s linear;
-}
-
-#mic-icon {
-  position: relative;
-  z-index: 1;
-  transition: opacity 0.16s ease, transform 0.16s ease;
-}
-
-#mic-btn.live #mic-level,
-#mic-row.transcribing #mic-level {
-  opacity: 1;
-  transform: scale(1);
-}
-
-#mic-btn.live #mic-icon,
-#mic-row.transcribing #mic-icon {
-  opacity: 0.1;
-  transform: scale(0.72);
-}
-
-#mic-row.speaking #mic-btn {
-  background: rgba(37, 99, 235, 0.6);
-}
-
-/* Aufnahme laeuft: roter "rec"-Ton + pegelgesteuerte Wellenform. */
-#mic-btn.live {
-  background: rgba(239, 68, 68, 0.45);
-  border-color: rgba(252, 165, 165, 0.55);
-  box-shadow: 0 4px 18px rgba(239, 68, 68, 0.4);
-  animation: mic-live-pulse 1.6s ease-in-out infinite;
-}
-
-#mic-row.transcribing #mic-btn {
-  background: rgba(37, 99, 235, 0.42);
-  border-color: rgba(147, 197, 253, 0.5);
-  box-shadow: 0 4px 22px rgba(37, 99, 235, 0.42);
-}
-
-#mic-row.transcribing #mic-level span {
-  animation: mic-transcribing-wave 0.78s ease-in-out infinite alternate;
-}
-
-#mic-row.transcribing #mic-level span:nth-child(2),
-#mic-row.transcribing #mic-level span:nth-child(4) {
-  animation-delay: -0.26s;
-}
-
-#mic-row.transcribing #mic-level span:nth-child(3) {
-  animation-delay: -0.52s;
-}
-
-#mic-row.speaking #mic-btn.live {
-  background: rgba(239, 68, 68, 0.7);
-}
-
-@keyframes mic-live-pulse {
-  0%,
-  100% {
-    box-shadow: 0 4px 18px rgba(239, 68, 68, 0.4);
-  }
-  50% {
-    box-shadow: 0 4px 26px rgba(239, 68, 68, 0.65);
-  }
-}
-
-@keyframes mic-transcribing-wave {
-  from { height: 5px; opacity: 0.45; }
-  to { height: 23px; opacity: 1; }
-}
+/* Sticks to the cursor. On another monitor it clamps to the window edge. */
+.display-tag { position: absolute; z-index: 5; padding: 2px 7px; border-radius: var(--radius-sm); background: var(--glass); color: var(--text); font: 11px/1.4 var(--mono); pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  #mic-btn.live,
-  #mic-row.transcribing #mic-level span {
-    animation: none;
-  }
-
-  #mic-level span,
-  #mic-level,
-  #mic-icon,
-  #mic-hold {
-    transition: none;
-  }
+  #chat-dock, .pet-dock-content, .pet-dock-mini, #pet-bar, #note-row, #chat-input { transition-duration: 0s; }
+  #chat-dock, .note-line, .chip { animation-name: dock-fade; }
+  .note-out { animation-name: dock-fade-out; }
+  .glimmer { background: none; color: var(--text-2); animation: none; }
+  #mic-row[data-state='transcribing'] #mic-meter i, #voice-row[data-state='connecting'] .voice-orb, #reply-audio.loading svg { animation: none; }
+  #mic-row[data-state='transcribing'] #mic-meter i { height: 10px; }
+  @keyframes dock-fade { from { opacity: 0; } }
+  @keyframes dock-fade-out { from { opacity: 1; } to { opacity: 0; } }
 }
-
-#mic-status {
-  font-size: 11px;
-  color: var(--color-text-dim, #9aa0a6);
-}
-/* Compact controls beneath the pet and one continuous composer surface. */
-#pet-chat-toolbar { display: flex; align-items: center; justify-content: center; align-self: center; gap: 3px; padding: 5px 7px; background: #1d1d1df5; border: 1px solid #ffffff0d; border-radius: 999px; box-shadow: 0 4px 14px #0002; }
-#pet-chat-toolbar button { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: #dedede; padding: 6px; cursor: pointer; box-shadow: none; }
-#pet-chat-toolbar button:hover { background: #353535; }
-#pet-chat-toolbar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.pet-toolbar-divider { flex: 0 0 1px; height: 17px; background: #ffffff14; margin: 0 2px; pointer-events: none; }
-/* Keep the spacing fixed while hiding both edges of the hovered control. */
-#pet-chat-toolbar button:is(:hover, :focus-visible) + .pet-toolbar-divider,
-#pet-chat-toolbar .pet-toolbar-divider:has(+ button:is(:hover, :focus-visible)) { opacity: 0; }
-#input-row { background: #1b1b1bf5; border: 1px solid #ffffff08; border-radius: 22px; padding: 4px 6px; box-sizing: border-box; gap: 8px; }
-#chat-input { background: transparent; border: 0; box-shadow: none; backdrop-filter: none; min-width: 0; padding: 6px 0; min-height: 30px; height: 30px; line-height:18px; border-radius: 0; }
-#chat-dock #reply:not(.hidden), #chat-dock #chip-row:not(:empty), #chat-dock #note-row:not(:empty) { margin-bottom:8px; }
-#input-row #send { width: 28px; height: 28px; box-shadow: none; background: #285384 !important; color: #e6efff !important; border: 0; }
-#reply { background: #242424f5; border-radius: 20px; border-color: #ffffff14; }
-
-/* Pet dock: proximity pill, controls, then composer. */
-#chat-dock { transition: width 320ms cubic-bezier(.2,.8,.2,1); }
-.pet-dock-content { display:flex; flex-direction:column; gap:0; max-height:450px; opacity:1; transform:translateY(0) scale(1); transform-origin:top center; transition:max-height 320ms, opacity 180ms, transform 320ms; }
-#chat-dock.pet-compact { width:32px; }
-#chat-dock.pet-compact .pet-dock-content { max-height:0; opacity:0; transform:translateY(-6px) scale(.7); overflow:hidden; pointer-events:none; }
-.pet-dock-mini { position:absolute; top:0; left:50%; width:30px; height:7px; padding:0; border:0; border-radius:99px; background:#161616; opacity:0; transform:translateX(-50%) scale(.5); pointer-events:none; transition:opacity 180ms,transform 320ms; }
-#chat-dock.pet-compact .pet-dock-mini { opacity:1; transform:translateX(-50%) scale(1); pointer-events:auto; }
-.pet-dock-mini::before { content:''; position:absolute; inset:-12px; }
-#pet-chat-toolbar { max-height:42px; overflow:hidden; transition:max-height 280ms,opacity 180ms,padding 280ms,transform 280ms; }
-#chat-dock.pet-composer-open #pet-chat-toolbar { max-height:0; padding:0; border-width:0; opacity:0; transform:translateY(-8px) scale(.85); pointer-events:none; }
-#chat-dock #input-row { display:flex; max-height:140px; opacity:1; transform:translateY(0) scale(1); transform-origin:top center; overflow:hidden; transition:max-height 300ms,opacity 200ms,transform 300ms,padding 300ms; }
-#chat-dock #input-row.collapsed { display:flex; max-height:0; padding-top:0; padding-bottom:0; border-width:0; opacity:0; transform:translateY(-10px) scale(.85); pointer-events:none; visibility:hidden; }
-.pet-composer-back { width:26px; height:26px; flex-shrink:0; border:0; border-radius:50%; background:#333; color:#ddd; padding:5px; }
-.pet-composer-back svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-@media(prefers-reduced-motion:reduce) { #chat-dock,.pet-dock-content,.pet-dock-mini,#pet-chat-toolbar,#chat-dock #input-row { transition:none; } }
-
-/* Live voice is a quiet surface; the orb responds to actual audio energy. */
-.voice-launch-dot { width:10px; height:10px; border-radius:50%; background:currentColor; }
-.live-voice-panel { background:#1b1b1bf5; border:1px solid #ffffff0d; border-radius:22px; padding:18px 16px 12px; display:flex; flex-direction:column; align-items:center; gap:12px; animation:dockIn 240ms ease-out; }
-.live-voice-panel.hidden { display:none; }
-.voice-orb-space { height:86px; display:grid; place-items:center; }
-.voice-orb { --voice-level:0; display:block; width:40px; height:40px; border-radius:50%; background:#ececec; transform:scale(calc(1 + var(--voice-level) * .8)); box-shadow:0 0 calc(5px + var(--voice-level) * 25px) #ffffff22; }
-.live-voice-panel[data-state=speaking] .voice-orb { background:#a7caff; box-shadow:0 0 24px #548aff33; }
-.live-voice-panel[data-state=connecting] .voice-orb { animation:voice-breathe 1.4s ease-in-out infinite; }
-.live-voice-panel[data-state=error] .voice-orb { background:#d99494; width:18px; height:18px; }
-.live-voice-status { font-size:12px; color:#b5b5b5; text-align:center; line-height:1.5; }
-.live-voice-controls { display:flex; gap:8px; }
-.live-voice-controls button { border:0; border-radius:20px; padding:7px 13px; color:#ddd; background:#303030; cursor:pointer; }
-.live-voice-controls .voice-end { background:#443030; color:#f2c1c1; }
-#chat-dock.voice-active .pet-dock-content { display:none; }
-#chat-dock.voice-active { width:260px; }
-@keyframes voice-breathe { 50% { opacity:.4; transform:scale(.85); } }
-@media(prefers-reduced-motion:reduce) { .live-voice-panel,.live-voice-panel[data-state=connecting] .voice-orb { animation:none; } }

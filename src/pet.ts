@@ -1,13 +1,19 @@
 import { STATE_BY_ID, type StateId } from '../vendor/bot/states'
-import { EXPRESSION_BY_ID, type BotExpression } from '../vendor/bot/expressions'
+import { EXPRESSION_BY_ID, blendExpression, type BotExpression } from '../vendor/bot/expressions'
 import type { EyeCfg } from '../vendor/bot/states'
 import { SHAPE_BY_ID, COLOR_BY_ID } from '../vendor/bot/skins'
 import { RAYON, DEMI_VIEWBOX } from '../vendor/bot/repere'
 import { clamp } from '../vendor/bot/math'
-import { YAW_MAX, PITCH_MAX, PITCH, SPIN } from '../vendor/ui/gaze'
-import { getBridge, makeBotSvg, type PetConfig, type CustomAnimSpec, type CustomAnimKeyframe, type GlobalCursorInfo } from './shared'
+import { smooth } from '../vendor/bot/motion'
+import { YAW_MAX, PITCH_MAX, PITCH } from '../vendor/ui/gaze'
+import { getBridge, makeBotSvg, type PetConfig, type CustomAnimSpec, type CustomAnimKeyframe, type GlobalCursorInfo, type OnboardingPlace } from './shared'
 import { BotEngine } from '../vendor/bot/engine'
+import { glancing, liveliness } from '../vendor/bot/face'
 import { mountChat } from './chat'
+import { createFramePacer, type FramePace } from './frame-pacer'
+import { GazeFollower } from './gaze-follow'
+import { Spring } from './spring'
+import './ui/keyboard'
 
 const bridge = getBridge()
 
@@ -48,9 +54,11 @@ let pointerAt = 0
  */
 let globalCursor: (GlobalCursorInfo & { at: number }) | null = null
 const GLOBAL_CURSOR_FRESH_MS = 800
-let aiming = false
-let hoverT = 0
+const gaze = new GazeFollower()
+/** Someone is setting him up: he stays awake and watches the mouse. */
 let settingsOpen = false
+let settingsVisible = false
+let onboarding: OnboardingPlace = 'off'
 let ignoring = false
 let dragGraceUntil = 0
 
@@ -58,11 +66,21 @@ let activeExprId: string | null = null
 let wildness = 0
 let isAiThinking = false
 let isAiStreaming = false
-/** Mikrofon-Aufnahme laeuft (PTT oder Mic-Klick): Bloub bleibt wach und "focus". */
+/** The microphone is on (push-to-talk or live voice): Bloub stays awake and attentive. */
 let isListening = false
 let lastActivityAt = 0
 let lastPointerMoveTime = performance.now()
 let lastMoveTime = 0
+/** Bis zu diesem Zeitpunkt (clock) laeuft noch ein Uebergang: weiter im vollen Takt zeichnen. */
+let livelyUntil = 0
+let pacedState: StateId | null = null
+
+const pacer = createFramePacer(tick)
+
+/** Ein Uebergang (Morph, Blickwechsel) beginnt: `seconds` lang fluessig zeichnen. */
+function stayLively(seconds: number) {
+  livelyUntil = Math.max(livelyUntil, clock + seconds)
+}
 
 const TIME_TO_SLEEPY = 90 // 1:30 min — erst danach schlaeft die Expression ein, davor laufen Custom-Events
 const TIME_TO_SLEEP = 120 // 2:00 min — Deep-Sleep kommt NACH der Sleepy-Expression
@@ -93,15 +111,32 @@ function ink(): string {
 function applyConfig() {
   document.documentElement.style.setProperty('--ball-size', `${config.ballSize}px`)
   engine.setShape(SHAPE_BY_ID.get(config.shape)?.radii ?? null, clock)
+  standOnCard()
   if (!dragging) {
     activeExprId = config.expression
     engine.setExpression(EXPRESSION_BY_ID.get(config.expression) ?? null, clock)
   }
+  stayLively(0.7)
+}
+
+/** The largest he gets on the card of the introduction, as in electron/onboarding.cjs. */
+const CARD_BALL = 200
+
+/** On the card every shape touches the edge with its lowest point, a triangle as well as a circle. */
+function standOnCard() {
+  const onCard = onboarding === 'card'
+  const size = Math.min(config.ballSize, CARD_BALL)
+  const radii = SHAPE_BY_ID.get(config.shape)?.radii
+  const foot = radii ? Math.max(...radii.map((r, i) => r * Math.sin((i / radii.length) * Math.PI * 2))) : 1
+  const drop = (1 - foot) * size * (RAYON / (DEMI_VIEWBOX * 2))
+  ballWrap.style.scale = onCard ? String(size / config.ballSize) : ''
+  ballWrap.style.translate = onCard ? `0 ${drop.toFixed(1)}px` : ''
 }
 
 /* --------------------------------------------------- zustands-maschine */
 
 function playOnce(id: string, customDuration?: number) {
+  pacer.wake()
   if (id === 'stop' || id === 'idle') {
     engine.setState('idle', clock)
     busyUntil = animHold ? Infinity : 0
@@ -157,7 +192,14 @@ const IDLE_POOL: Array<[StateId, number]> = [
   ['stare', 0.8],
   ['scan', 1],
   ['dizzy', 0.8],
-  ['peek', 1.4]
+  ['peek', 1.4],
+  ['bounce', 1.6],
+  ['spin', 1.2],
+  ['dance', 1.6],
+  ['juggle', 1.4],
+  ['sneeze', 1],
+  ['laugh', 0.8],
+  ['melt', 0.8]
 ]
 
 /**
@@ -186,13 +228,67 @@ function playRandomIdle() {
   playOnce('thinking')
 }
 
-const CLICK_REACTIONS: StateId[] = ['wink', 'exclaim', 'notify', 'wide']
+const CLICK_REACTIONS: StateId[] = ['wink', 'exclaim', 'notify', 'wide', 'bounce', 'spin', 'laugh']
+
+/** After an answer: mostly a wink, now and then something livelier. */
+const DONE_REACTIONS: StateId[] = ['wink', 'wink', 'nod', 'bounce']
+
+/** Set off by words in the answer, see REACT_RULES in chat.ts. */
+const TEXT_REACTIONS: StateId[] = ['aha', 'ohno', 'laugh', 'celebrate']
+
+const pick = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)]!
+
+/* ------------------------------------------------------- touch feedback */
+
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+
+/** Quick wobble like a poked jelly. Runs on the compositor, so the avatar state is untouched. */
+function jelly(strength = 1) {
+  // a running custom animation owns this transform
+  if (reducedMotion.matches || activeCustomAnim || bodyRest) return
+  const SECONDS = 0.72
+  // a swing that dies away, written out frame by frame: it starts and ends without a kink
+  const frames = Array.from({ length: 25 }, (_, i) => {
+    const t = (i / 24) * SECONDS
+    const k = 0.17 * strength * Math.exp(-t * 6) * Math.sin(t * Math.PI * 2 * 3.1) * smooth((SECONDS - t) / 0.2)
+    return { transform: `scale(${1 + k}, ${1 - k})` }
+  })
+  hostSvg.animate(frames, { duration: SECONDS * 1000 })
+}
+
+/** Rubbing over Bloub without a button pressed counts as petting. */
+const PET_COOLDOWN = 20
+let petted = 0
+let pettedAt = 0
+let petFrom: { x: number; y: number } | null = null
+let nextPetAt = 0
+
+function trackPetting(x: number, y: number) {
+  const geo = ballGeometry()
+  if (dragging || !geo || Math.hypot(x - geo.cx, y - geo.cy) > geo.r) {
+    petFrom = null
+    petted = 0
+    return
+  }
+  if (petFrom) {
+    // the distance fades within about a second: passing by never adds up
+    petted = petted * Math.exp(-(clock - pettedAt)) + Math.min(80, Math.hypot(x - petFrom.x, y - petFrom.y))
+  }
+  petFrom = { x, y }
+  pettedAt = clock
+  if (petted > geo.r * 6 && clock >= nextPetAt && engine.state === 'idle') {
+    nextPetAt = clock + PET_COOLDOWN
+    petted = 0
+    playOnce('love')
+  }
+}
 
 /* ------------------------------------------------------ custom anims */
 
 /**
- * Custom-Animationen aus `pet_custom_animate`: Keyframes werden linear
- * interpoliert. Body-Track = CSS-Transformation auf dem SVG (Verschiebung,
+ * Custom-Animationen aus `pet_custom_animate`: a soft curve runs through the
+ * keyframes, it slows down where the movement turns and never leaves the range
+ * between two of them. Body-Track = CSS-Transformation auf dem SVG (Verschiebung,
  * Skalierung, Rotation, Squash); Expression-Track = engine.setExpression +
  * setLook pro Frame. Bei kind=both laufen beide Tracks parallel und der
  * Abschluss wird erst gemeldet, wenn BEIDE fertig sind (Main wartet darauf).
@@ -200,47 +296,95 @@ const CLICK_REACTIONS: StateId[] = ['wink', 'exclaim', 'notify', 'wide']
 interface ActiveCustomAnim {
   spec: CustomAnimSpec
   startedAt: number
+  /** where the body was when it began */
+  body: Partial<CustomAnimKeyframe>
 }
 
 let activeCustomAnim: ActiveCustomAnim | null = null
+
+type FrameKey = Exclude<keyof CustomAnimKeyframe, 't'>
+
+/** Slope at key `i`: zero at the ends and where the movement turns around, otherwise in between. */
+function slopeAt(keys: Array<[number, number]>, i: number): number {
+  const before = keys[i - 1]
+  const [t, v] = keys[i]!
+  const after = keys[i + 1]
+  if (!before || !after) return 0
+  const a = (v - before[1]) / Math.max(1e-4, t - before[0])
+  const b = (after[1] - v) / Math.max(1e-4, after[0] - t)
+  // harmonic mean: a monotone curve through the keys, without overshoot
+  return a * b <= 0 ? 0 : (2 * a * b) / (a + b)
+}
+
+/** Value of one property at `time`, or undefined if no keyframe sets it. */
+function sampleKey(frames: CustomAnimKeyframe[], key: FrameKey, time: number): number | undefined {
+  const keys = frames.flatMap((f) => (typeof f[key] === 'number' ? [[f.t, f[key]] as [number, number]] : []))
+  if (!keys.length) return undefined
+  if (time <= keys[0]![0]) return keys[0]![1]
+  const next = keys.findIndex(([t]) => t > time)
+  if (next < 0) return keys[keys.length - 1]![1]
+  const [t0, v0] = keys[next - 1]!
+  const [t1, v1] = keys[next]!
+  const span = t1 - t0
+  const k = (time - t0) / span
+  const back = (1 - k) ** 2
+  return (
+    v0 * (1 + 2 * k) * back +
+    v1 * k * k * (3 - 2 * k) +
+    span * (slopeAt(keys, next - 1) * k * back - slopeAt(keys, next) * k * k * (1 - k))
+  )
+}
+
+const FRAME_KEYS: FrameKey[] = ['x', 'y', 'scale', 'rot', 'squash', 'yaw', 'pitch', 'roll', 'eyeW', 'eyeH', 'open', 'tilt', 'split']
 
 function sampleKeyframes(
   frames: CustomAnimKeyframe[] | undefined,
   time: number
 ): Partial<CustomAnimKeyframe> | null {
   if (!frames || frames.length === 0) return null
-  if (frames.length === 1) return { ...frames[0] }
   const sorted = [...frames].sort((a, b) => a.t - b.t)
-  if (time <= sorted[0]!.t) return { ...sorted[0] }
-  const last = sorted[sorted.length - 1]!
-  if (time >= last.t) return { ...last }
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i]!
-    const b = sorted[i + 1]!
-    if (time >= a.t && time <= b.t) {
-      const span = b.t - a.t
-      const k = span > 0 ? clamp((time - a.t) / span, 0, 1) : 1
-      const out: Partial<CustomAnimKeyframe> = { t: time }
-      for (const key of Object.keys(a) as Array<keyof CustomAnimKeyframe>) {
-        if (key === 't') continue
-        const av = a[key]
-        const bv = b[key]
-        if (typeof av === 'number' && typeof bv === 'number') {
-          out[key] = av + (bv - av) * k
-        } else if (typeof av === 'number') {
-          out[key] = av
-        } else if (typeof bv === 'number') {
-          out[key] = bv
-        }
-      }
-      return out
-    }
+  const out: Partial<CustomAnimKeyframe> = { t: time }
+  for (const key of FRAME_KEYS) {
+    const value = sampleKey(sorted, key, time)
+    if (value !== undefined) out[key] = value
   }
-  return { ...last }
+  return out
+}
+
+/** Seconds a custom animation takes to leave the rest pose and to return to it. */
+const CUSTOM_IN = 0.2
+const CUSTOM_OUT = 0.45
+
+/** Body of the last custom animation, on its way back to rest. */
+let bodyRest: { from: Partial<CustomAnimKeyframe>; at: number } | null = null
+let lastBody: Partial<CustomAnimKeyframe> = {}
+
+const REST_BODY = { x: 0, y: 0, scale: 1, rot: 0, squash: 1 }
+
+/** `k` = 0 is `a`, 1 is `b`. */
+function mixBody(a: Partial<CustomAnimKeyframe>, b: Partial<CustomAnimKeyframe>, k: number): Partial<CustomAnimKeyframe> {
+  const at = (key: keyof typeof REST_BODY) => {
+    const from = a[key] ?? REST_BODY[key]
+    return from + ((b[key] ?? REST_BODY[key]) - from) * k
+  }
+  return { x: at('x'), y: at('y'), scale: at('scale'), rot: at('rot'), squash: at('squash') }
+}
+
+function tickBodyRest() {
+  if (!bodyRest) return
+  const k = (clock - bodyRest.at) / CUSTOM_OUT
+  if (k >= 1) {
+    bodyRest = null
+    lastBody = {}
+    hostSvg.style.transform = ''
+    return
+  }
+  applyBodyFrame(mixBody(bodyRest.from, REST_BODY, smooth(k)))
 }
 
 /** Body-Track: CSS-Transformation auf dem SVG (Transform-Origin = Zentrum). */
 function applyBodyFrame(f: Partial<CustomAnimKeyframe>) {
+  lastBody = f
   // Werte klemmen, damit uebertriebene AI-Vorgaben nie kaputt aussehen
   const x = clamp(f.x ?? 0, -60, 60)
   const y = clamp(f.y ?? 0, -60, 60)
@@ -255,7 +399,7 @@ function applyBodyFrame(f: Partial<CustomAnimKeyframe>) {
 }
 
 /** Expression-Track: Gesicht aus Keyframes bauen und in die Engine geben. */
-function applyExpressionFrame(f: Partial<CustomAnimKeyframe>) {
+function applyExpressionFrame(f: Partial<CustomAnimKeyframe>, weight: number) {
   const base = EXPRESSION_BY_ID.get(config.expression) ?? null
   if (!base) return
   const gaze = {
@@ -274,15 +418,14 @@ function applyExpressionFrame(f: Partial<CustomAnimKeyframe>) {
     open: e.open * open,
     tilt: (e.tilt ?? 0) + t
   })
-  const expr: BotExpression = {
+  const made: BotExpression = {
     id: base.id,
     gaze,
     split,
     eyes: [mkEye(base.eyes[0], tilt), mkEye(base.eyes[1], -tilt)]
   }
-  engine.setExpression(expr, clock)
-  // Look direkt setzen, damit der Cursor-Suchlauf nicht mit dem Gesicht kaempft
-  engine.setLook({ yaw: gaze.yaw, pitch: gaze.pitch, mix: 1, spin: 0, wander: 0 }, clock, 0.05)
+  // grows out of his own face, so the first keyframe does not snap in
+  engine.setExpression(blendExpression(base, made, weight), clock, 0)
 }
 
 function isExpressionCustomAnim(): boolean {
@@ -291,7 +434,14 @@ function isExpressionCustomAnim(): boolean {
 
 function startCustomAnim(spec: CustomAnimSpec) {
   if (activeCustomAnim) finishCustomAnim(activeCustomAnim.spec.id)
-  activeCustomAnim = { spec, startedAt: clock }
+  if (pacer.paused) {
+    // Ausgeblendet laeuft keine Schleife: gleich fertig melden, der Agent wartet darauf.
+    if (spec.id) bridge.notifyCustomAnimDone?.(spec.id)
+    return
+  }
+  pacer.wake()
+  activeCustomAnim = { spec, startedAt: clock, body: lastBody }
+  bodyRest = null
   lastActivityAt = clock
   lastInteraction = clock
   if (spec.kind !== 'body') {
@@ -306,10 +456,10 @@ function startCustomAnim(spec: CustomAnimSpec) {
 
 function finishCustomAnim(id?: string) {
   if (activeCustomAnim) {
-    hostSvg.style.transform = ''
+    // back to rest softly, whatever the last keyframe was
+    if (activeCustomAnim.spec.kind !== 'expression') bodyRest = { from: lastBody, at: clock }
     activeExprId = null
     activeCustomAnim = null
-    engine.setLook(null, clock, 0.4)
     if (id) bridge.notifyCustomAnimDone?.(id)
   }
 }
@@ -324,11 +474,11 @@ function tickCustomAnim() {
 
   if (anim.spec.kind !== 'expression') {
     const f = sampleKeyframes(anim.spec.bodyKeyframes, Math.min(elapsed, dur))
-    if (f) applyBodyFrame(f)
+    if (f) applyBodyFrame(mixBody(anim.body, f, smooth(elapsed / CUSTOM_IN)))
   }
   if (anim.spec.kind !== 'body') {
     const f = sampleKeyframes(anim.spec.expressionKeyframes, Math.min(elapsed, dur))
-    if (f) applyExpressionFrame(f)
+    if (f) applyExpressionFrame(f, smooth(elapsed / CUSTOM_IN))
   }
 
   if (done) finishCustomAnim(anim.spec.id)
@@ -341,11 +491,11 @@ let dragVx = 0
 let dragVy = 0
 let smoothDragVx = 0
 let smoothDragVy = 0
-let dragInertiaT = 0
 let lastDragVelocityAt = 0
-let dragVisualX = 0
-let dragVisualY = 0
-let dragVisualRot = 0
+const dragX = new Spring()
+const dragY = new Spring()
+const dragRot = new Spring()
+const dragStretch = new Spring()
 
 /**
  * Pointer-Events koennen deutlich schneller als der Bildaufbau eintreffen.
@@ -374,36 +524,33 @@ function queueDragMove(dx: number, dy: number) {
   })
 }
 
+/** Still hanging behind the cursor, or swinging out after it was let go. */
+function swinging(): boolean {
+  return dragging || !(dragX.resting(0, 0.05) && dragY.resting(0, 0.05) && dragRot.resting(0, 0.05) && dragStretch.resting(0, 0.0005))
+}
+
 /**
- * Die native Position bleibt direkt am Cursor; nur die Bloub selbst zieht mit
- * wenigen Pixeln federnd hinterher. Das wirkt organisch statt verzoegert und
- * haelt die Pointer-Capture auch bei schnellen Bewegungen stabil.
+ * Die native Position bleibt direkt am Cursor; nur der Bloub selbst haengt mit
+ * wenigen Pixeln hinterher, wie an einem Gummi. When it stops or is let go he
+ * swings past the middle and settles, the tilt a little later than the body.
  */
 function tickDragFollow(dt: number) {
   const speed = Math.hypot(smoothDragVx, smoothDragVy)
-  const intensity = clamp(speed / 900, 0, 1)
-  const active = dragging || dragInertiaT > 0.001
-  const targetX = active ? clamp(-smoothDragVx * 0.016, -18, 18) : 0
-  const targetY = active ? clamp(-smoothDragVy * 0.012, -14, 14) : 0
-  const targetRot = active ? clamp(-smoothDragVx * 0.010, -9, 9) : 0
-  const followRate = dragging ? 18 : 11
-  const blend = 1 - Math.exp(-dt * followRate)
+  const x = dragX.step(clamp(-smoothDragVx * 0.016, -18, 18), dt, 17, 0.42)
+  const y = dragY.step(clamp(-smoothDragVy * 0.014, -16, 16), dt, 17, 0.42)
+  const rot = dragRot.step(clamp(-smoothDragVx * 0.012, -11, 11), dt, 13, 0.32)
+  const stretch = dragStretch.step(clamp(speed / 900, 0, 1) * 0.06, dt, 16, 0.5)
 
-  dragVisualX += (targetX - dragVisualX) * blend
-  dragVisualY += (targetY - dragVisualY) * blend
-  dragVisualRot += (targetRot - dragVisualRot) * blend
-
-  if (!active && Math.abs(dragVisualX) + Math.abs(dragVisualY) + Math.abs(dragVisualRot) < 0.03) {
-    dragVisualX = 0
-    dragVisualY = 0
-    dragVisualRot = 0
+  if (!swinging()) {
+    if (!dragWrap.style.transform) return
+    for (const spring of [dragX, dragY, dragRot, dragStretch]) spring.jump(0)
     dragWrap.style.transform = ''
     return
   }
-
-  const stretch = 1 + intensity * 0.055
-  const squash = 1 - intensity * 0.04
-  dragWrap.style.transform = `translate3d(${dragVisualX.toFixed(2)}px, ${dragVisualY.toFixed(2)}px, 0) rotate(${dragVisualRot.toFixed(2)}deg) scale(${stretch.toFixed(3)}, ${squash.toFixed(3)})`
+  // longer along the way he is pulled, thinner across it
+  const along = speed > 1 ? (smoothDragVx ** 2 - smoothDragVy ** 2) / speed ** 2 : 0
+  const sx = 1 + stretch * along
+  dragWrap.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) rotate(${rot.toFixed(2)}deg) scale(${sx.toFixed(4)}, ${(1 / sx).toFixed(4)})`
 }
 
 /* -------------------------------------------------------------- blick */
@@ -451,11 +598,13 @@ function tickDisplayTag(
 }
 
 const caretMeasure = document.createElement('canvas').getContext('2d')!
+let chatInput: HTMLTextAreaElement | null = null
 function tickGaze(dt: number) {
   // Waehrend einer Custom-Expression-Animation steuert die Animation das
   // Gesicht — der Cursor-Suchlauf darf nicht dazwischenfunken.
   if (isExpressionCustomAnim()) {
     tickDisplayTag(null, false, null)
+    engine.setLook(gaze.step(dt, null, 1.4), clock, 0)
     return
   }
 
@@ -464,68 +613,25 @@ function tickGaze(dt: number) {
 
   if (dragging) {
     tickDisplayTag(null, false, null)
-    // Schnelle Ansprache bei Drag
     const velocityAge = performance.now() - lastDragVelocityAt
     const targetVx = velocityAge < 90 ? dragVx : 0
     const targetVy = velocityAge < 90 ? dragVy : 0
     const blendRate = 1 - Math.exp(-dt * 24)
     smoothDragVx += (targetVx - smoothDragVx) * blendRate
     smoothDragVy += (targetVy - smoothDragVy) * blendRate
-    dragInertiaT = clamp(dragInertiaT + dt / 0.1)
 
-    // Traegheit / G-Kraft: Augen driften entgegengesetzt zur Bewegung
-    // Rechts gezogen (vx > 0) -> Augen nach links (yaw < 0)
-    // Links gezogen (vx < 0) -> Augen nach rechts (yaw > 0)
-    // Nach oben gezogen (vy < 0) -> Augen nach unten (pitch < 0)
-    // Nach unten gezogen (vy > 0) -> Augen nach oben (pitch > 0)
-    const normVx = clamp(smoothDragVx / 650, -1, 1)
-    const normVy = clamp(smoothDragVy / 650, -1, 1)
-
-    const yaw = -normVx * YAW_DRAG_MAX
-    // Beim Ziehen nach rechts schaut er nach links oben (PITCH + Up-Bias)
-    const pitch = PITCH + 8 * Math.abs(normVx) + normVy * PITCH_DRAG_MAX
-
-    engine.setLook(
-      {
-        yaw,
-        pitch,
-        mix: dragInertiaT,
-        spin: 0,
-        wander: 0
-      },
-      clock,
-      0.03
-    )
-    aiming = true
-    return
-  }
-
-  // Wenn Drag gerade beendet wurde: Traegheit geschmeidig abbauen
-  if (dragInertiaT > 0.001) {
-    tickDisplayTag(null, false, null)
-    smoothDragVx *= Math.exp(-dt * 16)
-    smoothDragVy *= Math.exp(-dt * 16)
-    dragInertiaT = clamp(dragInertiaT - dt / 0.25)
-
+    // Traegheit: die Augen bleiben zurueck, also entgegen der Bewegung.
+    // Beim schnellen Ziehen schaut er dazu etwas nach oben.
     const normVx = clamp(smoothDragVx / 650, -1, 1)
     const normVy = clamp(smoothDragVy / 650, -1, 1)
     const yaw = -normVx * YAW_DRAG_MAX
     const pitch = PITCH + 8 * Math.abs(normVx) + normVy * PITCH_DRAG_MAX
-
-    engine.setLook(
-      {
-        yaw,
-        pitch,
-        mix: dragInertiaT,
-        spin: 0,
-        wander: 0
-      },
-      clock,
-      0.06
-    )
-    aiming = true
+    engine.setLook(gaze.step(dt, { yaw, pitch }, 1.7), clock, 0)
     return
   }
+  // Losgelassen: der Schwung laeuft aus
+  smoothDragVx *= Math.exp(-dt * 16)
+  smoothDragVy *= Math.exp(-dt * 16)
 
   // Normales Blick-Tracking auf Cursor (mit Grace-Period nach Drag).
   // Blickziel: bevorzugt der GLOBALE Cursor (vom Main gepollt, gilt auf allen
@@ -535,9 +641,9 @@ function tickGaze(dt: number) {
   const inGracePeriod = clock < dragGraceUntil
   const nowMs = performance.now()
   const gFresh = globalCursor && nowMs - globalCursor.at < GLOBAL_CURSOR_FRESH_MS ? globalCursor : null
-  const writing = document.querySelector<HTMLTextAreaElement>('#chat-input')
+  const writing = (chatInput ??= document.querySelector<HTMLTextAreaElement>('#chat-input'))
   let contentLook: { x: number; y: number } | null = null
-  if (writing && document.activeElement === writing && !chatDock.classList.contains('pet-compact')) {
+  if (writing && document.activeElement === writing && !isAiThinking && !isAiStreaming && !chatDock.classList.contains('pet-compact')) {
     const rect = writing.getBoundingClientRect()
     const measure = caretMeasure
     measure.font = getComputedStyle(writing).font
@@ -562,30 +668,15 @@ function tickGaze(dt: number) {
     active = !!contentLook || (nearEnough && pointerIsRecent) || settingsOpen
   }
 
-  hoverT = clamp(hoverT + (active ? dt / 0.5 : -dt / 0.9))
-
   if (active || dragging || settingsOpen || isAiThinking || isAiStreaming) {
     lastActivityAt = clock
   }
 
-  tickDisplayTag(gFresh, hoverT > 0.05, lookPt)
-
-  if (hoverT > 0.001) {
-    engine.setLook(
-      {
-        yaw: nx * YAW_MAX,
-        pitch: PITCH - ny * PITCH_MAX,
-        mix: hoverT,
-        spin: 0,
-        wander: active ? 0 : 1
-      },
-      clock
-    )
-    aiming = true
-  } else if (aiming) {
-    engine.setLook(null, clock, 0.9)
-    aiming = false
-  }
+  // Without a target he lets go where he is looking, so a move that starts now
+  // takes over from there instead of sending the eyes to the middle first.
+  const look = gaze.step(dt, active ? { yaw: nx * YAW_MAX, pitch: PITCH - ny * PITCH_MAX } : null)
+  tickDisplayTag(gFresh, gaze.hold > 0.05, lookPt)
+  engine.setLook(look, clock, 0)
 }
 
 /* --------------------------------------------------------- durchgriff */
@@ -595,15 +686,35 @@ function rectsContain(el: Element, x: number, y: number, pad = 6): boolean {
   return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad
 }
 
+/** Cursor klar ausserhalb des Pet-Fensters: dort liegt nichts Klickbares. */
+function pointerOffWindow(): boolean {
+  if (!pointer) return true
+  const pad = 24
+  return pointer.x < -pad || pointer.y < -pad || pointer.x > window.innerWidth + pad || pointer.y > window.innerHeight + pad
+}
+
+/** What of the dock can be seen, and so be clicked. Beside it the desktop has the mouse. */
+const DOCK_PARTS = '#pet-bar, #reply, #reply-close, #reply-audio, .chip, .note-line, .pet-dock-mini'
+
 function updateIgnore(overUi: boolean) {
+  if (!overUi && !dragging && pointerOffWindow()) {
+    // Haeufigster Fall (Maus irgendwo auf dem Desktop): ohne Layout-Abfragen entscheiden.
+    if (!ignoring) {
+      ignoring = true
+      bridge.setIgnore(true)
+    }
+    return
+  }
   const geo = ballGeometry()
   let overBall = false
   if (geo && pointer) {
     overBall = Math.hypot(pointer.x - geo.cx, pointer.y - geo.cy) <= geo.r + 18
   }
   const overEdit = !!pointer && rectsContain(editBtn, pointer.x, pointer.y)
-  const chatDockEl = document.getElementById('chat-dock')
-  const overChat = !!pointer && chatDockEl && !chatDockEl.classList.contains('hidden') && rectsContain(chatDockEl, pointer.x, pointer.y)
+  const { x = 0, y = 0 } = pointer ?? {}
+  // the box around everything first, most of the time the mouse is not even near
+  const overChat = !!pointer && rectsContain(chatDock, x, y, 16) &&
+    Array.from(chatDock.querySelectorAll(DOCK_PARTS)).some((part) => part.checkVisibility({ opacityProperty: true }) && rectsContain(part, x, y, part.matches('.pet-dock-mini') ? 12 : 4))
   const petMenuEl = document.getElementById('pet-menu')
   const overMenu = !!pointer && petMenuEl && !petMenuEl.classList.contains('hidden') && rectsContain(petMenuEl, pointer.x, pointer.y)
   const shouldIgnore = !(overUi || overBall || overEdit || overChat || overMenu || dragging)
@@ -626,6 +737,7 @@ hostSvg.addEventListener('pointerdown', (e) => {
     /* ignore */
   }
   dragging = true
+  pacer.wake()
   dragMovedTotal = 0
   lastDragScreen = { x: e.screenX, y: e.screenY }
   dragPointerId = e.pointerId
@@ -638,7 +750,6 @@ hostSvg.addEventListener('pointerdown', (e) => {
   dragVy = 0
   smoothDragVx = 0
   smoothDragVy = 0
-  dragInertiaT = 0
   hostSvg.classList.add('dragging')
   lastInteraction = clock
   lastActivityAt = clock
@@ -653,8 +764,9 @@ window.addEventListener('pointermove', (e) => {
   // Nur "bei ihm" zaehlt als Aktivitaet — sonst koennte er nie einschlafen.
   if (mouseNearPet()) {
     lastActivityAt = clock
-    if (engine.state === 'sleep') playOnce('wake')
+    if (engine?.state === 'sleep') playOnce('wake')
   }
+  if (engine) trackPetting(e.clientX, e.clientY)
   const target = e.target as Element | null
   const overUi = !!target?.closest?.('.ui')
 
@@ -701,8 +813,11 @@ function finishDrag(pointerId?: number) {
     // Wildness (Speed deutlich ueber der Scared-Schwelle) UND eine
     // nennenswerte Distanz — kleine Zupfer oder kurze Verschiebungen
     // loesen nichts.
+    if (dragMovedTotal > 40) bridge.onboardingTried?.('move')
     if (wildness > 0.85 && dragMovedTotal > 150) {
       playOnce('dizzy')
+    } else if (dragMovedTotal > 40) {
+      jelly()
     }
 }
 
@@ -720,7 +835,8 @@ hostSvg.addEventListener('click', (e) => {
     playOnce('burst')
     bridge.toggleChat?.()
   } else {
-    playOnce(CLICK_REACTIONS[Math.floor(Math.random() * CLICK_REACTIONS.length)]!)
+    jelly(0.6)
+    playOnce(pick(CLICK_REACTIONS))
   }
 })
 
@@ -732,6 +848,8 @@ document.addEventListener('dragover', (e) => e.preventDefault())
 document.addEventListener('drop', (e) => e.preventDefault())
 
 let dragOverActive = false
+/** When the last drop went down. */
+let swallowedAt = -10
 
 /** Vortex (absorb) fuer Dragover: einmalig starten, laeuft dann stabil in Rotation. */
 function tickDragVortex() {
@@ -747,7 +865,6 @@ hostSvg.addEventListener('dragover', (e) => {
   e.preventDefault()
   e.stopPropagation()
   pointer = { x: e.clientX, y: e.clientY }
-  hoverT = Math.max(hoverT, 0.6)
   lastActivityAt = clock
   if (!dragOverActive) {
     dragOverActive = true
@@ -768,10 +885,12 @@ hostSvg.addEventListener('drop', (e) => {
   e.stopPropagation()
   dragOverActive = false
   activeExprId = null
-  // Finaler Schluck: absorb von vorn starten (Phase 1 sichtbar, dann ausgeblendet)
+  // Swallowed: he grows back out of the vortex and wobbles. The main process
+  // answers with one more 'absorb', which `onPlayState` leaves out then.
   if (engine.state === 'absorb') {
-    engine.reset('absorb', clock)
-    busyUntil = clock + 1.2
+    swallowedAt = clock
+    playOnce('idle')
+    setTimeout(() => jelly(0.9), 260)
   }
   const files = Array.from(e.dataTransfer?.files ?? [])
   const paths = files
@@ -782,37 +901,25 @@ hostSvg.addEventListener('drop', (e) => {
 
 /* ------------------------------------------------- context menu */
 
-/** Liefert true, wenn das Chat-Dock mit aktivem (eingabefaehigem) Input sichtbar ist. */
-function isChatInputOpen(): boolean {
-  if (chatDock.classList.contains('hidden')) return false
-  const inputRow = chatDock.querySelector('#input-row')
-  return !!(inputRow && !inputRow.classList.contains('collapsed'))
-}
-
-/** Menuepunkt-Titel je nach Chat-Zustand: offen -> schliessen, sonst Chat oeffnen. */
-function updateChatMenuLabel() {
-  const chatLabel = menuChatBtn?.querySelector('span')
-  if (chatLabel) chatLabel.textContent = isChatInputOpen() ? 'Close chat' : 'Chat with Bloub'
-}
-
 function showPetMenu(clientX: number, clientY: number) {
   const stage = document.getElementById('stage')!
   const stageRect = stage.getBoundingClientRect()
 
-  updateChatMenuLabel()
   // Erst sichtbar machen, damit die echte Groesse des neuen, inhaltlichen
   // Menues gemessen werden kann. So bleibt es auch bei kuenftigen Eintraegen
   // vollstaendig innerhalb der Stage.
   petMenu.classList.remove('hidden')
-  const menuRect = petMenu.getBoundingClientRect()
+  // offsetWidth/offsetHeight: das Menue blendet noch ein und bewegt sich dabei.
+  const menuWidth = petMenu.offsetWidth
+  const menuHeight = petMenu.offsetHeight
 
   // Gewuenschte Stage-relative Position aus der Cursorposition
   const rawLeft = clientX - stageRect.left
   const rawTop = clientY - stageRect.top
 
   // Menue immer sicher innerhalb des 620x620 Stage-Containers halten (funktioniert auf jedem Monitor)
-  const left = clamp(rawLeft, 8, Math.max(8, (stageRect.width || 620) - menuRect.width - 8))
-  const top = clamp(rawTop, 8, Math.max(8, (stageRect.height || 620) - menuRect.height - 8))
+  const left = clamp(rawLeft, 8, Math.max(8, (stageRect.width || 620) - menuWidth - 8))
+  const top = clamp(rawTop, 8, Math.max(8, (stageRect.height || 620) - menuHeight - 8))
 
   petMenu.style.left = `${left}px`
   petMenu.style.top = `${top}px`
@@ -833,14 +940,13 @@ hostSvg.addEventListener('contextmenu', (e) => {
   lastActivityAt = clock
   if (engine.state === 'sleep') playOnce('wake')
   showPetMenu(e.clientX, e.clientY)
+  bridge.onboardingTried?.('menu')
 })
 
 menuChatBtn?.addEventListener('click', (e) => {
   e.stopPropagation()
   hidePetMenu()
-  // Toggle: ist der Input offen, wird er geschlossen — sonst geoeffnet.
-  if (isChatInputOpen()) bridge.hideChat?.()
-  else bridge.showChat?.()
+  void bridge.openChatWindow?.()
 })
 
 menuSettingsBtn?.addEventListener('click', (e) => {
@@ -892,16 +998,29 @@ bridge.onUpdateAvailable?.((available) => {
   editBtn.classList.toggle('update-available', !!available)
 })
 
-bridge.onSettingsVisible((visible) => {
-  settingsOpen = visible
-  document.body.classList.toggle('settings-open', visible)
-  if (visible) {
+function watchOver() {
+  settingsOpen = settingsVisible || onboarding !== 'off'
+  if (settingsOpen) {
     lastActivityAt = clock
-    if (engine.state === 'sleep') playOnce('wake')
+    if (engine?.state === 'sleep') playOnce('wake')
   } else {
     updateIgnore(false)
   }
+}
+
+bridge.onSettingsVisible((visible) => {
+  settingsVisible = visible
+  document.body.classList.toggle('settings-open', visible)
+  watchOver()
 })
+
+function setOnboarding(place: OnboardingPlace) {
+  onboarding = place
+  document.body.classList.toggle('on-card', place === 'card')
+  if (config) standOnCard()
+  watchOver()
+}
+bridge.onOnboardingPlace?.(setOnboarding)
 
 bridge.onConfigChanged((fresh) => {
   config = fresh
@@ -910,7 +1029,12 @@ bridge.onConfigChanged((fresh) => {
 })
 
 // Ein-Shots aus dem Main-Prozess (absorb beim Drop, wink nach der Antwort, Bot-Tools)
-bridge.onPlayState?.((id, duration) => playOnce(id, duration))
+bridge.onPlayState?.((id, duration) => {
+  // The introduction can be faster than his own start, and there he waves anyway.
+  if (!engine) return
+  if (id === 'absorb' && clock - swallowedAt < 2) return
+  playOnce(id === 'answered' ? pick(DONE_REACTIONS) : id, duration)
+})
 
 // Animations-Lock: haelt den Zustand, bis die Aktion (z. B. Zeichnen) fertig ist.
 bridge.onAnimationHold?.((hold) => setAnimHold(hold))
@@ -936,17 +1060,7 @@ bridge.onGlobalCursor?.((p) => {
   }
 })
 
-// Beim Einblenden wird der aktuelle globale Cursor sofort gegen den neuen
-// Chat-Dock getestet. So ist der erste Hold-Press bereits interaktiv, ohne
-// dass der Nutzer erst einmal die Maus bewegen muss.
-bridge.onChatVisibility?.(() => {
-  if (globalCursor) {
-    pointer = { x: globalCursor.x, y: globalCursor.y }
-    pointerAt = performance.now()
-  }
-  updateIgnore(false)
-})
-// Chat-Dock direkt unter dem Ball mounten (gleiches Fenster wie der Bloub)
+// The dock sits right under the ball, in the same window.
 mountChat(chatDock, {
   onThinkingStart: () => {
     lastActivityAt = clock
@@ -967,19 +1081,20 @@ mountChat(chatDock, {
     lastActivityAt = clock
     isAiThinking = false
     isAiStreaming = false
-    if (success) playOnce('wink')
+    // Let a laugh or confetti from the last words finish.
+    if (success && clock < busyUntil && TEXT_REACTIONS.includes(engine.state)) return
+    if (success) playOnce(pick(DONE_REACTIONS))
     else engine.setState('idle', clock)
   },
   onReact: (kind) => {
-    // Gesichts-Reaktion aus dem Text ("aha" / "oh nein") — haelt den
+    // Reaktion aus dem Text ("aha" / "oh nein" / "haha") — haelt den
     // Streaming-Zustand intakt; der tick kehrt danach zum Reden zurueck.
     lastActivityAt = clock
-    playReaction(kind === 'ohno' ? 'ohno' : 'aha')
+    playReaction(kind)
   },
   onListeningChange: (active) => {
-    // Mikrofon an/aus (PTT oder Klick auf den Mic-Knopf): beim Zuhören
-    // aufmerksam fokussieren, beim Stop zurück ins Idle — der sendende
-    // Pfad schaltet danach eh auf "thinking".
+    // Push-to-talk or live voice: attentive while he listens, idle afterwards.
+    // A sent message switches to "thinking" by itself.
     lastActivityAt = clock
     isListening = active
     if (active) {
@@ -1029,17 +1144,41 @@ function updateDragExpression(dt: number) {
   if (targetKey !== activeExprId) {
     activeExprId = targetKey
     engine.setExpression(targetExpr, clock)
+    stayLively(0.7)
   }
 }
 
 /* ---------------------------------------------------------------- loop */
 
-let raf = 0
 let lastMs = 0
+let yawned = false
 
-function tick(ms: number) {
-  raf = requestAnimationFrame(tick)
-  const dt = lastMs ? Math.min((ms - lastMs) / 1000, 0.064) : 0
+/** Blinzelt er gerade oder gleich? Ein Blinzeln dauert nur 0,18 s und wirkt im Ruhetakt abgehackt. */
+function blinking(): boolean {
+  return liveliness(clock).lid < 1 || liveliness(clock + 0.05).lid < 1
+}
+
+/**
+ * Tempo bis zum naechsten Bild. Ruhig ist der Bloub nur, solange er atmet und
+ * den Blick treiben laesst; alles andere bleibt fluessig.
+ */
+function framePace(): FramePace {
+  if (dragging) return 'full'
+  if (engine.state !== pacedState) {
+    pacedState = engine.state
+    // The longest way takes 1.1 s (into sleep), and up to 0.45 s more from behind his back.
+    stayLively(1.6)
+  }
+  const resting = engine.state === 'idle' || engine.state === 'sleep'
+  if (
+    !resting || clock < livelyUntil || gaze.moving || swinging() ||
+    activeCustomAnim || bodyRest || blinking() || glancing(clock)
+  ) return 'smooth'
+  return 'calm'
+}
+
+function tick(ms: number): FramePace {
+  const dt = lastMs ? Math.min((ms - lastMs) / 1000, 0.1) : 0
   lastMs = ms
   clock += dt
 
@@ -1095,12 +1234,32 @@ function tick(ms: number) {
     scheduleNextEvent()
   }
 
+  // One yawn on the way from awake to sleepy
+  if (inactiveDuration < TIME_TO_SLEEPY) {
+    yawned = false
+  } else if (!yawned && engine.state === 'idle' && !animHold && !settingsOpen && !isAiStreaming && !isListening) {
+    yawned = true
+    playOnce('yawn')
+  }
+
   updateDragExpression(dt)
   tickGaze(dt)
   tickDragFollow(dt)
   tickCustomAnim()
+  tickBodyRest()
   bot.update(engine.sample(clock), ink())
+  return framePace()
 }
+
+// Ausgeblendetes Fenster: nichts zeichnen. backgroundThrottling ist fuer das
+// Pet aus, Chromium pausiert die Schleife deshalb nicht von selbst.
+bridge.onPetShown?.((shown) => {
+  if (!shown && activeCustomAnim) finishCustomAnim(activeCustomAnim.spec.id)
+  lastMs = 0
+  // Fuer CSS-Animationen: die laufen ausgeblendet sonst ebenfalls weiter.
+  document.body.classList.toggle('pet-hidden', !shown)
+  pacer.setPaused(!shown)
+})
 
 let isExiting = false
 
@@ -1127,6 +1286,7 @@ bridge.onQuitRequested?.(() => closePet())
 /* ---------------------------------------------------------------- init */
 
 async function init() {
+  setOnboarding(await bridge.getOnboardingPlace?.() ?? 'off')
   config = await bridge.getConfig()
 
   engine = new BotEngine(RAYON, 'idle', null, null)
@@ -1139,10 +1299,10 @@ async function init() {
   scheduleNextEvent(4, 9)
 
   ballWrap.classList.add('spawn-in')
-  playOnce('wink')
+  playOnce('wave')
 
   bot.update(engine.sample(0), ink())
-  raf = requestAnimationFrame(tick)
+  pacer.start()
 
   // Debug-Hook (CDP/Selbstkontrolle): Zustaende und Anims von aussen erzwingen.
   ;(window as unknown as Record<string, unknown>).__bloubDebug = {

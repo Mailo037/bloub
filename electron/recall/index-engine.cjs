@@ -7,7 +7,7 @@
 //     aneinandergehaengte Member sind ein gueltiges Multi-Member-Gzip und
 //     werden von zlib.gunzipSync vollstaendig zurueckgelesen.
 //   - Beim ERSTEN Query pro Session wird der Index im RAM aufgebaut:
-//     term -> [eventIdx], hartes Limit 200k Terme mit LRU-Verdrängung.
+//     term -> [eventIdx], hartes Limit 200k Terme, die aeltesten fallen raus.
 //   - Retention-Purge during indexing: alte Shardstunden werden als Datei
 //     geloescht, events.jsonl entsprechend beschnitten.
 // Personal-Scale (~100k Events/Monat) ist das locker; SQLite bleibt die
@@ -19,7 +19,8 @@ const zlib = require('node:zlib')
 const store = require('./store.cjs')
 
 const MAX_TERMS = 200_000
-const STATE_VERSION = 1
+/** 2: Offset in Bytes. Version 1 mischte Bytes und Zeichen und liess nach Umlauten Events aus. */
+const STATE_VERSION = 2
 
 function recallRoot(userData) {
   return path.join(userData, 'recall')
@@ -66,6 +67,7 @@ function tokenize(...parts) {
 
 /* ------------------------------------------------------------- indexing */
 
+/** Committed Stand; null, wenn es keinen gibt oder er aus einer alten Version stammt. */
 function readState(userData) {
   try {
     const st = JSON.parse(fs.readFileSync(path.join(indexRoot(userData), 'state.json'), 'utf8'))
@@ -73,7 +75,7 @@ function readState(userData) {
   } catch {
     /* neu anfangen */
   }
-  return { v: STATE_VERSION, offset: 0 }
+  return null
 }
 
 function writeState(userData, state) {
@@ -81,35 +83,107 @@ function writeState(userData, state) {
   fs.writeFileSync(path.join(indexRoot(userData), 'state.json'), JSON.stringify(state), 'utf8')
 }
 
+/** Bytes [start, end) einer Datei. */
+function readRange(file, start, end) {
+  const buf = Buffer.alloc(Math.max(0, end - start))
+  const fd = fs.openSync(file, 'r')
+  try {
+    let got = 0
+    while (got < buf.length) {
+      const n = fs.readSync(fd, buf, got, buf.length - got, start + got)
+      if (n === 0) break
+      got += n
+    }
+    return buf.subarray(0, got)
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+/** Zeitstempel der Zeile in `buf` von `start` bis `end`; undefined wenn unlesbar. */
+function lineTs(buf, start, end) {
+  // store.cjs schreibt `ts` immer zuerst: das spart das Parsen der ganzen Zeile.
+  const quick = /^\{"ts":(\d+)[,}]/.exec(buf.latin1Slice(start, Math.min(end, start + 32)))
+  if (quick) return Number(quick[1])
+  try {
+    return JSON.parse(buf.toString('utf8', start, end)).ts
+  } catch {
+    return undefined
+  }
+}
+
+/** userData -> aeltester Zeitstempel im indexierten Teil von events.jsonl (seit dem App-Start). */
+const oldestTs = new Map()
+
+/**
+ * Abgelaufene Events aus dem indexierten Teil (bis Byte `indexed`) von
+ * events.jsonl entfernen. Geprueft wird jede Zeile, denn Spool-Zeilen tragen die
+ * Zeit des Befehls und koennen hinter neueren stehen. Ist auch das aelteste Event
+ * noch gueltig, wird die Datei gar nicht erst gelesen. Liefert die entfernten Bytes.
+ */
+function trimEvents(userData, eventsFile, cutoff, indexed) {
+  if (oldestTs.get(userData) >= cutoff) return 0
+  const buf = fs.readFileSync(eventsFile)
+  const keep = []
+  let oldest = Infinity
+  let removed = 0
+  let start = 0
+  while (start < indexed) {
+    const end = buf.indexOf(10, start) + 1
+    if (end === 0) return 0
+    const ts = lineTs(buf, start, end)
+    if (ts >= cutoff) {
+      keep.push(buf.subarray(start, end))
+      oldest = Math.min(oldest, ts)
+    } else removed += end - start
+    start = end
+  }
+  if (removed > 0) fs.writeFileSync(eventsFile, Buffer.concat([...keep, buf.subarray(indexed)]))
+  oldestTs.set(userData, oldest)
+  return removed
+}
+
 /**
  * Ein Indexier-Durchlauf: neue Events (ab committed Offset) in die
  * Stundenshards falten, Retention ausfuehren, Offset committen.
+ * Der Offset zaehlt BYTES, gelesen wird nur der neue Teil der Datei.
  */
 function indexEvents({ userData, retentionDays = 14 }) {
   const eventsFile = store.eventsFile(userData)
-  let raw = ''
+  let size = 0
   try {
-    raw = fs.readFileSync(eventsFile, 'utf8')
+    size = fs.statSync(eventsFile).size
   } catch {
     return { indexed: 0, purgedShards: 0, purgedBytes: 0, errors: [] }
   }
-  const state = readState(userData)
   const errors = []
+  let offset = readState(userData)?.offset ?? -1
+  let fresh
+  try {
+    if (offset < 0 || offset > size) {
+      // Kein brauchbarer Stand: events.jsonl enthaelt alles innerhalb der
+      // Aufbewahrungsfrist, also den Index daraus neu aufbauen.
+      fs.rmSync(shardsRoot(userData), { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })
+      offset = 0
+    }
+    fresh = readRange(eventsFile, offset, size)
+  } catch (err) {
+    // Datei gerade gesperrt (Backup, Virenscanner): Stand bleibt, naechster Lauf holt es nach.
+    return { indexed: 0, purgedShards: 0, purgedBytes: 0, errors: [String(err?.message ?? err)] }
+  }
 
   // Nur komplette Zeilen verarbeiten (torn tail bleibt liegen).
-  const lastNewline = raw.lastIndexOf('\n')
-  const safeEnd = lastNewline === -1 ? 0 : lastNewline + 1
-  const pending = raw.slice(state.offset, safeEnd)
+  const pending = fresh.subarray(0, fresh.lastIndexOf(10) + 1)
+  offset += pending.length
 
-  // Nach Zeilen gruppieren, dabei Offset fortschreiben
+  // Nach Stunden gruppieren
   const byBucket = new Map()
-  let consumed = state.offset
-  for (const line of pending.split('\n')) {
-    consumed += Buffer.byteLength(line, 'utf8') + 1 // + \n
+  for (const line of pending.toString('utf8').split('\n')) {
     if (!line.trim()) continue
     try {
       const ev = store.normalizeEvent(JSON.parse(line))
       if (!ev) continue
+      if (ev.ts < oldestTs.get(userData)) oldestTs.set(userData, ev.ts)
       const b = hourBucket(ev.ts)
       if (!byBucket.has(b)) byBucket.set(b, [])
       byBucket.get(b).push(JSON.stringify(ev))
@@ -129,7 +203,7 @@ function indexEvents({ userData, retentionDays = 14 }) {
   }
 
   // Offset NACH erfolgreichem Shard-Schreiben committen
-  writeState(userData, { v: STATE_VERSION, offset: consumed })
+  writeState(userData, { v: STATE_VERSION, offset })
 
   // ---- Retention ----
   const cutoff = Date.now() - retentionDays * 24 * 3600 * 1000
@@ -153,23 +227,9 @@ function indexEvents({ userData, retentionDays = 14 }) {
   // events.jsonl selbst beschneiden, wenn alte Zeilen drin sind
   let trimmedFile = false
   try {
-    const keep = []
-    let anyOld = false
-    for (const line of raw.split('\n')) {
-      if (!line.trim()) continue
-      try {
-        const ts = JSON.parse(line).ts
-        if (ts >= cutoff) keep.push(line)
-        else anyOld = true
-      } catch {
-        /* unlesbare Zeile faellt beim Naechsten Purg raus */
-      }
-    }
-    if (anyOld) {
-      fs.writeFileSync(eventsFile, keep.length ? keep.join('\n') + '\n' : '', 'utf8')
-      // Offset auf die neue Dateilaenge setzen (alles Alte ist weg)
-      const fresh = fs.readFileSync(eventsFile, 'utf8')
-      writeState(userData, { v: STATE_VERSION, offset: Buffer.byteLength(fresh, 'utf8') })
+    const removed = trimEvents(userData, eventsFile, cutoff, offset)
+    if (removed > 0) {
+      writeState(userData, { v: STATE_VERSION, offset: offset - removed })
       trimmedFile = true
     }
   } catch {
@@ -189,13 +249,14 @@ function indexEvents({ userData, retentionDays = 14 }) {
 function createQueryEngine(userData) {
   let events = null // aufsteigend nach ts
   let postings = null // Map<term, number[]> (Indizes in events)
-  let lruKeys = null // Einfuege-Reihenfolge fuer LRU-Eviction
+  let termQueue = null // Terme in Einfuege-Reihenfolge, fuer die Verdraengung
 
   function ensureBuilt({ from, to } = {}) {
     if (events) return
     events = []
     postings = new Map()
-    lruKeys = new Set()
+    termQueue = []
+    let oldestTerm = 0 // Anfang der Warteschlange; ein Set wurde hier quadratisch langsam
 
     let files = []
     try {
@@ -237,17 +298,11 @@ function createQueryEngine(userData) {
         for (const term of tokenize(ev.text, ev.title, ev.app)) {
           let list = postings.get(term)
           if (!list) {
-            if (postings.size >= MAX_TERMS) {
-              // LRU: aeltesten (insertion-order ersten) Term verdraengen
-              const oldest = lruKeys.values().next().value
-              if (oldest !== undefined) {
-                postings.delete(oldest)
-                lruKeys.delete(oldest)
-              }
-            }
+            // Aeltesten Term verdraengen
+            if (postings.size >= MAX_TERMS) postings.delete(termQueue[oldestTerm++])
             list = []
             postings.set(term, list)
-            lruKeys.add(term)
+            termQueue.push(term)
           }
           if (list.length === 0 || list[list.length - 1] !== idx) list.push(idx)
         }
@@ -366,7 +421,7 @@ function createQueryEngine(userData) {
   function invalidate() {
     events = null
     postings = null
-    lruKeys = null
+    termQueue = null
   }
 
   return { search, invalidate, isBuilt: () => !!events }

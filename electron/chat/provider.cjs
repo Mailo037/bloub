@@ -88,6 +88,11 @@ function sleepWithSignal(ms, signal) {
 
 const MAX_RETRIES = 5
 
+/** Lokales opencode statt API-Endpunkt mit Key (Settings: Chat provider). */
+function usesOpencode(cfg) {
+  return cfg?.backend === 'opencode'
+}
+
 /**
  * Nur voruebergehende Fehler lohnen einen neuen Versuch. Falscher Key (401/403),
  * unbekanntes Modell (404) oder kaputte Anfrage (400/422) scheitern beim
@@ -105,6 +110,7 @@ function isRetryableStatus(status) {
  * Wiederholt bei Fehlern bis zu 5 Mal mit exponentiellem Backoff (1s, 2s, 4s, 8s, 16s).
  */
 async function streamChat(cfg, normalizedRequest, signal, onEvent) {
+  if (usesOpencode(cfg)) return require('./opencode/index.cjs').stream(cfg, normalizedRequest, signal, onEvent)
   try {
     if (await require('./model-catalog.cjs').stream(cfg, normalizedRequest, signal, onEvent)) return
   } catch (error) { onEvent({ type: 'error', message: error.message }); return }
@@ -218,6 +224,7 @@ async function streamChat(cfg, normalizedRequest, signal, onEvent) {
 
 /** 1-Token-Ping für den Settings-Test-Button; liefert ok:true oder den Fehler wörtlich. */
 async function pingProvider(cfg) {
+  if (usesOpencode(cfg)) return require('./opencode/index.cjs').ping(cfg)
   if (!cfg?.baseUrl || !cfg.baseUrl.trim()) {
     return { ok: false, error: 'Base URL is required' }
   }
@@ -231,11 +238,13 @@ async function pingProvider(cfg) {
     const res = await fetch(req.url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...req.headers },
-      body: JSON.stringify(req.body)
+      body: JSON.stringify(req.body),
+      signal: AbortSignal.timeout(15_000)
     })
     if (!res.ok) return { ok: false, error: await readError(res) }
     return { ok: true }
   } catch (err) {
+    if (err?.name === 'TimeoutError') return { ok: false, error: 'Connection failed: no answer after 15 seconds' }
     return { ok: false, error: err?.message || String(err) }
   }
 }
@@ -269,9 +278,8 @@ function localFallbackTitle(text) {
  * Nutzt ein knappes Token-Budget (16) und fällt bei Fehlern auf null zurück.
  */
 async function requestTitle(cfg, userText) {
-  if (!cfg?.baseUrl || !userText || typeof userText !== 'string') return null
-  const adapter = getAdapter(cfg.protocol)
-  if (!adapter) return null
+  if (!userText || typeof userText !== 'string') return null
+  if (!usesOpencode(cfg) && (!cfg?.baseUrl || !getAdapter(cfg.protocol))) return null
 
   const sample = userText.trim().slice(0, 400)
   const normalizedReq = {
@@ -283,11 +291,13 @@ async function requestTitle(cfg, userText) {
       }
     ],
     tools: [],
-    maxTokens: 16
+    maxTokens: 16,
+    oneShot: true
   }
 
   const ac = new AbortController()
-  const timer = setTimeout(() => ac.abort(), 7000)
+  // opencode startet eventuell erst noch und kennt kein Token-Limit
+  const timer = setTimeout(() => ac.abort(), usesOpencode(cfg) ? 40000 : 7000)
   try {
     let accumulated = ''
     await streamChat(cfg, normalizedReq, ac.signal, (ev) => {
@@ -319,6 +329,7 @@ function guessProtocol(baseUrl) {
 }
 
 module.exports = {
+  usesOpencode,
   getAdapter,
   streamChat,
   pingProvider,

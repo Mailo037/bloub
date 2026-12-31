@@ -54,9 +54,14 @@ function spoolLineToEvent(rec, srcFile) {
 /**
  * Ein Ticker-Durchlauf: liest alle Spool-Dateien, extrahiert komplette
  * Zeilen und stuetzt die Dateien auf den Rest (unvollstaendige Tail-Zeile)
- * zusammen. Gibt die Anzahl uebernommener Events zurueck.
+ * zusammen. Leere Dateien werden geloescht: jede Shell-Sitzung legt eine eigene
+ * an, und sonst liest dieser Ticker alle 2 s immer mehr davon. Die Hooks legen
+ * ihre Datei beim naechsten Kommando neu an.
+ * Gibt die Anzahl uebernommener Events zurueck.
+ * The terminals keep writing while the recording is off or paused. With `keep: false`
+ * those lines are thrown away instead of turning up later.
  */
-function drainOnce(userData) {
+function drainOnce(userData, { keep = true } = {}) {
   const dir = spoolDir(userData)
   let files = []
   try {
@@ -73,6 +78,10 @@ function drainOnce(userData) {
     } catch {
       continue
     }
+    if (raw === '') {
+      removeIfEmpty(full)
+      continue
+    }
     const lastNewline = raw.lastIndexOf('\n')
     if (lastNewline === -1) continue // noch keine komplette Zeile
     const complete = raw.slice(0, lastNewline + 1)
@@ -81,17 +90,18 @@ function drainOnce(userData) {
     for (const line of complete.split('\n')) {
       if (!line.trim()) continue
       try {
-        const ev = spoolLineToEvent(JSON.parse(line), f)
+        // trim(): Windows PowerShell 5.1 beginnt jede neue Datei mit einem BOM
+        const ev = spoolLineToEvent(JSON.parse(line.trim()), f)
         if (ev) events.push(ev)
       } catch {
         /* kaputte Zeile verwerfen — Spool ist Wegwerf-Medium */
       }
     }
     try {
-      if (events.length > 0) store.appendEvents(userData, events)
+      if (keep && events.length > 0) store.appendEvents(userData, events)
       // Konsumierte Bytes abschneiden; unvollstaendige Restzeile bleibt.
       fs.writeFileSync(full, rest, 'utf8')
-      consumed += events.length
+      if (keep) consumed += events.length
     } catch {
       /* naechster Tick versucht es erneut */
     }
@@ -99,14 +109,23 @@ function drainOnce(userData) {
   return { consumed }
 }
 
+/** Loescht eine Spool-Datei, ausser eine Shell hat gerade etwas hineingeschrieben. */
+function removeIfEmpty(file) {
+  try {
+    if (fs.statSync(file).size === 0) fs.unlinkSync(file)
+  } catch {
+    /* naechster Tick versucht es erneut */
+  }
+}
+
 /** Startet den 2-s-Tail-Timer. stop() gibt den Timer frei. */
-function startTailer(userData, intervalMs = 2000) {
+function startTailer(userData, intervalMs = 2000, active = () => true) {
   let busy = false
   const timer = setInterval(() => {
     if (busy) return
     busy = true
     try {
-      drainOnce(userData)
+      drainOnce(userData, { keep: active() })
     } finally {
       busy = false
     }

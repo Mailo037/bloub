@@ -93,6 +93,10 @@ export interface ChatConfig {
   maxToolCallsPerTurn: number
   /** Max. pet_draw_path-Calls pro Turn. */
   maxDrawCallsPerTurn: number
+  /** Mouse and keyboard: off, one question per task, or without a question. */
+  pcControl: 'never' | 'ask' | 'allowed'
+  /** How many clicks and other steps Bloub may do on the PC per answer. */
+  maxPcStepsPerTurn: number
   /** Autopilot: 'off' | 'silent' | 'visible' — periodische Selbst-Check-ins der AI. */
   autoPilot: string
   /** Autopilot-Intervall in Sekunden. */
@@ -101,7 +105,31 @@ export interface ChatConfig {
   autoPilotChance: number
   /** Denkaufwand-Stufe des Modells: off | minimal | low | medium | high | xhigh. */
   reasoningLevel?: string
+  /** 'api' = Endpunkt mit Key, 'opencode' = lokal installiertes opencode. */
+  backend?: 'api' | 'opencode'
+  /** Pfad zu opencode; leer = automatisch suchen. */
+  opencodePath?: string
+  /** Modell-ID in opencode; leer = automatisch (Muse Ember gratis, sonst opencodes Standard). */
+  opencodeModel?: string
+  opencodeEffort?: string
   modelProfiles?: Array<{ baseUrl: string; protocol: string; model: string; models: string[] }>
+}
+
+export type OpencodeStatus = {
+  installed: boolean
+  path: string
+  version: string
+  models: Array<{ id: string; name: string; providerName: string; free: boolean }>
+  /** Aufwand-Stufen des gewaehlten Modells. */
+  levels: string[]
+  /** Modell, das ohne eigene Auswahl benutzt wird. */
+  automatic: string
+  error: string
+}
+
+/** Beschriftung der Aufwand-Stufen in Chatmenue und Settings. */
+export const EFFORT_LABELS: Record<string, string> = {
+  default: 'Automatic', off: 'Instant', none: 'Instant', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Maximum'
 }
 
 export type PetConfigShape = {
@@ -140,8 +168,36 @@ export interface AudioConfig {
   pttHotkey: string
   /** Live-Sprach-Engine: 'gemini' | 'openai'. */
   liveProvider?: string
-  transcriptionProvider?: 'openai' | 'gemini' | 'local'
+  /** Who turns speech into text. `local` is a model on this PC, `server` a Whisper server of one's own. */
+  transcriptionProvider?: SpeechService
+  /** Which of the models on this PC. */
+  speechModel?: string
   whisperUrl?: string
+}
+
+export type SpeechService = 'local' | 'groq' | 'openai' | 'gemini' | 'server'
+/** The services Bloub keeps a key for. */
+export type KeyService = 'openai' | 'gemini' | 'groq'
+
+export interface SpeechModel {
+  id: string
+  name: string
+  about: string
+  /** In bytes, and how much of it is here. */
+  size: number
+  received: number
+  installed: boolean
+  downloading: boolean
+  /** Why the last download stopped. */
+  error: string
+}
+
+export interface SpeechStatus {
+  service: SpeechService
+  /** What is missing before Bloub can listen. Empty when all is well. */
+  problem: string
+  model: string
+  models: SpeechModel[]
 }
 
 export type SpeechStreamEvent =
@@ -216,12 +272,15 @@ export interface ChatSummary {
   /** Letzter Datensatz gekürzt auf 100 Zeichen. */
   lastMessage?: string
   lastSnippet?: string
+  /** What the person wrote first */
+  firstMessage?: string
 }
 
 /** Treffer der Chat-Suche (chat:search, history.searchChats). */
 export interface ChatSearchResult {
   id: string
   title: string
+  firstMessage?: string
   snippet?: string
   createdAt?: number
   updatedAt?: number
@@ -244,6 +303,8 @@ export interface ChatRecord {
 
 export interface ChatDetail extends ChatSummary {
   records: ChatRecord[]
+  /** Bloub is working on an answer in this chat. */
+  busy?: boolean
 }
 
 /** Normalisierte Events des Agent-Loops, per IPC an chatWin/petWin. */
@@ -260,7 +321,6 @@ export type ChatEvent =
   | { type: 'done'; truncated: boolean; usage?: unknown; chatId?: string }
   | { type: 'error'; message: string; chatId?: string }
   | { type: 'attachments'; chips: AttachChip[]; chatId?: string }
-  | { type: 'pending-tail'; chatId?: string }
   /** Chat-Memory wurde archiviert (Settings "Archive & clear") — letzte Antwort aus der UI entfernen. */
   | { type: 'archived'; chatId?: string }
   /** Auto-Titel des Chats wurde neu gesetzt. */
@@ -316,9 +376,26 @@ export interface UpdateProgressPayload {
   status: string
 }
 
+/** What the introduction asks people to try. */
+export type OnboardingTask = 'chat' | 'move' | 'menu'
+/** During the introduction Bloub stands on its card, or is already on the desktop. */
+export type OnboardingPlace = 'off' | 'card' | 'desk'
+/** What the bar shows while Bloub uses the PC (src/control.ts). */
+export type ControlState =
+  | { view: 'off' }
+  | { view: 'work' | 'wait'; note: string; esc: boolean }
+  | {
+    view: 'ask'; id: number; title: string; detail: string; text: string; cut: boolean; said: string; risky: boolean; yes: string; no: string
+    /** The files it is about. Without a path there is nothing to open. */
+    items: { name: string; path: string; folder: boolean }[]
+    more: number
+    /** Enter says yes right now. */
+    enter: boolean
+  }
+
 export interface PetBridge {
-  setProviderApiKey?(provider: 'openai' | 'gemini', key: string): Promise<{ ok: boolean; error?: string }>
-  getProviderKeyStatus?(provider: 'openai' | 'gemini'): Promise<{ hasKey: boolean }>
+  setProviderApiKey?(provider: KeyService, key: string): Promise<{ ok: boolean; error?: string }>
+  getProviderKeyStatus?(provider: KeyService): Promise<{ hasKey: boolean }>
   moveBy(dx: number, dy: number): void
   dragEnd?(): void
   setIgnore(ignore: boolean): void
@@ -335,6 +412,20 @@ export interface PetBridge {
   closeSettings(): void
   resizeSettings(x: number, y: number, width: number, height: number): void
   onSettingsVisible(cb: (visible: boolean) => void): void
+  /* introduction */
+  openOnboarding?(): void
+  closeOnboarding?(): void
+  /** Bloub jumps onto the card, or from there to his place on the desktop. */
+  onboardingStand?(onTheCard: boolean): void
+  /** Bloub plays a move, see STATES in vendor/bot. */
+  onboardingPlay?(id: string): void
+  /** The card makes room for the browser. */
+  onboardingAside?(): void
+  /** Someone tried something with the real Bloub. The pet window says so, the card listens. */
+  onboardingTried?(what: OnboardingTask): void
+  onOnboardingTried?(cb: (what: OnboardingTask) => void): void
+  getOnboardingPlace?(): Promise<OnboardingPlace>
+  onOnboardingPlace?(cb: (place: OnboardingPlace) => void): void
   onQuitRequested?(cb: () => void): void
   confirmQuit?(): void
   quit(): void
@@ -348,33 +439,36 @@ export interface PetBridge {
   onPlayState?(cb: (id: string, duration?: number) => void): void
   /** Animations-Lock vom Main: haelt den Zustand, bis die Aktion fertig ist. */
   onAnimationHold?(cb: (hold: boolean) => void): void
-  /** Dock-Sichtbarkeit im Pet-Fenster (main-gesteuert) */
-  onChatVisibility?(cb: (visible: boolean) => void): void
   /** Custom-Animation vom Main-Prozess (pet window) */
   onCustomAnim?(cb: (spec: CustomAnimSpec) => void): void
   /** Pet meldet Abschluss einer Custom-Animation (beide Tracks fertig). */
   notifyCustomAnimDone?(id: string): void
   /** Globaler Cursor (alle Monitore), vom Main-Prozess gepollt. */
   onGlobalCursor?(cb: (p: GlobalCursorInfo) => void): void
+  /** Pet-Fenster ein- bzw. ausgeblendet: ausgeblendet pausiert die Zeichenschleife. */
+  onPetShown?(cb: (shown: boolean) => void): void
   /* chat window */
   sendChat?(payload: { text: string; attachmentIds: string[]; chatId?: string }): Promise<boolean>
   /** Letzten User-Turn erneut ausfuehren (Retry nach Fehler / Regenerate). */
   retryChat?(chatId: string): Promise<boolean>
-  /** Chat-Dock IMMER oeffnen (Kontextmenue "Open input") — togglet nie. */
-  showChat?(): void
   abortChat?(chatId?: string): void
-  hideChat?(): void
   onChatEvent?(cb: (ev: ChatEvent) => void): void
-  testProvider?(): Promise<{ ok: boolean; error?: string }>
+  /** Tries the current service, or one with a key that is not saved yet. No key means the saved one. */
+  testProvider?(draft?: { provider: 'openai' | 'gemini'; key: string }): Promise<{ ok: boolean; error?: string }>
   clearMemory?(): Promise<string | null>
   getApiKeyStatus?(): Promise<{ hasKey: boolean }>
   setApiKey?(key: string): Promise<{ ok: boolean }>
   setHotkey?(combo: string): Promise<{ activeHotkey: string | null }>
-  testHotkey?(combo: string): Promise<{ ok: boolean; activeHotkey: string | null }>
+  /** The shortcut that opens the chat right now. Another one steps in when the wanted keys are taken. */
+  getHotkeyStatus?(): Promise<{ activeHotkey: string | null }>
   setGrantSecrets?(path: string, allowSecrets: boolean): Promise<Grant[]>
   removeGrant?(path: string): Promise<Grant[]>
+  /** Lets the person pick a folder and adds it. Returns the folders after that. */
+  addGrant?(): Promise<Grant[]>
   /** Externes Chatfenster oeffnen bzw. dessen Fenstersteuerung. */
   openChatWindow?(): void
+  /** The chat window shows its chat, from now on it can take events. */
+  chatReady?(): void
   minimizeChatWindow?(): void
   maximizeChatWindow?(): void
   closeChatWindow?(): void
@@ -404,8 +498,22 @@ export interface PetBridge {
   getAudioKeyStatus?(): Promise<{ hasKey: boolean }>
   setAudioPttHotkey?(combo: string | null): Promise<{ activeHotkey: string | null }>
   testAudioConnection?(): Promise<{ ok: boolean; error?: string }>
+  /* recent recordings */
+  listDictations?(): Promise<Array<{ id: string; text: string; createdAt: number; hasAudio?: boolean }>>
+  copyDictation?(id: string): Promise<boolean>
+  deleteDictation?(id: string): Promise<boolean>
+  downloadDictation?(id: string): Promise<boolean>
+  retryDictation?(id: string): Promise<{ ok: boolean; text?: string; error?: string }>
   /** Audio-Blob (base64) an Gemini-STT im Main schicken -> { ok, text, error }. */
   transcribeAudio?(payload: { mime?: string; data: string; source?: string }): Promise<{ ok: boolean; text: string; error?: string }>
+  getSpeechStatus?(): Promise<SpeechStatus>
+  onSpeechChanged?(cb: (status: SpeechStatus) => void): void
+  /** Someone starts to talk: says at once if that will not work, and wakes up the model if it will. */
+  prepareSpeech?(): Promise<{ ok: boolean; error: string }>
+  /** Ends when the model is there. Goes on where the last download stopped. */
+  downloadSpeechModel?(id: string): Promise<{ ok: boolean; stopped?: boolean; error?: string }>
+  cancelSpeechDownload?(id: string): Promise<void>
+  removeSpeechModel?(id: string): Promise<boolean>
   /** Text in base64-Audio umwandeln (Gemini-TTS) -> { ok, data, mime, error }. */
   speakText?(text: string): Promise<{ ok: boolean; data: string; mime?: string; error?: string }>
   startSpeechStream?(text: string): Promise<{ ok: boolean; requestId?: string; error?: string }>
@@ -418,7 +526,9 @@ export interface PetBridge {
   stopLiveVoice?(id: string): void
   /** Live-Sprach-Events; Rueckgabe ist eine Unsubscribe-Funktion. */
   onLiveVoice?(cb: (event: { requestId: string; type: 'ready' | 'audio' | 'error' | 'closed' | 'interrupted'; data?: string; sampleRate?: number; error?: string }) => void): () => void
-  listChatModels?(): Promise<Array<{ key: string; id: string; name: string; providerName: string; baseUrl: string; protocol: string; levels: string[] }>>
+  /** `start` startet opencode, falls es nicht laeuft; `refresh` liest Logins und Modelle neu. */
+  getOpencodeStatus?(options?: { start?: boolean; refresh?: boolean }): Promise<OpencodeStatus>
+  listChatModels?(options?: { start?: boolean }): Promise<Array<{ key: string; id: string; name: string; providerName: string; baseUrl: string; protocol: string; levels: string[]; automatic?: boolean }>>
   editChatModels?(action: 'add' | 'remove', id: string): Promise<{ ok: boolean; error?: string }>
   selectChatModel?(key: string, level: string): Promise<{ ok: boolean; error?: string }>
   /** Push-to-Talk: Start der Aufnahme (Alt+C gedrueckt). */
@@ -430,6 +540,14 @@ export interface PetBridge {
   checkForUpdates?(): Promise<UpdateCheckResult>
   installUpdate?(opts?: { downloadUrl?: string }): Promise<{ ok: boolean; message?: string; error?: string; updated?: boolean; openedBrowser?: boolean }>
   openExternal?(url: string): Promise<boolean>
+  /* the bar while Bloub uses the PC */
+  onControl?(cb: (state: ControlState) => void): void
+  controlReady?(): void
+  answerControl?(id: number, yes: boolean): void
+  /** Opens the folder of one of the files in the question. */
+  showControlFile?(id: number, index: number): void
+  stopControl?(): void
+  hoverControl?(over: boolean): void
   onUpdateProgress?(cb: (p: UpdateProgressPayload) => void): void
 }
 
@@ -523,11 +641,42 @@ export function paperFor(inkHex: string): string {
   return bright > 0.6 ? DARK_PAPER : LIGHT_PAPER
 }
 
+/** The colour for a small mark on `hex`: whichever of the two stands out more (WCAG contrast). */
+export function markOn(hex: string): string {
+  const light = (color: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = parseInt(color.slice(i, i + 2), 16) / 255
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    }) as [number, number, number]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  const ground = light(hex)
+  return contrast(ground, light(DARK_PAPER)) > contrast(ground, light(LIGHT_PAPER)) ? DARK_PAPER : LIGHT_PAPER
+}
+
 /* ------------------------------------------------------------ svg bauen */
 
 let uidCounter = 0
 
 export const SVG_NS = 'http://www.w3.org/2000/svg'
+
+/**
+ * Fuer Arbeit, die nur zaehlt, solange man das Fenster sieht: laeuft sofort, oder
+ * bei verstecktem Fenster einmal beim naechsten Zeigen.
+ */
+export function whenVisible(work: () => void): () => void {
+  let due = false
+  document.addEventListener('visibilitychange', () => {
+    if (!due || document.hidden) return
+    due = false
+    work()
+  })
+  return () => {
+    if (document.hidden) due = true
+    else work()
+  }
+}
 
 export function el<K extends keyof SVGElementTagNameMap>(
   tag: K,
@@ -536,6 +685,58 @@ export function el<K extends keyof SVGElementTagNameMap>(
   const node = document.createElementNS(SVG_NS, tag)
   for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v))
   return node
+}
+
+type AttrCache = Record<string, string | number>
+
+/** Nur Attribute schreiben, die sich seit dem letzten Bild geaendert haben. */
+function setAttrs(node: SVGElement, last: AttrCache, attrs: AttrCache) {
+  for (const k in attrs) {
+    const v = attrs[k]!
+    if (last[k] === v) continue
+    last[k] = v
+    node.setAttribute(k, String(v))
+  }
+}
+
+interface NodeSlot {
+  tag: string
+  node: SVGElement
+  attrs: AttrCache
+  /** Kind-Elemente (Farbstopps eines Verlaufs) */
+  children?: NodeSlots
+}
+
+interface NodeSlots {
+  /** i-tes Kind auf diese Attribute bringen; angelegt wird es nur, wenn noch keins passt. */
+  put(i: number, tag: keyof SVGElementTagNameMap, attrs: AttrCache): NodeSlot
+  /** Ueberzaehlige Kinder ab `count` entfernen. */
+  trim(count: number): void
+}
+
+/**
+ * Kinder einer Gruppe von Bild zu Bild wiederverwenden. Alle Elemente pro Bild
+ * neu zu bauen kostete bei Orbit und Komet Dutzende DOM-Knoten pro Bild.
+ */
+function nodeSlots(parent: SVGElement): NodeSlots {
+  const slots: NodeSlot[] = []
+  return {
+    put(i, tag, attrs) {
+      let slot = slots[i]
+      if (!slot || slot.tag !== tag) {
+        const node = el(tag)
+        if (slot) slot.node.replaceWith(node)
+        else parent.appendChild(node)
+        slot = { tag, node, attrs: {} }
+        slots[i] = slot
+      }
+      setAttrs(slot.node, slot.attrs, attrs)
+      return slot
+    },
+    trim(count) {
+      while (slots.length > count) slots.pop()!.node.remove()
+    }
+  }
 }
 
 /**
@@ -574,98 +775,87 @@ export function makeBotSvg(): BotDom {
 
   svg.append(defs, backArcs, dotsBehind, bodyGroup, dotsFront, notifCircle, frontArcs)
 
-  function dotNode(dot: BotFrame['dots'][number], ink: string, paper: string): SVGElement {
-    // color='paper' ist ein Sentinel fuer "Papierfarbe wie die Augen" — noetig
-    // fuer den Sprech-Mund, der als Tinte unsichtbar waere (Koerper ist Tinte).
-    const fill = dot.color === 'paper'
-      ? paper
-      : dot.color ?? (dot.depth === undefined ? ink : mixHex(paper, ink, dot.depth))
-    if (dot.d) {
-      return el('path', {
-        d: dot.d,
-        fill,
-        opacity: dot.opacity,
-        transform: `translate(${dot.x} ${dot.y}) rotate(${dot.rot ?? 0}) scale(${RAYON})`
-      })
-    }
-    return el('circle', { cx: dot.x, cy: dot.y, r: dot.r, fill, opacity: dot.opacity })
+  const eyeSlots = nodeSlots(eyesGroup)
+  const gradSlots = nodeSlots(grads)
+  const backSlots = nodeSlots(backArcs)
+  const frontSlots = nodeSlots(frontArcs)
+  const behindSlots = nodeSlots(dotsBehind)
+  const dotSlots = nodeSlots(dotsFront)
+  const bodyPathAttrs: AttrCache = {}
+  const bodyGroupAttrs: AttrCache = {}
+  const notifAttrs: AttrCache = {}
+  let notifShown = false
+
+  function updateDots(slots: NodeSlots, dots: BotFrame['dots'], ink: string, paper: string) {
+    dots.forEach((dot, i) => {
+      // color='paper' ist ein Sentinel fuer "Papierfarbe wie die Augen" — noetig
+      // fuer den Sprech-Mund, der als Tinte unsichtbar waere (Koerper ist Tinte).
+      const fill = dot.color === 'paper'
+        ? paper
+        : dot.color ?? (dot.depth === undefined ? ink : mixHex(paper, ink, dot.depth))
+      if (dot.d) {
+        slots.put(i, 'path', {
+          d: dot.d,
+          fill,
+          opacity: dot.opacity,
+          transform: `translate(${dot.x} ${dot.y}) rotate(${dot.rot ?? 0}) scale(${RAYON})`
+        })
+      } else {
+        slots.put(i, 'circle', { cx: dot.x, cy: dot.y, r: dot.r, fill, opacity: dot.opacity })
+      }
+    })
+    slots.trim(dots.length)
   }
 
   function update(frame: BotFrame, ink: string) {
     const paper = paperFor(ink)
 
     // Koerper
-    bodyPath.setAttribute('d', frame.bodyPath)
-    bodyPath.setAttribute('fill', ink)
-    bodyGroup.setAttribute('opacity', String(frame.bodyAlpha))
+    setAttrs(bodyPath, bodyPathAttrs, { d: frame.bodyPath, fill: ink })
+    setAttrs(bodyGroup, bodyGroupAttrs, { opacity: frame.bodyAlpha })
 
     // Augen direkt in passender Kontrastfarbe (paper) zeichnen
-    eyesGroup.replaceChildren(
-      ...frame.eyes.map((eye) =>
-        el('path', {
-          d: eye.d,
-          transform: eye.matrix,
-          opacity: eye.alpha,
-          fill: paper
-        })
-      )
-    )
+    frame.eyes.forEach((eye, i) => {
+      eyeSlots.put(i, 'path', { d: eye.d, transform: eye.matrix, opacity: eye.alpha, fill: paper })
+    })
+    eyeSlots.trim(frame.eyes.length)
 
     // Pastille (Notification-Badge)
     if (frame.notif) {
-      notifCircle.setAttribute('cx', String(frame.notif.x))
-      notifCircle.setAttribute('cy', String(frame.notif.y))
-      notifCircle.setAttribute('r', String(frame.notif.r))
-      notifCircle.removeAttribute('visibility')
-    } else {
-      notifCircle.setAttribute('visibility', 'hidden')
+      setAttrs(notifCircle, notifAttrs, { cx: frame.notif.x, cy: frame.notif.y, r: frame.notif.r })
+    }
+    if (!!frame.notif !== notifShown) {
+      notifShown = !!frame.notif
+      if (notifShown) notifCircle.removeAttribute('visibility')
+      else notifCircle.setAttribute('visibility', 'hidden')
     }
 
-    // Verlaeufe der Arcs
-    grads.replaceChildren(
-      ...frame.arcs.map((arc) => {
-        const grad = el('linearGradient', {
-          id: `${uid}-${arc.id}`,
-          gradientUnits: 'userSpaceOnUse',
-          x1: arc.grad.x1,
-          y1: arc.grad.y1,
-          x2: arc.grad.x2,
-          y2: arc.grad.y2
-        })
-        arc.grad.stops.forEach((c, i) => {
-          grad.appendChild(
-            el('stop', { offset: i / (arc.grad.stops.length - 1), 'stop-color': c })
-          )
-        })
-        return grad
+    // Arcs: je ein Verlauf und zwei Haelften (hinter/vor dem Koerper)
+    frame.arcs.forEach((arc, i) => {
+      const id = `${uid}-${arc.id}`
+      const grad = gradSlots.put(i, 'linearGradient', {
+        id,
+        gradientUnits: 'userSpaceOnUse',
+        x1: arc.grad.x1,
+        y1: arc.grad.y1,
+        x2: arc.grad.x2,
+        y2: arc.grad.y2
       })
-    )
+      const stops = (grad.children ??= nodeSlots(grad.node))
+      arc.grad.stops.forEach((c, k) => {
+        stops.put(k, 'stop', { offset: k / (arc.grad.stops.length - 1), 'stop-color': c })
+      })
+      stops.trim(arc.grad.stops.length)
+      const stroke = { stroke: `url(#${id})`, 'stroke-width': arc.width, opacity: arc.opacity }
+      backSlots.put(i, 'path', { d: arc.back, ...stroke })
+      frontSlots.put(i, 'path', { d: arc.front, ...stroke })
+    })
+    gradSlots.trim(frame.arcs.length)
+    backSlots.trim(frame.arcs.length)
+    frontSlots.trim(frame.arcs.length)
 
-    backArcs.replaceChildren(
-      ...frame.arcs.map((arc) =>
-        el('path', {
-          d: arc.back,
-          stroke: `url(#${uid}-${arc.id})`,
-          'stroke-width': arc.width,
-          opacity: arc.opacity
-        })
-      )
-    )
-    frontArcs.replaceChildren(
-      ...frame.arcs.map((arc) =>
-        el('path', {
-          d: arc.front,
-          stroke: `url(#${uid}-${arc.id})`,
-          'stroke-width': arc.width,
-          opacity: arc.opacity
-        })
-      )
-    )
-
-    const behind = frame.dotsBehind ? frame.dots : []
-    const frontDots = frame.dotsBehind ? [] : frame.dots
-    dotsBehind.replaceChildren(...behind.map((d) => dotNode(d, ink, paper)))
-    dotsFront.replaceChildren(...frontDots.map((d) => dotNode(d, ink, paper)))
+    updateDots(behindSlots, frame.dotsBehind ? frame.dots : [], ink, paper)
+    updateDots(dotSlots, frame.dotsBehind ? [] : frame.dots, ink, paper)
   }
 
   return { svg, update }

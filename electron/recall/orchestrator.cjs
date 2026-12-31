@@ -22,6 +22,8 @@ const DEFAULTS = {
   retentionDays: 14
 }
 
+const FIRST_INDEX_DELAY_MS = 5000
+
 let state = null
 
 function recallDefaults() {
@@ -40,6 +42,7 @@ function startRecall({ userData, getCfg, hooks = {} }) {
     manualPaused: false, // Tray/Hotkey "Pause recall"
     autoPaused: false, // Passwort-Titel erkannt
     stopFns: [],
+    firstIndexTimer: null,
     indexTimer: null,
     engine: indexEngine.createQueryEngine(userData),
     lastFocusAt: {}
@@ -48,11 +51,12 @@ function startRecall({ userData, getCfg, hooks = {} }) {
   // Spool-Tailer nur bei aktivem Master UND Shell-Opt-in (Hooks schreiben
   // sonst ohnehin nichts; der Tailer soll aber auch nicht laufen).
   // Focus-Poller ebenso beim Master.
-  applyShellTailer()
+  applyShellTailer(true)
   applyFocusPoller()
 
-  // Indexierung: stuendlich + einmal beim Start
-  runIndex()
+  // Indexierung: stuendlich + einmal kurz nach dem Start (nicht waehrend das
+  // Pet-Fenster gerade zum ersten Mal zeichnet)
+  state.firstIndexTimer = setTimeout(() => runIndex(), FIRST_INDEX_DELAY_MS)
   state.indexTimer = setInterval(() => runIndex(), 3600_000)
 
   // Optionale Producer laut Config
@@ -71,17 +75,23 @@ function refreshProducers() {
   void applyBrowserLink()
 }
 
-/** Shell-Spool-Tailer nur wenn Master AN UND Shell-Opt-in AN. */
-function applyShellTailer() {
+/**
+ * Shell-Spool-Tailer nur wenn Master AN UND Shell-Opt-in AN. What ran while Bloub was
+ * closed is taken in at the start. What ran while the recording was off never is.
+ */
+function applyShellTailer(atStart = false) {
   const existing = state.stopFns.find((f) => f.__isSpoolStop)
   const want = !!state.getCfg().enabled && state.getCfg().shell !== false
   if (want && !existing) {
-    const stop = spoolMod.startTailer(state.userData)
+    if (!atStart) spoolMod.drainOnce(state.userData, { keep: false })
+    const stop = spoolMod.startTailer(state.userData, 2000, isActive)
     stop.__isSpoolStop = true
     state.stopFns.push(stop)
   } else if (!want && existing) {
     state.stopFns = state.stopFns.filter((f) => f !== existing)
     existing()
+  } else if (!want && atStart) {
+    spoolMod.drainOnce(state.userData, { keep: false })
   }
 }
 
@@ -91,7 +101,7 @@ function applyClipboardTap() {
   const want = !!state.getCfg().enabled && !!state.getCfg().clipboard
   if (want && !existing) {
     const clipboardMod = require('./clipboard.cjs')
-    const tap = clipboardMod.startClipboardTap({ userData: state.userData })
+    const tap = clipboardMod.startClipboardTap({ userData: state.userData, active: isActive })
     const stop = () => tap.stop()
     stop.__isClipboardStop = true
     state.clipboardRing = () => tap.ring()
@@ -164,6 +174,7 @@ function applyFocusPoller() {
   if (want && !existing) {
     const stop = focusMod.startFocusPoller({
       userData: state.userData,
+      active: isActive,
       onFocus: (app, title) => {
         // Auto-Pause: Titel riecht nach Passwoertern/Banking -> sofort
         // pausieren (best-effort Heuristik, dokumentiert). Re-Aktivierung,
@@ -186,6 +197,7 @@ function applyFocusPoller() {
 function stopRecall() {
   if (!state) return
   state.stopped = true
+  clearTimeout(state.firstIndexTimer)
   clearInterval(state.indexTimer)
   for (const stop of state.stopFns) {
     try {
@@ -232,8 +244,14 @@ function isActive() {
   return isStarted() && isEnabled() && !isManuallyPaused() && !isAutoPaused()
 }
 
+/** Settle what the terminals wrote so far, before a pause begins or ends. */
+function settleSpool() {
+  if (state.stopFns.some((f) => f.__isSpoolStop)) spoolMod.drainOnce(state.userData, { keep: isActive() })
+}
+
 function setManualPaused(paused) {
   if (!state) return false
+  if (!!paused !== state.manualPaused) settleSpool()
   state.manualPaused = !!paused
   return true
 }
@@ -241,6 +259,7 @@ function setManualPaused(paused) {
 function setAutoPaused(paused) {
   if (!state) return
   if (!!paused !== state.autoPaused) {
+    settleSpool()
     state.autoPaused = !!paused
     try {
       state.hooks?.onPauseChanged?.(pauseStatus())
@@ -252,7 +271,7 @@ function setAutoPaused(paused) {
 
 function togglePaused() {
   if (!state) return false
-  state.manualPaused = !state.manualPaused
+  setManualPaused(!state.manualPaused)
   return state.manualPaused
 }
 

@@ -17,7 +17,7 @@ require('../electron/chat/agent.cjs').createChat = () => ({
     turns.push({ parts, chatId, emit: ev => emit({ ...ev, chatId }), resolve })
   }),
   abort: () => {},
-  isBusy: () => false, hasPendingTail: () => false, supportsVision: () => true
+  isBusy: () => false, supportsVision: () => true
 })
 require('../electron/main.cjs')
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -83,7 +83,7 @@ async function run() {
   await evaluate(`(() => { const i = document.querySelector('#standalone-input'); i.value = 'Explain markdown please'; i.dispatchEvent(new Event('input')); document.querySelector('#standalone-send-btn').click() })()`)
   await waitFor(() => turns.length === 1, 'first turn')
   assert.ok(turns[0].parts.some(p => p.type === 'image'), 'pasted image reaches the model')
-  assert.equal(await evaluate('document.querySelectorAll("#attachment-tray .attach-chip").length'), 0)
+  await waitFor(() => evaluate('document.querySelectorAll("#attachment-tray .attach-chip").length === 0'), 'tray fades out empty')
   assert.equal(await evaluate('!!document.querySelector(".message-row.user .user-image")'), true)
   await evaluate(`document.querySelector('#standalone-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`)
   assert.equal(await evaluate('document.querySelector("#standalone-send-btn").title'), 'Stop generating')
@@ -131,7 +131,9 @@ async function run() {
     open: document.querySelector('.activity').open,
     regen: !!document.querySelector('.message-row.assistant .message-retry')
   })`))
-  assert.deepEqual(md, { h: true, ol: 3, nested: true, table: 2, quote: true, code: 'js', link: 'https://example.com/guide', steps: 2, warn: 1, summary: '2 steps', open: false, regen: true })
+  assert.match(md.summary, /^Worked for \d+ sec$/)
+  delete md.summary
+  assert.deepEqual(md, { h: true, ol: 3, nested: true, table: 2, quote: true, code: 'js', link: 'https://example.com/guide', steps: 2, warn: 1, open: false, regen: true })
   await shot('02-markdown-answer')
   console.log('PASS rich markdown, collapsed activity steps and regenerate action')
 
@@ -152,7 +154,7 @@ async function run() {
     detail: document.querySelector('.error-notice code').textContent,
     buttons: [...document.querySelectorAll('.error-notice .error-btn')].map(b => b.textContent)
   })`))
-  assert.deepEqual(err, { title: 'The API key was rejected', detail: '401 · Incorrect API key provided: sk-test', buttons: ['Retry', 'Open Connections'] })
+  assert.deepEqual(err, { title: 'The API key was rejected', detail: '401 · Incorrect API key provided: sk-test', buttons: ['Retry', 'Open settings'] })
   await shot('03-error-card')
   await evaluate('document.querySelector(".error-notice .error-btn.primary").click()')
   await waitFor(() => turns.length === 3, 'retry turn')
@@ -171,8 +173,20 @@ async function run() {
   await evaluate(`document.querySelector('#toggle-history-btn').click()`)
   await waitFor(() => evaluate('document.querySelectorAll(".history-item").length >= 1'), 'history items')
   assert.equal(await evaluate('document.querySelector(".history-group").textContent'), 'Today')
+  // No title yet, so the list shows how the chat began.
+  assert.equal(await evaluate('document.querySelector(".history-item-title").textContent'), 'Explain markdown please')
+  const search = (words) => evaluate(`(() => { const i = document.querySelector('#history-search-input'); i.value = '${words}'; i.dispatchEvent(new Event('input')) })()`)
+  await search('keep it short')
+  await waitFor(() => evaluate('document.querySelector(".history-item-meta")?.textContent.includes("Tip: keep it short.")'), 'the line it found')
+  await search('')
+  await waitFor(() => evaluate('document.querySelectorAll(".history-item").length >= 1 && !document.querySelector(".history-item-meta")'), 'all chats again')
   await shot('04-chat-list')
-  await evaluate('document.querySelector(".history-item-content").click()')
+  await search('markdown')
+  await waitFor(() => evaluate('document.querySelector(".history-group").textContent === "Results"'), 'results')
+  await evaluate(`document.querySelector('#history-search-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`)
+  await waitFor(() => evaluate(`document.querySelector('#history-drawer').classList.contains('hidden')`), 'the first hit opens')
+  assert.deepEqual(await evaluate(`[document.querySelector('#history-drawer').classList.contains('hidden'), document.activeElement.id]`), [true, 'standalone-input'], 'Enter opens the first hit, and one can go on writing')
+  await search('')
   await waitFor(() => evaluate('document.querySelectorAll(".message-row.assistant").length === 2'), 'replayed rows')
   assert.equal(await evaluate('!!document.querySelector(".message-row.user .user-image")'), true, 'image thumbnail from history')
   console.log('PASS chat list grouping and history replay with image thumbnails')
@@ -181,12 +195,12 @@ async function run() {
   await evaluate(`document.querySelector('#toggle-history-btn').click()`)
   await waitFor(() => evaluate('!!document.querySelector(".history-item .more")'), 'more button')
   await evaluate(`document.querySelector('.history-item .more').click()`)
-  await evaluate(`document.querySelector('.history-action-menu .rename').click()`)
+  await evaluate(`document.querySelector('.menu:not(.leaving) .rename').click()`)
   await evaluate(`(() => { const f = document.querySelector('.history-rename'); f.value = 'Renamed chat'; f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })()`)
   await waitFor(() => evaluate('document.querySelector(".history-item-title")?.textContent === "Renamed chat"'), 'renamed in list')
   assert.equal(await evaluate('document.querySelector(".chat-title-text").textContent'), 'Renamed chat')
   await evaluate(`document.querySelector('.history-item .more').click()`)
-  await evaluate(`document.querySelector('.history-action-menu .delete').click()`)
+  await evaluate(`document.querySelector('.menu:not(.leaving) .delete').click()`)
   await waitFor(() => evaluate('!!document.querySelector(".k-dialog")'), 'confirm dialog')
   await shot('05-delete-confirm')
   await evaluate(`document.querySelector('.k-dialog .k-btn.danger').click()`)

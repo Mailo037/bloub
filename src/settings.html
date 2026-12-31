@@ -8,12 +8,10 @@
 </head>
 <body>
   <div id="card">
-    <!-- Left Navigation Sidebar (Codex Desktop style) -->
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-head">
         <div class="sidebar-title-row">
           <h1>Settings</h1>
-          <span class="shortcut-badge" aria-hidden="true">Ctrl K</span>
           <button type="button" id="sidebar-toggle" class="sidebar-icon-btn no-drag" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebar">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path class="sidebar-chevron" d="m16 9-3 3 3 3"/></svg>
           </button>
@@ -28,62 +26,43 @@
             <circle cx="11" cy="11" r="8"></circle>
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
-          <input type="text" id="search-input" spellcheck="false" placeholder="Search settings…" />
+          <input type="text" id="search-input" spellcheck="false" placeholder="Search settings" aria-label="Search settings" />
+          <span class="shortcut-badge" aria-hidden="true">Ctrl K</span>
         </div>
         <p id="search-status" class="search-status" aria-live="polite"></p>
       </div>
 
-      <nav id="tabs" class="sidebar-nav no-drag" aria-label="Settings sections" role="tablist">
+      <nav id="tabs" class="sidebar-nav no-drag" aria-label="Settings pages" role="tablist">
         <button type="button" data-tab="connections" class="nav-item on" role="tab" aria-selected="true" aria-controls="pane-connections">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
-          </svg>
-          <span>Connections</span>
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8Z"/></svg>
+          <span>AI model</span>
         </button>
         <button type="button" data-tab="look" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-look">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10"></circle>
-            <circle cx="12" cy="12" r="4"></circle>
-          </svg>
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5v3M14.5 9.5v3"/></svg>
           <span>Appearance</span>
         </button>
         <button type="button" data-tab="chat" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-chat">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-          </svg>
-          <span>Chat &amp; Summon</span>
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4a2 2 0 0 1-2-2Z"/></svg>
+          <span>Chat</span>
         </button>
         <button type="button" data-tab="audio" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-audio">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
-            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-            <line x1="12" y1="19" x2="12" y2="23"></line>
-            <line x1="8" y1="23" x2="16" y2="23"></line>
-          </svg>
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
           <span>Voice</span>
         </button>
         <button type="button" data-tab="pet" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-pet">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
-            <line x1="8" y1="21" x2="16" y2="21"></line>
-            <line x1="12" y1="17" x2="12" y2="21"></line>
-          </svg>
-          <span>Pet &amp; System</span>
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 14h6l-1 7 9-11h-6Z"/></svg>
+          <span>Behavior</span>
+        </button>
+        <button type="button" data-tab="access" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-access">
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.8 7 9.5 4.1-1.7 7-5.2 7-9.5V6Z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg>
+          <span>Permissions</span>
         </button>
         <button type="button" data-tab="recall" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-recall">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="1 4 1 10 7 10"></polyline>
-            <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
-          </svg>
-          <span>Activity Recall</span>
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5v5h5"/><path d="M4.6 15.5A8.5 8.5 0 1 0 5 8.4L4 10M12 8v4.5l3 1.7"/></svg>
+          <span>Activity</span>
         </button>
         <button type="button" data-tab="about" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-about">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10"></circle>
-            <line x1="12" y1="16" x2="12" y2="12"></line>
-            <line x1="12" y1="8" x2="12.01" y2="8"></line>
-          </svg>
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
           <span>About</span>
         </button>
       </nav>
@@ -93,389 +72,423 @@
     <div class="content-container">
       <header class="titlebar-header">
         <div class="titlebar-drag-area"></div>
-        <button id="close" class="close-btn no-drag" title="Close" aria-label="Close settings">×</button>
+        <button id="close" class="close-btn no-drag" title="Close" aria-label="Close settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </header>
 
       <main id="scroll" class="main-content">
-        <!-- CONNECTIONS PANE -->
+        <!-- Every child of a .well-body is one setting. The search shows and hides these
+             rows, and `data-search` adds words people may type, in English and German. -->
+
+        <!-- AI MODEL -->
         <div id="pane-connections" class="pane" role="tabpanel">
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Chat Provider</span></h2>
+          <section class="well">
+            <h2 class="well-head">Who answers</h2>
             <div class="well-body">
-              <div class="preference-row"><div class="setting-copy"><span>Chat provider</span><p>Choose which service answers your text chats.</p></div><div id="chat-provider-slot"></div></div>
-              <div id="custom-chat-fields" class="setting-group hidden">
-                <label class="fld">Wire protocol<div id="chat-protocol"></div></label>
-                <label class="fld">Base URL<input type="text" id="chat-baseurl" spellcheck="false" placeholder="https://api.openai.com/v1" /></label>
+              <div class="preference-row" data-search="provider opencode openai chatgpt gpt gemini google claude anthropic ollama lm studio openrouter groq local anbieter dienst ki verbindung">
+                <div class="setting-copy"><span>AI service</span><p>Where Bloub gets its answers from.</p></div>
+                <div id="chat-provider-slot"></div>
               </div>
-              <label class="fld">Active model
-                <input type="text" id="chat-model" spellcheck="false" placeholder="gpt-4o-mini" />
-              </label>
-              <div class="setting-group">
-                <div class="preference-row"><div class="setting-copy"><label for="chat-model-add">Saved models</label><p>Add model IDs available at this provider. They appear together in the chat model menu.</p></div><div class="preference-controls"><input id="chat-model-add" type="text" spellcheck="false" placeholder="Model ID" /><button id="chat-model-add-btn" type="button" class="k-action-btn">Add model</button></div></div>
+              <div id="opencode-status-row" class="reveal preference-row hidden" data-search="opencode local subscription free status version abo kostenlos lokal">
+                <div class="setting-copy"><span>opencode</span><p id="opencode-status" role="status">Looking for opencode …</p></div>
+                <button type="button" id="opencode-refresh" class="k-action-btn">Check again</button>
+              </div>
+              <div id="opencode-setup" class="reveal preference-row hidden" data-search="opencode install download installieren herunterladen">
+                <div class="setting-copy"><span>Install opencode</span><p>A free app that runs AI models. Install it, then click <b>Check again</b>.</p></div>
+                <button type="button" id="opencode-website" class="k-action-btn">Open the guide</button>
+              </div>
+              <div id="opencode-model-row" class="reveal preference-row hidden" data-search="opencode llm modell sprachmodell muse ember free kostenlos">
+                <div class="setting-copy"><span>Model</span><p id="opencode-model-hint"></p></div>
+                <div id="opencode-model-slot"></div>
+              </div>
+              <div id="opencode-effort-row" class="reveal preference-row hidden" data-search="opencode reasoning effort level denken nachdenken aufwand stufe">
+                <div class="setting-copy"><span>Thinking</span><p>More thinking gives better answers, but takes longer.</p></div>
+                <div id="opencode-effort-slot"></div>
+              </div>
+              <div id="opencode-login-row" class="reveal preference-row hidden" data-search="opencode login sign in subscription chatgpt plus copilot abo anmelden">
+                <div class="setting-copy"><span>Use your subscription</span><p>For ChatGPT Plus or GitHub Copilot, run <code>opencode auth login</code> in a terminal, then click <b>Check again</b>.</p></div>
+              </div>
+              <div id="opencode-path-row" class="reveal preference-row hidden" data-search="opencode path location file pfad speicherort">
+                <div class="setting-copy"><label for="opencode-path">Where opencode is</label><p>Only needed if Bloub does not find it by itself.</p></div>
+                <div class="preference-controls"><input type="text" id="opencode-path" class="wide" spellcheck="false" placeholder="Found automatically" /></div>
+              </div>
+              <div id="custom-chat-fields" class="setting-group hidden" data-search="base url endpoint server host adresse protocol wire protokoll custom">
+                <div class="preference-row">
+                  <div class="setting-copy"><label for="chat-baseurl">Web address</label><p>Your service calls this the base URL.</p></div>
+                  <div class="preference-controls"><input type="text" id="chat-baseurl" class="wide" spellcheck="false" placeholder="https://api.example.com/v1" /></div>
+                </div>
+                <div class="preference-row">
+                  <div class="setting-copy"><span>Connection type</span><p>Chat Completions works with most services.</p></div>
+                  <div id="chat-protocol"></div>
+                </div>
+              </div>
+              <div id="custom-chat-key-row" class="preference-row hidden" data-search="api key token password schlüssel passwort custom">
+                <div class="setting-copy"><label for="chat-apikey">Key for this service</label><p id="custom-key-status" role="status">Leave it empty if the service needs none.</p></div>
+                <div class="preference-controls"><input type="password" id="chat-apikey" autocomplete="off" placeholder="No key yet" /><button type="button" id="custom-key-save" class="k-action-btn">Save</button></div>
+              </div>
+              <div id="chat-model-row" class="reveal preference-row" data-search="llm modell sprachmodell gpt gemini claude">
+                <div class="setting-copy"><label for="chat-model">Model</label><p>Writes the answers. You can also switch it in the chat window.</p></div>
+                <div class="preference-controls"><input type="text" id="chat-model" class="wide" spellcheck="false" placeholder="gpt-6-luna" /></div>
+              </div>
+              <div id="chat-saved-models-group" class="reveal setting-group" data-search="saved models list add remove modelle hinzufügen liste">
+                <div class="preference-row">
+                  <div class="setting-copy"><label for="chat-model-add">More models</label><p>Add the models you want to switch between in the chat window.</p></div>
+                  <div class="preference-controls"><input id="chat-model-add" type="text" spellcheck="false" placeholder="Model name" /><button id="chat-model-add-btn" type="button" class="k-action-btn">Add</button></div>
+                </div>
                 <div id="chat-saved-models"></div>
                 <p id="chat-models-status" class="hint" role="status"></p>
               </div>
-              <div id="custom-chat-key-row" class="preference-row hidden">
-                <div class="setting-copy"><label for="chat-apikey">Custom provider key</label><p id="custom-key-status" role="status">Only used with your custom endpoint.</p></div>
-                <div class="preference-controls"><input type="password" id="chat-apikey" autocomplete="off" placeholder="Not set" /><button type="button" id="custom-key-save" class="k-action-btn">Save key</button></div>
-              </div>
-              <div class="preference-row">
-                <div class="setting-copy"><p id="chat-credential-hint" class="hint">Uses the saved provider key below.</p><span id="chat-test-result" class="test-feedback" role="status"></span></div>
-                <button type="button" id="chat-test-btn" class="k-action-btn">Test connection</button>
+              <div class="preference-row" data-search="connection check works online prüfen testen verbindung geht nicht">
+                <div class="setting-copy"><span>Test the connection</span><p id="chat-credential-hint"></p><span id="chat-test-result" class="test-feedback" role="status"></span></div>
+                <button type="button" id="chat-test-btn" class="k-action-btn">Test</button>
               </div>
             </div>
           </section>
 
-          <section class="well collapsible open" id="provider-credentials">
-            <h2 class="well-head"><span class="well-title">Provider keys</span></h2>
+          <section class="well" id="provider-credentials" data-search="api key keys token password secret schlüssel passwort zugang">
+            <h2 class="well-head">Keys</h2>
+            <p class="well-note">A key is like a password for an AI service. Bloub stores it encrypted on this PC. Chat and voice share the OpenAI and Gemini keys.</p>
             <div class="well-body">
-              <div class="preference-row"><div class="setting-copy"><span>Manage key</span><p>Save once. Chat, dictation and live voice share the same provider key.</p></div><div id="credential-provider-slot"></div></div>
-              <div id="openai-credential-row" class="preference-row">
-                <div class="setting-copy"><label for="openai-apikey">OpenAI API key</label><p id="openai-key-status" role="status">Not set</p></div>
-                <div class="preference-controls"><input type="password" id="openai-apikey" autocomplete="off" placeholder="Not set" /><button type="button" id="openai-key-save" class="k-action-btn">Save key</button></div>
+              <div id="openai-credential-row" class="preference-row" data-search="chatgpt gpt">
+                <div class="setting-copy"><label for="openai-apikey">OpenAI key</label><p id="openai-key-status" role="status">No key yet.</p><button type="button" class="k-link-btn" data-open="https://platform.openai.com/api-keys">Get a key</button></div>
+                <div class="preference-controls"><input type="password" id="openai-apikey" autocomplete="off" placeholder="No key yet" /><button type="button" id="openai-key-save" class="k-action-btn">Save</button></div>
               </div>
-              <div id="gemini-credential-row" class="setting-group hidden">
-                <div class="preference-row">
-                  <div class="setting-copy"><label for="audio-apikey">Gemini API key</label><p id="gemini-key-status" role="status">Not set</p></div>
-                  <div class="preference-controls"><input type="password" id="audio-apikey" autocomplete="off" placeholder="Not set" /><button type="button" id="gemini-key-save" class="k-action-btn">Save key</button></div>
-                </div>
-                <div class="row-between"><span id="audio-test-result" class="test-feedback" role="status"></span><button type="button" id="audio-test-btn" class="k-action-btn">Test Gemini voice</button></div>
+              <div id="gemini-credential-row" class="preference-row" data-search="google ai studio free tts voice stimme">
+                <div class="setting-copy"><label for="audio-apikey">Gemini key</label><p id="gemini-key-status" role="status">No key yet.</p><span id="audio-test-result" class="test-feedback" role="status"></span></div>
+                <div class="preference-controls"><button type="button" id="audio-test-btn" class="k-action-btn hidden">Test</button><input type="password" id="audio-apikey" autocomplete="off" placeholder="No key yet" /><button type="button" id="gemini-key-save" class="k-action-btn">Save</button></div>
+              </div>
+              <div id="groq-credential-row" class="preference-row" data-search="whisper dictation speech to text free diktat spracherkennung kostenlos gratis">
+                <div class="setting-copy"><label for="groq-apikey">Groq key</label><p id="groq-key-status" role="status">No key yet.</p><button type="button" class="k-link-btn" data-open="https://console.groq.com/keys">Get a free key</button></div>
+                <div class="preference-controls"><input type="password" id="groq-apikey" autocomplete="off" placeholder="No key yet" /><button type="button" id="groq-key-save" class="k-action-btn">Save</button></div>
               </div>
             </div>
           </section>
 
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Conversational Memory</span></h2>
+          <section id="gemini-key-guide" class="well" data-search="api key google ai studio free tier limits prices how to guide help anleitung kostenlos gratis schlüssel">
+            <h2 class="well-head">Get a free Gemini key</h2>
             <div class="well-body">
-              <div class="setting-group">
-                <div id="memory-toggle-slot" class="toggle-slot"></div>
-                <p class="hint">Saved facts stay in your user profile on this PC. Turn this off and Bloub stops saving and recalling them.</p>
-              </div>
-              <div class="preference-row">
-                <div class="setting-copy"><span>Start fresh</span><p>Bloub forgets the current conversation. The chat is archived, not deleted.</p></div>
-                <button type="button" id="clear-memory-btn" class="k-action-btn danger">Archive current chat</button>
-              </div>
+              <ol class="guide-list">
+                <li>Open <button type="button" class="k-link-btn" data-open="https://aistudio.google.com/app/apikey">Google AI Studio</button> and sign in with your Google account.</li>
+                <li>Click <b>Get API key</b>, then <b>Create API key</b>, and copy the key.</li>
+                <li>Paste it above at <b>Gemini key</b> and click <b>Save</b>.</li>
+              </ol>
+              <p class="hint">Free use has limits. Google lists them on its <button type="button" class="k-link-btn" data-open="https://ai.google.dev/gemini-api/docs/pricing">price page</button>.</p>
             </div>
           </section>
         </div>
 
-        <!-- APPEARANCE PANE -->
+        <!-- APPEARANCE -->
         <div id="pane-look" class="pane hidden" role="tabpanel">
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Avatar</span></h2>
+          <section class="well" data-search="expression mood eyes emotion gesicht ausdruck stimmung augen avatar look">
+            <h2 class="well-head">Face</h2>
+            <div class="well-body"><div class="pills" id="expr-pills" role="group" aria-label="Face"></div></div>
+          </section>
+          <section class="well" data-search="body form figure körper figur avatar look">
+            <h2 class="well-head">Shape</h2>
+            <div class="well-body"><div class="pills" id="shape-pills" role="group" aria-label="Shape"></div></div>
+          </section>
+          <section class="well" data-search="colour farbe farben theme avatar look">
+            <h2 class="well-head">Color</h2>
+            <div class="well-body"><div id="color-row" class="swatches" role="group" aria-label="Color"></div></div>
+          </section>
+          <section class="well" data-search="scale big small bigger smaller größe groß klein größer kleiner avatar look">
+            <h2 class="well-head">Size</h2>
             <div class="well-body">
-              <div class="setting-block">
-                <div class="setting-copy">
-                  <h3>Expression</h3>
-                  <p>How Bloub reacts while on your desktop.</p>
-                </div>
-                <div class="pills" id="expr-pills"></div>
-              </div>
-              <div class="setting-block">
-                <div class="setting-copy">
-                  <h3>Shape</h3>
-                  <p>Pick the outline that feels most like your companion.</p>
-                </div>
-                <div class="pills" id="shape-pills"></div>
-              </div>
-              <div class="setting-block">
-                <div class="setting-copy">
-                  <h3>Color</h3>
-                  <p>Only the pet changes color; the interface stays neutral.</p>
-                </div>
-                <div id="color-row"></div>
-              </div>
-              <div class="setting-block setting-size-block">
-                <div class="setting-copy setting-copy-inline">
-                  <div>
-                    <h3>Size</h3>
-                    <p>Adjust the footprint of the pet.</p>
-                  </div>
-                  <output id="size-val" class="size-val">200</output>
-                </div>
-                <input type="range" id="size-range" min="150" max="280" step="10" />
+              <div class="size-row">
+                <input type="range" id="size-range" min="150" max="280" step="10" aria-label="Size" />
+                <output id="size-val" class="size-val" for="size-range"></output>
               </div>
             </div>
           </section>
         </div>
 
-        <!-- CHAT & SUMMON PANE -->
+        <!-- CHAT -->
         <div id="pane-chat" class="pane hidden" role="tabpanel">
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Summon &amp; Shortcut</span></h2>
+          <section class="well">
+            <h2 class="well-head">Open the chat</h2>
             <div class="well-body">
-              <div class="preference-row"><div class="setting-copy"><label for="chat-hotkey">Hotkey</label><p>Open chat from anywhere.</p><span id="hotkey-status"></span></div><div class="preference-controls"><input type="text" id="chat-hotkey" spellcheck="false" /><button type="button" id="hotkey-test-btn" class="k-action-btn">Test hotkey</button></div></div>
+              <div class="preference-row" data-search="hotkey keyboard keys global summon tastenkürzel tastenkombination tastatur kurzbefehl öffnen">
+                <div class="setting-copy"><span>Shortcut</span><p>Opens and closes the chat from anywhere.</p><span id="hotkey-status" class="test-feedback" role="status"></span></div>
+                <div id="chat-hotkey"></div>
+              </div>
             </div>
           </section>
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Behavior &amp; Workspace</span></h2>
+          <section class="well">
+            <h2 class="well-head">Answers</h2>
             <div class="well-body">
-              <div id="chat-tools-toggle-slot" class="toggle-slot"></div>
-              <div id="chat-voice-toggle-slot" class="toggle-slot"></div>
-              <div class="preference-row">
-                <div class="setting-copy"><span>Verbosity</span><p class="hint">How detailed Bloub's answers should be.</p></div>
+              <div class="preference-row" data-search="verbosity detail long short concise antwort länge ausführlich kurz lang">
+                <div class="setting-copy"><span>Answer length</span><p>How much Bloub writes.</p></div>
                 <div id="chat-verbosity-slot"></div>
               </div>
-              <div class="workspace-preference">
-                <div class="workspace-heading">Workspace access</div>
-                <p class="hint">Drop a folder onto Bloub or into the chat window to let Bloub work with the files inside.</p>
-                <div id="grant-list"></div>
+            </div>
+          </section>
+          <section class="well">
+            <h2 class="well-head">Memory</h2>
+            <div class="well-body">
+              <div id="memory-toggle-slot" class="toggle-slot" data-search="facts name personal gedächtnis merken erinnern fakten"></div>
+              <div class="preference-row" data-search="clear reset forget archive delete new chat history neu anfangen löschen vergessen archivieren verlauf">
+                <div class="setting-copy"><span>Start fresh</span><p>Opens an empty chat. The current one is archived, not deleted.</p></div>
+                <button type="button" id="clear-memory-btn" class="k-action-btn">New chat</button>
               </div>
             </div>
           </section>
         </div>
 
-        <!-- VOICE PANE -->
+        <!-- VOICE -->
         <div id="pane-audio" class="pane hidden" role="tabpanel">
-          <section class="well open">
-            <h2 class="well-head"><span class="well-title">Voice provider</span></h2>
+          <section class="well">
+            <h2 class="well-head">Voice service</h2>
             <div class="well-body">
-              <div class="preference-row"><div class="setting-copy"><span>Provider</span><p>Use OpenAI or Gemini for live conversations and cloud dictation.</p></div><div id="voice-provider-slot"></div></div>
-              <div class="preference-row"><div class="setting-copy"><p id="voice-key-status" class="hint" role="status"></p></div><button type="button" id="voice-manage-key" class="k-action-btn">Manage key in Connections</button></div>
-              <div class="setting-group"><div class="setting-copy"><span>Live voice chat</span><p id="live-model-description" class="hint"></p></div><p class="hint">Live voice chat does not run local tools.</p></div>
-            </div>
-          </section>
-          <section class="well open">
-            <h2 class="well-head"><span class="well-title">Transcription</span></h2>
-            <div class="well-body">
-              <div class="preference-row"><div class="setting-copy"><span>Speech to text</span><p>For dictation and push-to-talk.</p></div><div id="transcription-provider-slot"></div></div>
-              <p id="transcription-cloud-description" class="hint"></p>
-              <div id="transcription-local-fields" class="setting-group hidden">
-                <label class="fld">Local server URL<input id="transcription-local-url" type="url" spellcheck="false" placeholder="http://127.0.0.1:8080/inference" /></label>
-                <p class="hint">Requires a running whisper.cpp server with a multilingual Whisper model loaded. Audio stays on this device. For WebM recordings, start the server with --convert; this requires FFmpeg.</p>
-                <button type="button" class="k-link-btn" id="transcription-local-guide">Open Whisper setup guide</button>
+              <div class="preference-row" data-search="provider openai gemini live talk speak anbieter sprechen sprachchat gespräch">
+                <div class="setting-copy"><span>Service</span><p id="live-model-description"></p></div>
+                <div id="voice-provider-slot"></div>
+              </div>
+              <div class="preference-row" data-search="api key schlüssel">
+                <div class="setting-copy"><span>Key</span><p id="voice-key-status" role="status"></p></div>
+                <button type="button" id="voice-manage-key" class="k-action-btn">Change key</button>
               </div>
             </div>
           </section>
-          <section id="gemini-voice-settings" class="well collapsible open"><h2 class="well-head"><span class="well-title">Read replies aloud · Gemini</span></h2><div class="well-body">              <div id="audio-voice-slot" class="toggle-slot"></div>
-              <div class="preference-row">
-                <div class="setting-copy"><span>Voice</span><p>Choose how Bloub sounds.</p><span id="audio-preview-result" class="hint"></span></div>
-                <div class="preference-controls"><div id="audio-voice-picker-slot"></div><button type="button" id="audio-preview-btn" class="k-action-btn">Preview</button></div>
-              </div>
-</div></section>
-          <section id="openai-voice-note" class="well open hidden"><h2 class="well-head"><span class="well-title">Voice replies</span></h2><div class="well-body"><p class="hint">OpenAI speaks during live voice chat. Reading ordinary text replies aloud is currently available only with Gemini.</p></div></section>
-          <section class="well open"><h2 class="well-head"><span class="well-title">Dictation shortcut</span></h2><div class="well-body"><label class="fld">Push-to-talk hotkey<input type="text" id="audio-ptt" spellcheck="false" placeholder="Alt+X" /></label></div></section>
-          <section class="well open">
-            <h2 class="well-head"><span class="well-title">Recent recordings</span></h2>
+          <section class="well" data-search="microphone mikrofon diktat diktieren">
+            <h2 class="well-head">Dictation</h2>
             <div class="well-body">
-              <p class="hint">The last 20 dictations are saved on this device. Voice chats are not included.</p>
-              <div id="dictation-history" aria-live="polite"></div>
+              <div class="preference-row" data-search="transcription transcribe stt whisper groq local offline without internet free privacy transkription transkribieren spracherkennung lokal ohne internet kostenlos gratis datenschutz">
+                <div class="setting-copy"><span>Speech to text</span><p id="speech-service-about"></p></div>
+                <div id="speech-service-slot"></div>
+              </div>
+              <div id="speech-key-row" class="reveal preference-row hidden" data-search="api key schlüssel kostenlos">
+                <div class="setting-copy"><span id="speech-key-name">Key</span><p id="speech-key-status" role="status"></p></div>
+                <button type="button" id="speech-key-btn" class="k-action-btn">Add key</button>
+              </div>
+              <div id="speech-local" class="reveal setting-group hidden" data-search="model download whisper parakeet nvidia language offline without internet sprachmodell modell herunterladen sprache sprachen ohne internet löschen">
+                <div class="setting-copy"><span>Speech model</span><p>The part that understands you. Bloub needs one of them.</p></div>
+                <div id="speech-models"></div>
+              </div>
+              <div id="speech-server" class="reveal setting-group hidden" data-search="whisper server url address ffmpeg convert guide adresse anleitung">
+                <div class="preference-row">
+                  <div class="setting-copy"><label for="speech-server-url">Whisper address</label><p>Where your whisper.cpp server runs on this PC.</p></div>
+                  <div class="preference-controls"><input id="speech-server-url" type="url" class="wide" spellcheck="false" placeholder="http://127.0.0.1:8080/inference" /></div>
+                </div>
+                <p class="hint">Start the server with a multilingual model and the option <code>--convert</code>, which needs FFmpeg. <button type="button" class="k-link-btn" data-open="https://github.com/ggml-org/whisper.cpp/tree/master/examples/server">How to set it up</button></p>
+              </div>
+              <div class="preference-row" data-search="push to talk ptt hotkey shortcut keyboard keys tastenkürzel tastenkombination taste halten sprechen">
+                <div class="setting-copy"><span>Hold to talk</span><p>Click Bloub, hold these keys and speak. Let go to send.</p></div>
+                <div id="audio-ptt"></div>
+              </div>
             </div>
           </section>
-          <section id="gemini-key-guide" class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Get a Gemini API key</span></h2>
+          <section id="gemini-voice-settings" class="reveal well" data-search="speak speech tts sound vorlesen stimme ton sprachausgabe">
+            <h2 class="well-head">Read aloud</h2>
             <div class="well-body">
-              <p class="hint"><b>Free tier:</b> Gemini TTS and Live currently have a rate-limited free tier. Submit your key in the Connections tab.</p>
-              <ol class="guide-list">
-                <li>Open <button type="button" class="k-link-btn" id="audio-guide-aistudio">Google AI Studio</button> and sign in with a Google account.</li>
-                <li>Open the <button type="button" class="k-link-btn" id="audio-guide-pricing">Gemini API pricing page</button> and check the free tier limits.</li>
-                <li>In AI Studio → <b>Get API key</b> → <b>Create API key</b> — copy the key.</li>
-                <li>Paste it in Connections → Provider keys (choose Gemini).</li>
-              </ol>
+              <div id="audio-voice-slot" class="toggle-slot"></div>
+              <div class="preference-row" data-search="preview listen speaker anhören achird kore puck aoede sulafat leda">
+                <div class="setting-copy"><span>Voice</span><p>How Bloub sounds.</p><span id="audio-preview-result" class="test-feedback" role="status"></span></div>
+                <div class="preference-controls"><button type="button" id="audio-preview-btn" class="k-action-btn">Listen</button><div id="audio-voice-picker-slot"></div></div>
+              </div>
             </div>
+          </section>
+          <section id="openai-voice-note" class="reveal well hidden" data-search="speak speech tts sound vorlesen stimme ton sprachausgabe">
+            <h2 class="well-head">Read aloud</h2>
+            <div class="well-body"><p class="hint">Bloub can read answers aloud when Gemini is the voice service. With OpenAI it speaks in live talks only.</p></div>
+          </section>
+          <section class="well" data-search="history dictations audio aufnahmen diktate verlauf letzte">
+            <h2 class="well-head">Recent recordings</h2>
+            <p class="well-note">The last 20 things you dictated. They are saved on this PC only.</p>
+            <div class="well-body"><div id="dictation-history" aria-live="polite"></div></div>
           </section>
         </div>
 
-        <!-- PET PANE -->
+        <!-- BEHAVIOR -->
         <div id="pane-pet" class="pane hidden" role="tabpanel">
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Startup &amp; Life</span></h2>
+          <section class="well">
+            <h2 class="well-head">General</h2>
             <div class="well-body">
-              <div id="autostart-toggle-slot" class="toggle-slot"></div>
-              <div id="events-toggle-slot" class="toggle-slot"></div>
+              <div id="autostart-toggle-slot" class="toggle-slot" data-search="autostart startup boot login sign in windows starten hochfahren anmelden"></div>
+              <div id="events-toggle-slot" class="toggle-slot" data-search="random events idle animation animations bewegung animationen zufall leerlauf"></div>
+              <div id="global-cursor-slot" class="toggle-slot" data-search="cursor pointer tracking follow gaze look monitor mauszeiger maus augen folgen blick"></div>
             </div>
           </section>
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Autopilot</span></h2>
+          <section class="well" data-search="automatic automatisch selbstständig von allein">
+            <h2 class="well-head">Autopilot</h2>
             <div class="well-body">
-              <div class="preference-row">
-                <div class="setting-copy"><span>Mode</span><p class="hint">Bloub checks in now and then and decides on its own whether to do something — without you asking.</p></div>
+              <div class="preference-row" data-search="mode off silent visible interval chance modus aus leise">
+                <div class="setting-copy"><span>Act without being asked</span><p>Now and then Bloub checks in and may do something. Each time uses your AI service.</p></div>
                 <div id="autopilot-mode-slot"></div>
               </div>
-              <label class="fld">Check in every
-                <div id="autopilot-interval-slot"></div>
-              </label>
-              <label class="fld">Chance to act per check-in
-                <div id="autopilot-chance-slot"></div>
-              </label>
-            </div>
-          </section>
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Pet Actions &amp; Budgets</span></h2>
-            <div class="well-body">
-              <div id="expr-access-slot" class="toggle-slot"></div>
-              <div id="anim-access-slot" class="toggle-slot"></div>
-              <div id="appear-access-slot" class="toggle-slot"></div>
-              <div id="draw-access-slot" class="toggle-slot"></div>
-              <label class="fld">Max tool calls per answer
-                <input type="number" id="max-tool-calls" min="1" max="60" step="1" />
-              </label>
-              <label class="fld">Max draw calls per answer
-                <input type="number" id="max-draw-calls" min="0" max="20" step="1" />
-              </label>
-            </div>
-          </section>
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">File &amp; Terminal Access</span></h2>
-            <div class="well-body">
-              <div id="file-access-slot" class="toggle-slot"></div>
-              <div class="setting-group">
-                <div id="terminal-toggle-slot" class="toggle-slot"></div>
-                <p id="terminal-access-status" class="access-status">Terminal commands are off.</p>
+              <div id="autopilot-details" class="reveal setting-group hidden">
+                <div class="preference-row"><div class="setting-copy"><span>Check in every</span></div><div id="autopilot-interval-slot"></div></div>
+                <div class="preference-row"><div class="setting-copy"><span>Do something</span></div><div id="autopilot-chance-slot"></div></div>
               </div>
             </div>
           </section>
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Screens &amp; Vision</span></h2>
+          <section class="well" data-search="actions allow aktionen erlauben">
+            <h2 class="well-head">While it answers, Bloub may</h2>
             <div class="well-body">
-              <div id="screenshot-all-slot" class="toggle-slot"></div>
-              <div id="global-cursor-slot" class="toggle-slot"></div>
+              <div id="expr-access-slot" class="toggle-slot" data-search="expression mood gesicht ausdruck"></div>
+              <div id="anim-access-slot" class="toggle-slot" data-search="animation hop move bewegung animationen"></div>
+              <div id="appear-access-slot" class="toggle-slot" data-search="appearance shape color size aussehen form farbe größe"></div>
+              <div id="draw-access-slot" class="toggle-slot" data-search="paint line desktop zeichnen malen bildschirm"></div>
             </div>
           </section>
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Full Drive Access</span></h2>
+          <section class="well">
+            <h2 class="well-head">Close</h2>
             <div class="well-body">
-              <div class="access-callout">
-                <div class="setting-copy">
-                  <h3>C: drive</h3>
-                  <p>Add or remove C:\ as a permanent file grant.</p>
-                </div>
-                <button type="button" id="drive-access-btn" class="k-action-btn">Grant C:\ access</button>
+              <div class="preference-row" data-search="exit close leave end app beenden schließen ausschalten">
+                <div class="setting-copy"><span>Quit Bloub</span><p>Bloub is gone until you open it again.</p></div>
+                <button type="button" id="quit-btn" class="k-action-btn">Quit</button>
               </div>
-              <div class="setting-group">
-                <div id="drive-toggle-slot" class="toggle-slot"></div>
-                <p id="drive-access-status" class="access-status">C:\ is not granted.</p>
-              </div>
-            </div>
-          </section>
-          <section class="well danger-well collapsible open">
-            <h2 class="well-head"><span class="well-title">Leave</span></h2>
-            <div class="well-body">
-              <button type="button" id="quit-btn" class="k-action-btn danger">Quit pet</button>
             </div>
           </section>
         </div>
 
-        <!-- RECALL PANE -->
-        <div id="pane-recall" class="pane hidden" role="tabpanel">
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Activity Recall</span></h2>
+        <!-- PERMISSIONS -->
+        <div id="pane-access" class="pane hidden" role="tabpanel">
+          <section class="well">
+            <h2 class="well-head">Tools</h2>
             <div class="well-body">
-              <div class="setting-group">
-                <div id="recall-master-slot" class="toggle-slot"></div>
-                <p class="hint">When enabled, Bloub keeps a local record of what you do on this PC. Everything stays in this user-data folder.</p>
-              </div>
-              <div class="row-between tight">
-                <div class="recall-status-row">
-                  <span class="recall-status-dot" id="recall-pause-dot"></span>
-                  <span id="recall-pause-indicator">Recording</span>
-                </div>
-                <button type="button" id="recall-pause-btn" class="k-action-btn" disabled>Pause now</button>
-              </div>
+              <div id="chat-tools-toggle-slot" class="toggle-slot" data-search="actions abilities agent werkzeuge fähigkeiten"></div>
             </div>
           </section>
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Terminal Capture</span></h2>
+          <section class="well" data-search="file folder access dateien ordner zugriff">
+            <h2 class="well-head">Files</h2>
             <div class="well-body">
-              <div id="recall-shell-slot" class="toggle-slot"></div>
-              <div class="recall-status-row">
-                <span class="recall-status-dot" id="recall-shell-dot"></span>
-                <span id="recall-shell-status">checking…</span>
+              <div class="preference-row" data-search="read write edit lesen schreiben ändern">
+                <div class="setting-copy"><span>File access</span><p>What Bloub may do in the folders below.</p></div>
+                <div id="file-access-slot"></div>
               </div>
-              <div class="recall-btn-row">
-                <button type="button" id="recall-shell-install-btn" class="k-action-btn">Install profile hooks</button>
-                <button type="button" id="recall-shell-remove-btn" class="k-action-btn danger">Remove hooks</button>
-              </div>
-            </div>
-          </section>
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Browser Link</span></h2>
-            <div class="well-body">
-              <div class="setting-group">
+              <div class="setting-group" data-search="workspace grant secret sensitive env arbeitsordner freigabe hinzufügen entfernen geheim">
                 <div class="preference-row">
-                  <div class="setting-copy"><span>Mode</span></div>
+                  <div class="setting-copy"><span>Folders</span><p>Drop a folder on Bloub, or add one here.</p></div>
+                  <button type="button" id="add-folder-btn" class="k-action-btn">Add folder</button>
+                </div>
+                <div id="grant-list"></div>
+              </div>
+              <div id="drive-toggle-slot" class="toggle-slot" data-search="full drive c:\ system disk root everything festplatte laufwerk alles"></div>
+            </div>
+          </section>
+          <section class="well">
+            <h2 class="well-head">Terminal</h2>
+            <div class="well-body">
+              <div id="terminal-toggle-slot" class="toggle-slot" data-search="shell command powershell cmd console bash befehle konsole ausführen"></div>
+            </div>
+          </section>
+          <section class="well" data-search="screen pc computer bildschirm rechner steuern">
+            <h2 class="well-head">Your PC</h2>
+            <div class="well-body">
+              <div class="preference-row" data-search="control use click type mouse keyboard apps windows remote automate bedienen klicken tippen maus tastatur programme fenster fernsteuern">
+                <div class="setting-copy"><span>Mouse and keyboard</span><p>Bloub clicks, types and opens apps for you. What it sees on the screen goes to your AI model. Esc stops it.</p></div>
+                <div id="pc-control-slot"></div>
+              </div>
+              <div id="screenshot-all-slot" class="toggle-slot" data-search="screenshot monitor display vision bildschirm bildschirmfoto monitore"></div>
+            </div>
+          </section>
+          <section class="well" data-search="max maximum maximal grenze begrenzen">
+            <h2 class="well-head">Limits</h2>
+            <div class="well-body">
+              <div class="preference-row" data-search="tool calls cost schritte werkzeuge kosten">
+                <div class="setting-copy"><label for="max-tool-calls">Steps per answer</label><p>How often Bloub may use a tool before it has to answer.</p></div>
+                <div class="preference-controls"><input type="number" id="max-tool-calls" min="1" max="60" step="1" /></div>
+              </div>
+              <div class="preference-row" data-search="pc computer clicks mouse keyboard klicks maus tastatur schritte">
+                <div class="setting-copy"><label for="max-pc-steps">Steps on your PC per answer</label><p>Clicks, typing and looks at the screen, before Bloub asks how to go on.</p></div>
+                <div class="preference-controls"><input type="number" id="max-pc-steps" min="1" max="200" step="1" /></div>
+              </div>
+              <div class="preference-row" data-search="draw calls paint zeichnen zeichnungen">
+                <div class="setting-copy"><label for="max-draw-calls">Drawings per answer</label><p>0 means none.</p></div>
+                <div class="preference-controls"><input type="number" id="max-draw-calls" min="0" max="20" step="1" /></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- ACTIVITY -->
+        <div id="pane-recall" class="pane hidden" role="tabpanel">
+          <section class="well" data-search="recall history timeline privacy verlauf aufzeichnung aufzeichnen datenschutz">
+            <h2 class="well-head">Recording</h2>
+            <div class="well-body">
+              <div id="recall-master-slot" class="toggle-slot" data-search="apps windows programme fenster"></div>
+              <div class="preference-row" data-search="pause resume stop hotkey ctrl alt p pausieren anhalten fortsetzen">
+                <div class="setting-copy">
+                  <span class="recall-status-row"><span class="recall-status-dot" id="recall-pause-dot"></span><span id="recall-pause-indicator">Off</span></span>
+                  <p>Ctrl + Alt + P pauses and continues from anywhere.</p>
+                </div>
+                <button type="button" id="recall-pause-btn" class="k-action-btn" disabled>Pause</button>
+              </div>
+            </div>
+          </section>
+          <section class="well" id="recall-sources">
+            <h2 class="well-head">Also record</h2>
+            <p class="well-note needed" id="recall-sources-note"></p>
+            <div class="well-body">
+              <div class="setting-group" data-search="shell powershell bash commands profile hook befehle konsole">
+                <div id="recall-shell-slot" class="toggle-slot"></div>
+                <div class="preference-row">
+                  <div class="setting-copy"><span class="recall-status-row"><span class="recall-status-dot" id="recall-shell-dot"></span><span id="recall-shell-status">Checking…</span></span></div>
+                  <div class="preference-controls">
+                    <button type="button" id="recall-shell-install-btn" class="k-action-btn">Set up</button>
+                    <button type="button" id="recall-shell-remove-btn" class="k-action-btn hidden">Undo setup</button>
+                  </div>
+                </div>
+              </div>
+              <div id="recall-clipboard-slot" class="toggle-slot" data-search="clipboard copy paste zwischenablage kopieren kopiert"></div>
+              <div class="setting-group" data-search="chrome web internet extension add-on websites tabs seiten erweiterung browser verlauf">
+                <div class="preference-row">
+                  <div class="setting-copy"><span>Browser</span><p id="recall-browser-hint"></p></div>
                   <div id="recall-browser-slot"></div>
                 </div>
-                <p class="hint" id="recall-browser-hint">Off: only window titles of browser windows are recorded.</p>
-              </div>
-              <div id="recall-extension-row" class="recall-btn-row" style="display:none">
-                <span id="recall-ext-status"></span>
-                <span class="recall-btn-row">
-                  <button type="button" id="recall-ext-btn" class="k-action-btn">Prepare extension folder</button>
-                  <button type="button" id="recall-ext-github-btn" class="k-action-btn">bloub-link (ZIP) ↗</button>
-                </span>
+                <div id="recall-extension-row" class="reveal hidden">
+                  <ol class="guide-list">
+                    <li><button type="button" id="recall-ext-btn" class="k-link-btn">Open the add-on folder</button> or <button type="button" id="recall-ext-github-btn" class="k-link-btn">download it as a ZIP</button>.</li>
+                    <li>Open <b>chrome://extensions</b> and turn on <b>Developer mode</b>.</li>
+                    <li>Click <b>Load unpacked</b> and choose the folder.</li>
+                    <li>Click the Bloub icon in Chrome, then <b>Connect</b>.</li>
+                  </ol>
+                  <p id="recall-ext-status" class="test-feedback" role="status"></p>
+                </div>
               </div>
             </div>
           </section>
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Clipboard</span></h2>
+          <section class="well" data-search="storage disk data speicher daten gespeichert">
+            <h2 class="well-head">Saved data</h2>
             <div class="well-body">
-              <div id="recall-clipboard-slot" class="toggle-slot"></div>
-            </div>
-          </section>
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Storage</span></h2>
-            <div class="well-body">
-              <div class="recall-stats" id="recall-storage-stats">
-                <div class="recall-stat">
-                  <span class="recall-stat-num" id="recall-storage-events">—</span>
-                  <span class="recall-stat-label">Events</span>
-                </div>
-                <div class="recall-stat">
-                  <span class="recall-stat-num" id="recall-storage-size">—</span>
-                  <span class="recall-stat-label">On disk</span>
-                </div>
-                <div class="recall-stat">
-                  <span class="recall-stat-num" id="recall-storage-oldest">—</span>
-                  <span class="recall-stat-label">Oldest event</span>
-                </div>
+              <div class="recall-stats" id="recall-storage-stats" data-search="size events usage größe einträge">
+                <div class="recall-stat"><span class="recall-stat-num" id="recall-storage-events">0</span><span class="recall-stat-label">Entries</span></div>
+                <div class="recall-stat"><span class="recall-stat-num" id="recall-storage-size">0 KB</span><span class="recall-stat-label">On this PC</span></div>
+                <div class="recall-stat"><span class="recall-stat-num" id="recall-storage-oldest">None</span><span class="recall-stat-label">Oldest entry</span></div>
               </div>
-              <label class="fld">Retention
-                <span class="fld-suffix">
-                  <input type="number" id="recall-retention" min="1" max="365" step="1" />
-                  <span class="fld-unit">days</span>
-                </span>
-              </label>
-              <div class="recall-storage-actions">
-                <button type="button" id="recall-index-now-btn" class="k-action-btn">Index now</button>
-                <button type="button" id="recall-purge-btn" class="k-action-btn danger">Purge everything</button>
+              <div class="preference-row" data-search="retention days expire tage aufbewahren behalten">
+                <div class="setting-copy"><label for="recall-retention">Keep for</label><p>Older entries are deleted by themselves.</p></div>
+                <div class="preference-controls"><input type="number" id="recall-retention" min="1" max="365" step="1" /><span class="fld-unit">days</span></div>
               </div>
-              <p id="recall-storage-line" class="recall-storage-msg"></p>
+              <div class="preference-row" data-search="index refresh aktualisieren suchen finden">
+                <div class="setting-copy"><span>Make new entries findable</span><p>Happens every hour. Click if you need the latest ones now.</p></div>
+                <button type="button" id="recall-index-now-btn" class="k-action-btn">Update now</button>
+              </div>
+              <div class="preference-row" data-search="purge erase remove clear löschen entfernen leeren">
+                <div class="setting-copy"><span id="recall-purge-label">Delete everything</span><p>Removes all recorded activity for good.</p></div>
+                <button type="button" id="recall-purge-btn" class="k-action-btn danger">Delete</button>
+              </div>
+              <p id="recall-storage-line" class="recall-storage-msg" role="status"></p>
             </div>
           </section>
         </div>
 
-        <!-- ABOUT PANE -->
+        <!-- ABOUT -->
         <div id="pane-about" class="pane hidden" role="tabpanel">
-          <section class="well about-hero-well collapsible open">
-            <h2 class="well-head"><span class="well-title">About</span></h2>
-            <div class="well-body">
-              <div class="about-hero">
-                <div id="about-avatar-preview"></div>
-                <div class="about-hero-text">
-                  <div class="about-title-row">
-                    <h2 id="about-app-name">Bloub Pet</h2>
-                    <span class="version-tag" id="about-app-version">v1.1.2</span>
-                  </div>
-                  <p class="about-desc">Interactive AI desktop pet companion powered by the Bloub avatar engine.</p>
-                </div>
-              </div>
-            </div>
-          </section>
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Software Updates</span></h2>
+          <section class="well" data-search="version update upgrade new install download neu aktualisieren neueste herunterladen installieren">
+            <h2 class="well-head">Updates</h2>
             <div class="well-body">
               <div class="update-box">
-                <div class="update-mode-line" id="update-mode-line">—</div>
-                <div class="update-header">
-                  <div class="update-status-wrap">
-                    <span class="update-indicator" id="update-indicator"></span>
-                    <span id="update-status-text">Click to check for updates</span>
+                <div class="preference-row">
+                  <div class="about-hero">
+                    <div id="about-avatar-preview"></div>
+                    <div class="setting-copy">
+                      <span><span id="about-app-name">Bloub</span> <span class="version-tag" id="about-app-version"></span></span>
+                      <span class="update-status-wrap"><span class="update-indicator" id="update-indicator"></span><span id="update-status-text" role="status">Check if there is a new version.</span></span>
+                    </div>
                   </div>
-                  <button type="button" id="check-updates-btn" class="k-action-btn">
-                    <span>Check updates</span>
-                  </button>
+                  <button type="button" id="check-updates-btn" class="k-action-btn">Check for updates</button>
                 </div>
+                <p class="hint update-mode-line" id="update-mode-line"></p>
                 <div id="update-details-card" class="update-card hidden">
                   <div class="update-card-title-row">
                     <strong id="update-card-title"></strong>
@@ -484,7 +497,7 @@
                   <div id="update-card-notes" class="update-notes"></div>
                   <div class="update-card-actions">
                     <button type="button" id="install-update-btn" class="k-action-btn primary">Install update</button>
-                    <button type="button" id="view-release-btn" class="k-action-btn secondary">Release notes</button>
+                    <button type="button" id="view-release-btn" class="k-action-btn secondary">What's new</button>
                   </div>
                 </div>
                 <div id="update-progress-wrap" class="update-progress-wrap hidden">
@@ -496,33 +509,45 @@
               </div>
             </div>
           </section>
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">System &amp; Specifications</span></h2>
+          <section class="well" data-search="help support github links bug issue feedback idea hilfe problem fehler melden">
+            <h2 class="well-head">Help</h2>
             <div class="well-body">
-              <div class="specs-grid" id="specs-grid">
-                <div class="spec-row"><span class="spec-key">Run Mode</span><span class="spec-val" id="spec-run-mode">—</span></div>
-                <div class="spec-row"><span class="spec-key">Operating System</span><span class="spec-val" id="spec-os">—</span></div>
-                <div class="spec-row"><span class="spec-key">Architecture</span><span class="spec-val" id="spec-arch">—</span></div>
-                <div class="spec-row"><span class="spec-key">Electron</span><span class="spec-val" id="spec-electron">—</span></div>
-                <div class="spec-row"><span class="spec-key">Chromium</span><span class="spec-val" id="spec-chrome">—</span></div>
-                <div class="spec-row"><span class="spec-key">Node.js</span><span class="spec-val" id="spec-node">—</span></div>
-                <div class="spec-row"><span class="spec-key">V8 Engine</span><span class="spec-val" id="spec-v8">—</span></div>
-                <div class="spec-row"><span class="spec-key">Memory</span><span class="spec-val" id="spec-mem">—</span></div>
+              <div class="preference-row" data-search="intro onboarding tutorial tour welcome first steps getting started guide setup einführung anleitung rundgang erste schritte einrichten start">
+                <div class="setting-copy"><span>Introduction</span><p>Bloub shows you around again.</p></div>
+                <button type="button" id="intro-btn" class="k-action-btn">Start</button>
+              </div>
+              <div class="links-row">
+                <button type="button" class="resource-link" id="link-issues" data-open="https://github.com/Mailo037/bloub/issues"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></svg><span class="resource-copy"><span>Report a problem</span><small>Or tell us your idea</small></span><svg class="resource-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
+                <button type="button" class="resource-link" id="link-releases" data-open="https://github.com/Mailo037/bloub/releases"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M20 13l-7 7a2 2 0 0 1-3 0l-7-7V3h10l7 7a2 2 0 0 1 0 3Z"/><circle cx="7.5" cy="7.5" r="1"/></svg><span class="resource-copy"><span>All versions</span><small>What changed, and downloads</small></span><svg class="resource-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
+                <button type="button" class="resource-link" id="link-github" data-open="https://github.com/Mailo037/bloub"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.87c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.64-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.03A9.6 9.6 0 0 1 12 6.82c.85 0 1.71.11 2.51.34 1.91-1.3 2.75-1.03 2.75-1.03.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.84-2.34 4.69-4.58 4.94.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg><span class="resource-copy"><span>Bloub on GitHub</span><small>The project and its code</small></span><svg class="resource-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
               </div>
             </div>
           </section>
-          <section class="well collapsible open">
-            <h2 class="well-head"><span class="well-title">Resources &amp; Links</span></h2>
+          <section class="well" data-search="system specs technical runtime electron chromium node troubleshooting technik betriebssystem">
+            <h2 class="well-head">Technical details</h2>
             <div class="well-body">
-              <div class="links-row">
-                <button type="button" class="resource-link" id="link-github"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.87c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.64-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.03A9.6 9.6 0 0 1 12 6.82c.85 0 1.71.11 2.51.34 1.91-1.3 2.75-1.03 2.75-1.03.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.84-2.34 4.69-4.58 4.94.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg><span class="resource-copy"><span>GitHub</span><small>Source code and project</small></span><svg class="resource-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
-                <button type="button" class="resource-link" id="link-releases"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M20 13l-7 7a2 2 0 0 1-3 0l-7-7V3h10l7 7a2 2 0 0 1 0 3Z"/><circle cx="7.5" cy="7.5" r="1"/></svg><span class="resource-copy"><span>Releases</span><small>Versions and downloads</small></span><svg class="resource-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
-                <button type="button" class="resource-link" id="link-issues"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></svg><span class="resource-copy"><span>Issues</span><small>Report a bug or suggest a feature</small></span><svg class="resource-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
+              <div class="specs-grid" id="specs-grid">
+                <div class="spec-row"><span class="spec-key">Runs as</span><span class="spec-val" id="spec-run-mode"></span></div>
+                <div class="spec-row"><span class="spec-key">System</span><span class="spec-val" id="spec-os"></span></div>
+                <div class="spec-row"><span class="spec-key">Processor type</span><span class="spec-val" id="spec-arch"></span></div>
+                <div class="spec-row"><span class="spec-key">Memory in use</span><span class="spec-val" id="spec-mem"></span></div>
+                <div class="spec-row"><span class="spec-key">Electron</span><span class="spec-val" id="spec-electron"></span></div>
+                <div class="spec-row"><span class="spec-key">Chromium</span><span class="spec-val" id="spec-chrome"></span></div>
+                <div class="spec-row"><span class="spec-key">Node.js</span><span class="spec-val" id="spec-node"></span></div>
+                <div class="spec-row"><span class="spec-key">V8</span><span class="spec-val" id="spec-v8"></span></div>
               </div>
             </div>
           </section>
         </div>
-      </main>
+
+        <!-- Shown when a search finds nothing -->
+        <div id="search-empty" class="search-empty reveal hidden">
+          <h2 id="search-empty-title"></h2>
+          <p>Try a shorter word, or one of these:</p>
+          <div id="search-ideas" class="search-ideas"></div>
+        </div>
+      
+</main>
       <div id="grip" aria-hidden="true"></div>
     </div>
   </div>
