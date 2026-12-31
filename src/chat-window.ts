@@ -207,6 +207,8 @@ function initStandaloneChat(): void {
   }
   input.addEventListener('input', refreshComposerLayout)
   window.addEventListener('resize', refreshComposerLayout)
+  // The model button takes the room its name needs.
+  new ResizeObserver(refreshComposerLayout).observe(input.closest('.composer-pill')!.querySelector('.composer-actions')!)
   refreshComposerLayout()
 
   function setComposerText(text: string) {

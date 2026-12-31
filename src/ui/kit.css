@@ -58,7 +58,7 @@
   color: var(--text);
   font: 13px var(--font);
 }
-.k-select-search::placeholder { color: var(--text-4); }
+.k-select-search::placeholder { color: var(--text-3); }
 
 .k-select-options { min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 
@@ -194,7 +194,7 @@
 /* A contrast theme replaces every fill, and fills are all Bloub uses to separate things.
    This is the one place with lines. They only show up in such a theme, over all other rules. */
 @media (forced-colors: active) {
-  button:not(.swatch, .k-link-btn), input:not([type='range']), textarea, .k-track, .k-dialog, .menu, .k-select-menu, .history-drawer, .well-body, .composer-pill { border: 1px solid ButtonBorder !important; }
+  button:not(.swatch, .k-link-btn), input:not([type='range']), textarea, .k-track, .k-dialog, .menu, .k-select-menu, .model-popover, .history-drawer, .well-body, .composer-pill { border: 1px solid ButtonBorder !important; }
   .k-track, .k-knob, .swatch, .pill svg, #bot svg, .recall-status-dot, .update-indicator, input[type='range'], input[type='range']::-webkit-slider-thumb { forced-color-adjust: none; }
   .k-track, input[type='range'] { background: ButtonFace !important; }
   .k-knob, input[type='range']::-webkit-slider-thumb { background: ButtonText !important; }
@@ -204,4 +204,8 @@
   .swatch.selected { outline: 2px solid Highlight; outline-offset: 2px; }
   :is(.nav-item.on, .pill.selected, .k-option.selected, .k-seg-btn.on, .history-item.active) { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; }
   :focus-visible { outline: 2px solid Highlight !important; outline-offset: 2px; }
+  .k-option.selected .k-option-check { color: inherit; }
+  /* The list would cut off a ring around the row. */
+  .k-option:focus-visible { outline-offset: -4px; }
+  .k-option.selected:focus-visible { outline-color: HighlightText !important; }
 }
