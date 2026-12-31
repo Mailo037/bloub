@@ -48,7 +48,8 @@ node tools/test-persistent-chats.cjs
 node tools/test-opencode.cjs              # opencode with a fake program: models, streaming, tools, rights
 node tools/test-live-voice.cjs
 node tools/test-backend-credentials.cjs
-node tools/test-transcription.cjs
+node tools/test-transcription.cjs        # speech to text over the internet: Groq, OpenAI, own server
+node tools/test-speech.cjs               # speech to text on this PC, with a stand-in for the model
 node tools/test-recall-pause.cjs          # nothing is recorded while it is off or paused
 node tools/test-recall-index.cjs          # the search index of the activity
 node tools/test-search-stop.cjs           # a long file search can be stopped
@@ -63,6 +64,7 @@ pnpm exec electron tools/test-chat-experience.cjs
 pnpm exec electron tools/test-chat-activity.cjs
 pnpm exec electron tools/test-pet-controls.cjs     # the bar under Bloub, every state
 pnpm exec electron tools/test-pet-toolbar.cjs      # opens the chat window, chat composer
+pnpm exec electron tools/test-dictation.cjs        # microphone to message in the whole app, stand-in for the model
 pnpm exec electron tools/test-chat-list.cjs        # chat list: mouse, search, names, working time
 pnpm exec electron tools/test-model-selector.cjs   # model and thinking: mouse, keyboard, small window
 pnpm exec electron tools/test-pet-composer-repro.cjs
@@ -70,7 +72,7 @@ pnpm exec electron tools/test-onboarding.cjs       # first start, every step of 
 pnpm exec electron tools/test-check-in.cjs         # check-ins, drawings and dropped drives across the windows
 pnpm exec electron tools/test-settings-layout.cjs      # plain texts, nothing cut off, no lines
 pnpm exec electron tools/test-settings-search.cjs      # every setting can be found
-pnpm exec electron tools/test-settings-controls.cjs    # shortcuts, folders, recordings, keys
+pnpm exec electron tools/test-settings-controls.cjs    # shortcuts, speech models, folders, recordings
 pnpm exec electron tools/test-settings-sidebar.cjs
 pnpm exec electron tools/test-settings-credentials.cjs   # needs the system's encryption
 ```
@@ -82,9 +84,37 @@ node tools/test-drag-smoothing.cjs
 node tools/test-pet-recovery.cjs
 ```
 
+With a real speech model (several hundred MB to download) and a recording of your own, mono
+WAV with 16 kHz:
+
+```bash
+pnpm exec electron tools/test-speech-model.cjs speech.wav "the words in it"
+```
+
 On Linux without a display, put `xvfb-run -a` in front of the Electron tests.
 
+## Speech to text
+
+`electron/speech/index.cjs` decides who turns a recording into text. "On this PC" uses
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and never falls back to the internet.
+
+| Model | For | Download |
+|---|---|---|
+| Parakeet Ultra 0.6B, INT8 | recommended, 25 European languages | 671 MB |
+| Whisper small, INT8 | about 100 languages, makes more mistakes | 375 MB |
+
+- `models.cjs` is the list of models. Every file has a fixed revision, size and checksum.
+- `store.cjs` downloads them to `speech-models/` in the user data folder and goes on after a break.
+- `worker.cjs` holds the model in its own process. `engine.cjs` starts it when somebody talks and
+  ends it after five quiet minutes, because the whole model stays in memory.
+- `decode.cjs` lets the window that recorded turn its WebM into samples, so no ffmpeg is needed.
+
+The engine is a native module: `asarUnpack` in `package.json` keeps it outside of the archive.
+Groq, OpenAI and a Whisper server of your own are in `electron/chat/transcription.cjs`.
+
 ## Release
+
+Build it on Windows (x64). pnpm only installs the speech engine for the system it runs on.
 
 `pnpm run dist` writes to `release/`:
 

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, safeStorage, shell, desktopCapturer, powerMonitor } = require('electron')
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, safeStorage, shell, desktopCapturer, powerMonitor, net, utilityProcess } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -31,6 +31,7 @@ const recallStore = require('./recall/store.cjs')
 const recallSpool = require('./recall/spool.cjs')
 const browserLinkMod = require('./recall/browser-link.cjs')
 const geminiAudio = require('./chat/gemini-audio.cjs')
+const { createSpeech } = require('./speech/index.cjs')
 const { createCredentialStore, trustedProvider, publicConfig, mergeRendererConfig, writeConfigAtomic, GEMINI_BASE_URL } = require('./credentials.cjs')
 
 Menu.setApplicationMenu(null)
@@ -2133,18 +2134,42 @@ ipcMain.handle('audio:set-transcription-key', (_e, key) =>
   saveCredential(() => credentials.setProviderKey('openai', key)))
 ipcMain.handle('audio:has-transcription-key', () => credentials.providerStatus('openai'))
 
-function transcribeRecording(audioBuffer, mime) {
-  // Without a choice it is the voice service that Settings show.
-  const transcriptionProvider = config.audio?.transcriptionProvider || (config.audio?.liveProvider === 'openai' ? 'openai' : 'gemini')
-  if (transcriptionProvider === 'gemini') {
+/** Speech to text with one of the services that are not on this PC, or with the person's own server. */
+function transcribeOnline(service, { audioBuffer, mime }) {
+  if (service === 'gemini') {
     return geminiAudio.transcribe({ apiKey: getAudioApiKey(), baseUrl: GEMINI_BASE_URL, audioBuffer, mime })
   }
   return require('./chat/transcription.cjs').transcribe({
-    provider: transcriptionProvider,
-    apiKey: transcriptionProvider === 'openai' ? credentials.getProviderKey('openai') : '',
+    provider: service,
+    apiKey: service === 'server' ? '' : credentials.getProviderKey(service),
     localUrl: config.audio?.whisperUrl, audioBuffer, mime
   })
 }
+
+const speech = createSpeech({
+  dir: path.join(app.getPath('userData'), 'speech-models'),
+  ipcMain,
+  utilityProcess,
+  // The way through the network that the rest of Windows uses, with its proxy.
+  fetch: (url, options) => net.fetch(url, options),
+  audio: () => config.audio ?? {},
+  hasKey: (service) => credentials.providerStatus(service).hasKey,
+  online: transcribeOnline,
+  changed: () => {
+    if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('speech:changed', speech.status())
+  },
+  choose: (audio) => {
+    config = mergeRendererConfig(config, { audio })
+    saveConfig()
+    broadcastConfig()
+  },
+  log: runtimeIssue
+})
+ipcMain.handle('speech:status', () => speech.status())
+ipcMain.handle('speech:prepare', () => speech.prepare())
+ipcMain.handle('speech:download', (_e, id) => speech.download(id))
+ipcMain.handle('speech:cancel', (_e, id) => speech.cancelDownload(id))
+ipcMain.handle('speech:remove', (_e, id) => speech.remove(id))
 
 ipcMain.handle('audio:set-ptt-hotkey', (_e, combo) => {
   const c = String(combo ?? '').trim() || null
@@ -2166,7 +2191,7 @@ ipcMain.handle('audio:test', async () => {
   })
 })
 
-// Push-to-Talk: Aufnahme (base64-Audio) -> Gemini-STT -> Text an den Renderer zurueck.
+// Recordings: a window sends what the microphone heard, and gets the text back.
 const dictationStore = require('./dictations.cjs')
 ipcMain.handle('audio:copy-dictation', (_e, id) => {
   const entry = dictationStore.list(app.getPath('userData')).find(e => e.id === id)
@@ -2186,14 +2211,14 @@ ipcMain.handle('audio:download-dictation', async (event, id) => {
   fs.writeFileSync(result.filePath, data)
   return true
 })
-ipcMain.handle('audio:retry-dictation', async (_e, id) => {
+ipcMain.handle('audio:retry-dictation', async (event, id) => {
   const { entry, data } = dictationStore.audio(app.getPath('userData'), id)
-  const result = await transcribeRecording(data, entry.mime)
+  const result = await speech.transcribe(event.sender, { audioBuffer: data, mime: entry.mime })
   if (result.ok && result.text?.trim()) dictationStore.setText(app.getPath('userData'), id, result.text)
   return result
 })
 ipcMain.handle('audio:dictations', () => dictationStore.list(app.getPath('userData')))
-ipcMain.handle('audio:transcribe', async (_e, payload) => {
+ipcMain.handle('audio:transcribe', async (event, payload) => {
   const data = payload?.data
   if (!data || typeof data !== 'string') return { ok: false, text: '', error: 'no audio data' }
   let buf
@@ -2204,7 +2229,7 @@ ipcMain.handle('audio:transcribe', async (_e, payload) => {
   }
   if (!buf.length) return { ok: false, text: '', error: 'empty audio data' }
   if (buf.length > 18 * 1024 * 1024) return { ok: false, text: '', error: 'audio is too large' }
-  const result = await transcribeRecording(buf, payload?.mime || 'audio/webm')
+  const result = await speech.transcribe(event.sender, { audioBuffer: buf, mime: payload?.mime || 'audio/webm' })
   if (payload?.source !== 'voice-chat') {
     try { dictationStore.save(app.getPath('userData'), result.ok ? result.text : '', buf, payload?.mime || 'audio/webm') }
     catch (error) { runtimeIssue('dictation-save', error) }
@@ -3325,6 +3350,7 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll()
   history.close(app.getPath('userData'))
   recallMod.stopRecall()
+  speech.stop()
 })
 
 app.on('window-all-closed', (event) => {

@@ -164,8 +164,36 @@ export interface AudioConfig {
   pttHotkey: string
   /** Live-Sprach-Engine: 'gemini' | 'openai'. */
   liveProvider?: string
-  transcriptionProvider?: 'openai' | 'gemini' | 'local'
+  /** Who turns speech into text. `local` is a model on this PC, `server` a Whisper server of one's own. */
+  transcriptionProvider?: SpeechService
+  /** Which of the models on this PC. */
+  speechModel?: string
   whisperUrl?: string
+}
+
+export type SpeechService = 'local' | 'groq' | 'openai' | 'gemini' | 'server'
+/** The services Bloub keeps a key for. */
+export type KeyService = 'openai' | 'gemini' | 'groq'
+
+export interface SpeechModel {
+  id: string
+  name: string
+  about: string
+  /** In bytes, and how much of it is here. */
+  size: number
+  received: number
+  installed: boolean
+  downloading: boolean
+  /** Why the last download stopped. */
+  error: string
+}
+
+export interface SpeechStatus {
+  service: SpeechService
+  /** What is missing before Bloub can listen. Empty when all is well. */
+  problem: string
+  model: string
+  models: SpeechModel[]
 }
 
 export type SpeechStreamEvent =
@@ -350,8 +378,8 @@ export type OnboardingTask = 'chat' | 'move' | 'menu'
 export type OnboardingPlace = 'off' | 'card' | 'desk'
 
 export interface PetBridge {
-  setProviderApiKey?(provider: 'openai' | 'gemini', key: string): Promise<{ ok: boolean; error?: string }>
-  getProviderKeyStatus?(provider: 'openai' | 'gemini'): Promise<{ hasKey: boolean }>
+  setProviderApiKey?(provider: KeyService, key: string): Promise<{ ok: boolean; error?: string }>
+  getProviderKeyStatus?(provider: KeyService): Promise<{ hasKey: boolean }>
   moveBy(dx: number, dy: number): void
   dragEnd?(): void
   setIgnore(ignore: boolean): void
@@ -462,6 +490,14 @@ export interface PetBridge {
   retryDictation?(id: string): Promise<{ ok: boolean; text?: string; error?: string }>
   /** Audio-Blob (base64) an Gemini-STT im Main schicken -> { ok, text, error }. */
   transcribeAudio?(payload: { mime?: string; data: string; source?: string }): Promise<{ ok: boolean; text: string; error?: string }>
+  getSpeechStatus?(): Promise<SpeechStatus>
+  onSpeechChanged?(cb: (status: SpeechStatus) => void): void
+  /** Someone starts to talk: says at once if that will not work, and wakes up the model if it will. */
+  prepareSpeech?(): Promise<{ ok: boolean; error: string }>
+  /** Ends when the model is there. Goes on where the last download stopped. */
+  downloadSpeechModel?(id: string): Promise<{ ok: boolean; stopped?: boolean; error?: string }>
+  cancelSpeechDownload?(id: string): Promise<void>
+  removeSpeechModel?(id: string): Promise<boolean>
   /** Text in base64-Audio umwandeln (Gemini-TTS) -> { ok, data, mime, error }. */
   speakText?(text: string): Promise<{ ok: boolean; data: string; mime?: string; error?: string }>
   startSpeechStream?(text: string): Promise<{ ok: boolean; requestId?: string; error?: string }>

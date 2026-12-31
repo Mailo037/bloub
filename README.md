@@ -16,7 +16,7 @@ reacts to what happens and answers when you talk to it.
 - **Works without a key.** It uses the [opencode](https://opencode.ai) on your PC, with its free models or a subscription you already pay for.
 - **Or uses the model you choose.** OpenAI, Gemini, Claude, OpenRouter, or local models through Ollama and LM Studio.
 - **Has a full chat window.** Search your chats, follow each work step, attach files and images, copy code, retry with one click.
-- **Listens and speaks.** Dictate a message or talk to it live.
+- **Listens and speaks.** Dictate a message: speech becomes text on your PC, free and without internet once its model is there, or with Groq, OpenAI or Gemini. Or talk to it live with Gemini or OpenAI.
 - **Helps on your PC.** It can read and edit files in folders you grant, search them, look at your screen and remember things. Terminal access is off until you allow it.
 
 <p>
@@ -38,6 +38,13 @@ what it may do. You can see it again in Settings → About.
 ## License
 
 MIT. The avatar engine is based on [jeremy-prt/bloub](https://github.com/jeremy-prt/bloub) (MIT).
+
+Speech to text on your PC uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0). The models are
+[Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) by Moondream, based on
+[Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), and [Whisper](https://github.com/openai/whisper) by OpenAI (MIT),
+both converted by the sherpa-onnx project. Bloub only downloads a model when you ask for it.
+
 Not affiliated with x.ai.
 
 Want to build it yourself? See [BUILD.md](BUILD.md).

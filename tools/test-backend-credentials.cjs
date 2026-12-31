@@ -169,8 +169,10 @@ function mainFixture(t) {
       if (name === './chat/model-catalog.cjs') return { describeChoices: async rows => rows }
       if (name === './chat/gemini-audio.cjs') return audio
       if (name === './chat/provider.cjs') return { ...require('../electron/chat/provider.cjs'), pingProvider: async args => { calls.push({ name: 'ping', args }); return { ok: true } } }
+      if (name === './chat/agent.cjs') return { createChat: () => ({}) }
       if (name === './onboarding.cjs') return { createOnboarding: () => ({ window: () => null, tell() {}, update() {}, release() {} }) }
       if (name === './chat/transcription.cjs') return { transcribe: args => { calls.push({ name: 'cloudOrLocal', args }); return Promise.resolve({ ok: true, text: 'offline transcript' }) } }
+      if (name === './speech/index.cjs') return require('../electron/speech/index.cjs')
       if (name === './chat/live-voice.cjs') return { connectVoice: args => { calls.push({ name: 'live', args }); return { close() {}, audio() {} } } }
       if (name.startsWith('node:')) return require(name)
       return {}
@@ -218,19 +220,25 @@ test('main credential IPC reports real disk failure without publishing replaceme
   assert.equal(fs.readFileSync(diskFile, 'utf8'), original)
 })
 
-test('main routes Gemini/OpenAI/local STT and live keys without custom audio endpoint leaks', async t => {
+test('main routes Gemini/OpenAI/Groq/server STT and live keys without custom audio endpoint leaks', async t => {
   const f = mainFixture(t)
-  f.invoke('provider:set-api-key', 'openai', 'fake-openai'); f.invoke('provider:set-api-key', 'gemini', 'fake-gemini')
+  f.invoke('provider:set-api-key', 'openai', 'fake-openai'); f.invoke('provider:set-api-key', 'gemini', 'fake-gemini'); f.invoke('provider:set-api-key', 'groq', 'fake-groq')
+  assert.ok(!JSON.stringify(f.invoke('config:get')).includes('groqKeyEnc'))
   const data = Buffer.from('fake recording').toString('base64')
-  for (const provider of ['gemini', 'openai', 'local']) {
+  for (const provider of ['gemini', 'openai', 'groq', 'server']) {
     f.config().audio.transcriptionProvider = provider
     f.config().audio.baseUrl = 'https://custom.invalid/v1'
     await f.invoke('audio:transcribe', { data, mime: 'audio/webm', source: 'voice-chat' })
     const call = f.calls.at(-1)
     assert.equal(call.name, provider === 'gemini' ? 'transcribe' : 'cloudOrLocal')
-    assert.equal(call.args.apiKey, provider === 'gemini' ? 'fake-gemini' : provider === 'openai' ? 'fake-openai' : '')
+    assert.equal(call.args.apiKey, provider === 'server' ? '' : `fake-${provider}`)
     if (provider === 'gemini') assert.equal(call.args.baseUrl, GEMINI_BASE_URL)
   }
+  // A model on this PC never falls back to a service on the internet.
+  const before = f.calls.length
+  f.config().audio.transcriptionProvider = 'local'
+  assert.equal((await f.invoke('audio:transcribe', { data, mime: 'audio/webm', source: 'voice-chat' })).ok, false)
+  assert.equal(f.calls.length, before)
   for (const provider of ['openai', 'gemini']) {
     f.config().audio.liveProvider = provider
     assert.equal(f.invoke('voice:start', `test-${provider}`).ok, true)

@@ -25,8 +25,10 @@ require('../electron/chat/agent.cjs').createChat = () => ({
   isBusy: () => false, supportsVision: () => false
 })
 require('../electron/main.cjs')
-let heard = 'spoken words'
+let heard = 'spoken words', missing = ''
 ipcMain.removeHandler('audio:transcribe')
+ipcMain.removeHandler('speech:prepare')
+ipcMain.handle('speech:prepare', async () => ({ ok: !missing, error: missing }))
 ipcMain.handle('audio:transcribe', async () => { await delay(120); return { ok: !!heard, text: heard, error: 'Not heard' } })
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -246,6 +248,13 @@ async function run() {
   pet.webContents.send('chat:ptt-end')
   turns[4].finish()
   await waitFor(async () => (await state()).action === 'send', 'done')
+  // Without a key or a speech model he says so at once, not after a minute of talking
+  missing = 'Bloub needs a speech model first.'
+  pet.webContents.send('chat:ptt-start')
+  await waitFor(() => page(`[...document.querySelectorAll('.note-line')].some((n) => n.textContent.includes('needs a speech model'))`), 'what is missing')
+  await is('nothing is recorded', { row: 'input-row' })
+  pet.webContents.send('chat:ptt-end')
+  missing = ''
   await page(`(() => { const i = document.querySelector('#chat-input'); i.value = ''; i.dispatchEvent(new Event('input')) })()`)
   await page('document.querySelector("#reply-close").click()')
   await delay(500)
