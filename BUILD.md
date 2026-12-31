@@ -64,6 +64,7 @@ pnpm exec electron tools/test-chat-activity.cjs
 pnpm exec electron tools/test-pet-controls.cjs     # the bar under Bloub, every state
 pnpm exec electron tools/test-pet-toolbar.cjs      # opens the chat window, chat composer
 pnpm exec electron tools/test-chat-list.cjs        # chat list: mouse, search, names, working time
+pnpm exec electron tools/test-model-selector.cjs   # model and thinking: mouse, keyboard, small window
 pnpm exec electron tools/test-pet-composer-repro.cjs
 pnpm exec electron tools/test-check-in.cjs         # check-ins, drawings and dropped drives across the windows
 pnpm exec electron tools/test-settings-layout.cjs      # plain texts, nothing cut off, no lines

@@ -36,7 +36,6 @@
 /* Up and down */
 .main-content,
 .sidebar-nav,
-.model-options,
 .update-notes,
 .control-text > p,
 .control-text > ul,
@@ -121,4 +120,4 @@
 
 /* Buttons give a little when pressed. */
 button { font-family: inherit; }
-button:not(:disabled, .nav-item, .menu-item, .history-item *, .effort-value, .model-option, .recent-chat-chip, .resource-link):active { scale: 0.96; }
+button:not(:disabled, .nav-item, .menu-item, .history-item *, .model-option, .recent-chat-chip, .resource-link):active { scale: 0.96; }

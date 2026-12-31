@@ -365,7 +365,7 @@ code { font-family: var(--mono); font-size: 12.5px; }
 
 /* One row until the draft reaches the tools, then the text gets its own row.
    DOM order does the layout work, composer-tall only turns on wrapping. */
-.composer-pill { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-height: 44px; padding: 6px; border-radius: var(--radius); background: var(--surface); transition: background var(--t-fade) var(--ease); }
+.composer-pill { position: relative; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-height: 44px; padding: 6px; border-radius: var(--radius); background: var(--surface); transition: background var(--t-fade) var(--ease); }
 .composer-pill:focus-within { background: var(--raised); }
 .composer-pill.composer-tall { flex-wrap: wrap; }
 .composer-pill.composer-tall .composer-actions { margin-left: auto; }
@@ -412,6 +412,8 @@ code { font-family: var(--mono); font-size: 12.5px; }
 .pill-btn.send-btn:disabled { opacity: 0.4; cursor: default; }
 .pill-btn.send-btn.stop { background: var(--text); color: var(--bg); }
 
+/* Little room: the name counts, the level is in the card. */
+@media (max-width: 440px) { .effort-trigger-level { display: none; } }
 @media (max-width: 380px) {
   .composer-container { padding-inline: 10px; }
   .messages-container { padding-inline: 14px; }
@@ -429,25 +431,37 @@ code { font-family: var(--mono); font-size: 12.5px; }
 
 /* ------------------------------------------------------------- model selector */
 
-.model-selector { position: relative; }
-.effort-trigger, .model-popover .effort-value { display: flex; align-items: center; justify-content: center; gap: 5px; }
-.effort-trigger svg, .effort-value svg { flex-shrink: 0; color: var(--text-3); }
-.effort-trigger { max-width: 130px; min-height: 32px; padding: 5px 8px 5px 10px; border: 0; border-radius: var(--round); background: transparent; color: var(--text-2); font: 12px var(--font); cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease; }
+.effort-trigger { display: flex; align-items: center; justify-content: center; gap: 5px; max-width: min(190px, calc(100vw - 285px)); min-height: 32px; padding: 5px 8px 5px 10px; border: 0; border-radius: var(--round); background: transparent; color: var(--text-2); font: 12px var(--font); white-space: nowrap; cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease; }
 .effort-trigger:hover, .effort-trigger[aria-expanded='true'] { background: var(--hover); color: var(--text); }
-.effort-trigger-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.effort-trigger svg { flex-shrink: 0; color: var(--text-3); transition: rotate var(--t-fade) var(--ease); }
+.effort-trigger[aria-expanded='true'] svg { rotate: 180deg; }
+.effort-trigger-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.effort-trigger-level { flex: none; color: var(--text-3); }
+.effort-trigger-level:empty { display: none; }
+.effort-trigger.resizing { overflow: hidden; }
 
-.model-popover { position: absolute; right: 0; bottom: calc(100% + 14px); z-index: 90; width: 260px; max-width: calc(100vw - 36px); -webkit-app-region: no-drag; }
-.model-options { max-height: 276px; overflow-y: auto; }
-.model-popover p { padding: 4px 10px 8px; color: var(--text-3); font-size: 12px; }
-.model-popover :is(.model-popover-heading, .model-option, .effort-value) { width: 100%; min-height: 32px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: 13px/1.5 var(--font); text-align: left; transition: background var(--t-fast) ease; }
-.model-popover .model-popover-heading { color: var(--text-3); font-size: 12px; }
-.model-popover button { cursor: pointer; }
-.model-popover button:hover { background: var(--hover); }
-.model-popover .effort-value { margin-bottom: 8px; font-weight: 600; text-align: center; }
+/* Sits on the message field, at its right edge. 100% is the height of that field, 88px are
+   the title bar above and the line below. */
+.model-popover { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 90; display: flex; flex-direction: column; width: min(280px, 100%); max-height: max(160px, min(440px, 100vh - 100% - 88px)); overflow: hidden; -webkit-app-region: no-drag; }
+.model-list { display: flex; flex: 1 1 auto; flex-direction: column; }
+.resizing > .model-list { overflow: hidden; }
+.model-list > * { flex: none; }
+.model-group { padding: 10px 10px 4px; color: var(--text-3); font-size: 12px; overflow-wrap: anywhere; }
+.model-group:first-child { padding-top: 6px; }
+.model-option { width: 100%; border: 0; background: transparent; font-family: var(--font); text-align: left; }
+.model-option.selected { font-weight: 600; }
+.model-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-note { padding: 10px; color: var(--text-3); font-size: 12px; text-align: center; overflow-wrap: anywhere; }
+.model-note.problem { color: var(--danger-soft); }
+.model-list .k-btn { align-self: center; margin-bottom: 8px; background: var(--hover); }
+.model-list .k-btn:hover { background: var(--active); }
 
-.effort-track { position: relative; height: 32px; margin: 0 5px 5px; }
-.model-popover .effort-track input[type='range'] { position: absolute; inset: 5px 0 auto; appearance: none; width: 100%; height: 22px; border-radius: var(--round); background: linear-gradient(to right, var(--accent) var(--progress), var(--active) var(--progress)); cursor: pointer; touch-action: none; -webkit-app-region: no-drag; }
-.model-popover input[type='range']::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; border-radius: 50%; background: var(--text); }
+.model-thinking { flex: none; margin-top: 5px; padding: 10px 12px 6px; border-radius: var(--radius-sm); background: var(--surface); }
+.model-thinking-head { display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--text-3); font-size: 12px; }
+.model-thinking-level { color: var(--text); }
+.effort-track { position: relative; height: 32px; }
+.effort-track input[type='range'] { position: absolute; inset: 5px 0 auto; appearance: none; width: 100%; height: 22px; border-radius: var(--round); background: linear-gradient(to right, var(--accent) var(--progress), var(--active) var(--progress)); cursor: pointer; touch-action: none; -webkit-app-region: no-drag; }
+.effort-track input[type='range']::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; border-radius: 50%; background: var(--text); }
 .effort-stops { position: absolute; inset: 5px 14px auto; display: flex; align-items: center; justify-content: space-between; height: 22px; pointer-events: none; }
 .effort-stops span { width: 4px; height: 4px; border-radius: 50%; background: var(--text-4); }
 
