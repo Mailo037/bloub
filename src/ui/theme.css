@@ -34,11 +34,14 @@
   --ok: #3fa37c;
   --warn: #cf9a48;
 
-  /* Bloub is round, so everything around it is too. One line high: --round, a pill
-     or a circle. A surface: --radius. Rows and blocks inside a surface: --radius-sm. */
+  /* Soft corners, but still clearly boxes. Only Bloub, and what is a circle or a thin
+     track by nature, is fully round. A surface: --radius. Rows and blocks inside it:
+     --radius-sm. Buttons, fields and tabs: --control. Small things in a line: --radius-xs. */
   --round: 999px;
-  --radius: 22px;
-  --radius-sm: 16px;
+  --radius: 16px;
+  --radius-sm: 10px;
+  --control: 10px;
+  --radius-xs: 6px;
 
   /* Floating surfaces (menus, dialogs) */
   --shadow: 0 8px 28px rgb(0 0 0 / 0.36);

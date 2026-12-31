@@ -22,7 +22,7 @@
   min-height: 32px;
   padding: 3px 12px 3px 14px;
   border: 0;
-  border-radius: var(--round);
+  border-radius: var(--control);
   background: var(--raised);
   color: var(--text);
   font: 13px/1.4 var(--font);
@@ -61,7 +61,7 @@
   margin: 0 0 4px;
   padding: 5px 10px;
   border: 0;
-  border-radius: var(--round);
+  border-radius: var(--control);
   outline-offset: -2px;
   background: var(--surface);
   color: var(--text);
@@ -90,13 +90,13 @@
 
 /* ------------------------------------------------------------------ segmented */
 
-.k-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border-radius: var(--round); background: var(--raised); }
+.k-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border-radius: var(--control); background: var(--raised); }
 
 .k-seg-btn {
   min-height: 28px;
   padding: 4px 12px;
   border: 0;
-  border-radius: var(--round);
+  border-radius: calc(var(--control) - 3px);
   background: transparent;
   color: var(--text-3);
   font: 13px var(--font);
@@ -132,7 +132,7 @@
   min-height: 32px;
   padding: 5px 16px;
   border: 0;
-  border-radius: var(--round);
+  border-radius: var(--control);
   background: var(--raised);
   color: var(--text);
   font: 13px/1.4 var(--font);
@@ -163,7 +163,7 @@
   min-height: 32px;
   padding: 5px 16px;
   border: 0;
-  border-radius: var(--round);
+  border-radius: var(--control);
   background: var(--raised);
   color: var(--text);
   font: 500 13px/1.4 var(--font);
@@ -184,7 +184,7 @@
 .k-btn.danger:hover:not(:disabled) { background: var(--danger-hover); }
 
 /* A link in a sentence. */
-.k-link-btn { padding: 0; border: 0; border-radius: var(--round); background: none; color: var(--accent-soft); font: inherit; text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; cursor: pointer; transition: text-decoration-color var(--t-fast) ease; }
+.k-link-btn { padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--accent-soft); font: inherit; text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; cursor: pointer; transition: text-decoration-color var(--t-fast) ease; }
 .k-link-btn:hover { text-decoration-color: currentColor; }
 
 /* Circle that holds one icon. */
@@ -197,7 +197,7 @@
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: var(--round);
+  border-radius: var(--control);
   background: transparent;
   color: var(--text-3);
   cursor: pointer;

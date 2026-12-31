@@ -7,7 +7,7 @@ and this one disagree, ask which one is right, then fix the other.
 
 - **Feel**: a quiet dark room with one lively character in it. The app steps back, Bloub does the acting.
 - **Surface**: things stand out by a lighter grey fill. No outlines and no lines: no borders around cards, buttons, inputs, menus or dialogs, no rings around what is selected, no rules between rows.
-- **Shape**: round, like Bloub. Whatever is one line high is a pill or a circle: buttons, inputs, tabs, menu entries, chips. Cards, menus and dialogs have 22 px corners, blocks inside them 16 px.
+- **Shape**: soft corners, so that rows and cards can be told apart at a glance. Cards, menus and dialogs have 16 px corners. Blocks inside them, buttons, inputs, tabs and menu entries have 10 px, small things in a line 6 px. Only Bloub, switches, sliders, dots and progress bars are fully round.
 - **Colour**: neutral greys, one text colour at four strengths, one blue accent for the main action and the "on" state. Red only for errors and for what destroys something or opens a lot.
 - **Type**: Segoe UI, 13 px in the windows, 14 px for chat text. Weights 400 to 650. Sentence case, never all caps.
 - **Motion**: like something with weight. Hover and fades are quick, whatever moves lands on a soft spring. Nothing is linear, nothing jumps, buttons give a little when pressed.
@@ -31,8 +31,9 @@ and this one disagree, ask which one is right, then fix the other.
 | Status | `--danger` | `#ef4444` | risky actions and settings, errors |
 | | `--danger-hover`, `-soft`, `-tint` | derived | hover, red text, tinted fill |
 | | `--ok`, `--warn` | `#3fa37c`, `#cf9a48` | saved or connected, partial problem |
-| Radius | `--round` | 999 px | everything one line high, circles |
-| | `--radius`, `--radius-sm` | 22 px, 16 px | cards, menus, dialogs / blocks and rows inside them |
+| Radius | `--round` | 999 px | circles and thin tracks: switches, sliders, dots |
+| | `--radius`, `--radius-sm` | 16 px, 10 px | cards, menus, dialogs / blocks and rows inside them |
+| | `--control`, `--radius-xs` | 10 px, 6 px | buttons, fields, tabs / inline code, small buttons in a row |
 | Floating | `--shadow`, `--scrim` | | menus and dialogs, dimmed page behind a dialog |
 | Motion | `--t-fast`, `--t-fade`, `--t-move` | 120, 180, 260 ms | hover, fade, leaving |
 | | `--t-spring` | 420 ms | everything that arrives or changes its size |

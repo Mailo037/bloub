@@ -50,14 +50,14 @@ html, body {
   -webkit-app-region: no-drag;
 }
 @starting-style { .search-wrap, .sidebar-search-action { opacity: 0; } }
-.search-wrap { position: relative; height: 32px; overflow: hidden; border-radius: var(--round); }
+.search-wrap { position: relative; height: 32px; overflow: hidden; border-radius: var(--control); }
 .sidebar-search-action { position: absolute; top: 54px; left: 12px; }
 .sidebar:not(.is-collapsed) .sidebar-search-action { display: none; opacity: 0; }
 .is-collapsed .search-wrap { display: none; opacity: 0; }
 .is-collapsed .sidebar-head { min-height: 94px; }
 
 .search-icon { position: absolute; top: 9px; left: 9px; color: var(--text-3); pointer-events: none; }
-#search-input { width: 100%; height: 32px; padding: 0 44px 0 36px; border: 0; border-radius: var(--round); outline-offset: -2px; background: var(--raised); color: var(--text); font: 13px var(--font); transition: background var(--t-fast) ease; }
+#search-input { width: 100%; height: 32px; padding: 0 44px 0 36px; border: 0; border-radius: var(--control); outline-offset: -2px; background: var(--raised); color: var(--text); font: 13px var(--font); transition: background var(--t-fast) ease; }
 #search-input:is(:hover, :focus) { background: var(--hover); }
 #search-input::placeholder { color: var(--text-3); }
 /* The shortcut and the button that clears the field share one spot. */
@@ -85,7 +85,7 @@ html, body {
   height: 32px;
   padding: 0 12px 0 8px;
   border: 0;
-  border-radius: var(--round);
+  border-radius: var(--control);
   background: transparent;
   color: var(--text-2);
   font: 13px var(--font);
@@ -166,7 +166,7 @@ html, body {
   height: 32px;
   padding: 0 14px;
   border: 0;
-  border-radius: var(--round);
+  border-radius: var(--control);
   background: var(--raised);
   color: var(--text);
   font: 13px var(--font);
@@ -195,7 +195,7 @@ html, body {
 
 #chat-saved-models { display: flex; flex-wrap: wrap; gap: 6px; }
 #chat-saved-models:empty { display: none; }
-.model-chip { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 4px 4px 14px; border-radius: var(--radius); background: var(--raised); overflow-wrap: anywhere; }
+.model-chip { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 4px 4px 14px; border-radius: var(--control); background: var(--raised); overflow-wrap: anywhere; }
 .model-chip small { padding-right: 10px; color: var(--text-3); font-size: 12px; white-space: nowrap; }
 
 .recording { display: flex; align-items: center; gap: 12px; padding: 10px 8px 10px 14px; border-radius: var(--radius-sm); background: var(--raised); }
@@ -224,7 +224,7 @@ html, body {
 .size-row { display: flex; align-items: center; gap: 16px; }
 .size-val { width: 52px; color: var(--text-3); text-align: right; font-variant-numeric: tabular-nums; }
 /* As high as every other control, only the track inside is thin. */
-#size-range { appearance: none; flex: 1; min-width: 0; height: 32px; margin: -5px 0; border-radius: var(--round); background: none; cursor: pointer; }
+#size-range { appearance: none; flex: 1; min-width: 0; height: 32px; margin: -5px 0; border-radius: var(--control); background: none; cursor: pointer; }
 #size-range::-webkit-slider-runnable-track { height: 6px; border-radius: var(--round); background: var(--active); }
 #size-range::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--text); transition: scale var(--t-fast) ease; }
 #size-range:hover::-webkit-slider-thumb { scale: 1.08; }

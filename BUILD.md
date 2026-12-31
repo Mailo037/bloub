@@ -29,6 +29,7 @@ pnpm run dev        # Vite dev server and Electron together
 | Path | Holds |
 |---|---|
 | `electron/` | main process, preload, chat agent and tools, activity recall |
+| `src-tauri/` | the coming version without Electron, see [docs/TAURI.md](docs/TAURI.md) |
 | `electron/computer/` | using mouse, keyboard and windows, see [docs/COMPUTER.md](docs/COMPUTER.md) |
 | `src/` | the windows: pet (`index.html`), chat (`chat.html`), settings (`settings.html`), introduction (`onboarding.html`), the bar while Bloub uses the PC (`control.html`) |
 | `src/ui/` | design tokens and shared components |
@@ -52,6 +53,7 @@ node tools/test-backend-credentials.cjs
 node tools/test-transcription.cjs        # speech to text over the internet: Groq, OpenAI, own server
 node tools/test-speech.cjs               # speech to text on this PC, with a stand-in for the model
 node tools/test-recall-pause.cjs          # nothing is recorded while it is off or paused
+node tools/test-tauri-backend.cjs        # the Tauri version: screens, messages, the stand-in for Electron
 node tools/test-recall-index.cjs          # the search index of the activity
 node tools/test-search-stop.cjs           # a long file search can be stopped
 node tools/test-chat-tools.cjs            # expects Windows paths

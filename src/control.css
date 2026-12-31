@@ -6,11 +6,11 @@
 html, body { height: 100%; margin: 0; overflow: hidden; background: transparent; user-select: none; cursor: default; }
 body { display: flex; justify-content: center; padding: 14px 0 0; box-sizing: border-box; color: var(--text); font: 13px/1.4 var(--font); }
 
-/* Closed it is a pill. For a question it opens into a card, on the same spring. */
+/* One line high. For a question it opens into a card. */
 .control {
   align-self: flex-start;
   width: 400px;
-  border-radius: 29px;
+  border-radius: var(--radius);
   background: var(--surface);
   box-shadow: var(--shadow);
   opacity: 1;
@@ -18,10 +18,8 @@ body { display: flex; justify-content: center; padding: 14px 0 0; box-sizing: bo
   transition:
     opacity var(--t-fade) var(--ease),
     translate var(--t-spring) var(--spring),
-    border-radius var(--t-move) var(--ease),
     display var(--t-fade) allow-discrete;
 }
-.control.asking { border-radius: var(--radius); }
 .control.hidden { opacity: 0; translate: 0 -24px; pointer-events: none; transition-timing-function: var(--ease); }
 @starting-style { .control { opacity: 0; translate: 0 -24px; } }
 

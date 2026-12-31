@@ -6,6 +6,7 @@ Notes for AI coding agents working in this repo.
 - [DESIGN.md](DESIGN.md): design language, tokens, motion and every exception. Read it before you touch a screen.
 - [docs/ICONS.md](docs/ICONS.md): how icons are drawn.
 - [docs/COMPUTER.md](docs/COMPUTER.md): how Bloub uses mouse, keyboard and windows.
+- [docs/TAURI.md](docs/TAURI.md): the move from Electron to Tauri, and what a change to `electron/` has to keep in mind.
 - `README.md` describes the product only. Technical details go into `BUILD.md`.
 
 ## Ground rules
@@ -19,7 +20,7 @@ Notes for AI coding agents working in this repo.
 - **Risky is red**: what deletes, costs money or allows a lot is red with an exclamation mark, see "Risky" in `DESIGN.md`.
 - **Right-click menus**: a new row, card or message gets one through `attachMenu()`.
 - **Settings**: one row per setting in `src/settings.html`, saved through `updateConfig`, plain words, search words in English and German in `data-search`. See "Settings" in `DESIGN.md`.
-- **Round, no outlines**: `--round` for everything one line high, `--radius` for surfaces, no borders.
+- **Soft corners, no outlines**: `--control` for buttons and fields, `--radius` for surfaces, `--radius-sm` for what is inside them, `--round` only for real circles and thin tracks, no borders.
 - **Before you finish**: type check, `pnpm run build`, the tests that cover your change, and a look at the real screens.
 
 ### Adding an animation

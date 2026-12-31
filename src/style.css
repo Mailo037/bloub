@@ -160,7 +160,7 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 .chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .chip > svg, .chip-btn { flex: none; }
 .chip .chip-name { overflow: hidden; text-overflow: ellipsis; }
-.chip-btn { position: relative; display: grid; place-items: center; width: 22px; height: 22px; margin: -2px -4px -2px 0; padding: 0; border: 0; border-radius: var(--round); background: transparent; color: var(--text-3); cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease, scale var(--t-fast) var(--ease); }
+.chip-btn { position: relative; display: grid; place-items: center; width: 22px; height: 22px; margin: -2px -4px -2px 0; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text-3); cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease, scale var(--t-fast) var(--ease); }
 /* The click target is as high as the chip, and the last circle lies in the round end. */
 .chip-btn::before { position: absolute; inset: -2px 0; content: ''; }
 .chip-btn:last-child { margin-right: -10px; }
@@ -189,7 +189,7 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: var(--round);
+  border-radius: var(--control);
   background: var(--glass);
   color: var(--text-2);
   cursor: pointer;
@@ -237,14 +237,14 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 .md-lite li { margin: 2px 0; }
 .md-lite li > :is(ul, ol) { width: auto; margin: 2px 0 0; }
 .md-lite li.md-task { margin-left: -18px; list-style: none; }
-.md-lite .md-task-box { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-right: 6px; border-radius: var(--round); background: var(--active); vertical-align: -3px; }
+.md-lite .md-task-box { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-right: 6px; border-radius: var(--radius-xs); background: var(--active); vertical-align: -3px; }
 .md-lite .done > .md-task-box { background: var(--accent); }
 .md-lite .md-task-box svg { stroke-width: 3; }
 .md-lite blockquote { margin: 0 0 0.45em; padding: 8px 14px; border-radius: var(--radius-sm); background: var(--bg); color: var(--text-2); }
 .md-lite hr { width: 32px; height: 4px; margin: 0.8em auto; border: 0; border-radius: var(--round); background: var(--active); }
 .md-lite a.md-link { color: var(--accent-soft); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; cursor: pointer; transition: text-decoration-color var(--t-fast) ease; }
 .md-lite a.md-link:hover { text-decoration-color: currentColor; }
-.md-lite code { padding: 0 4px; border-radius: var(--radius-sm); background: var(--hover); -webkit-box-decoration-break: clone; box-decoration-break: clone; font-family: var(--mono); font-size: 11.5px; }
+.md-lite code { padding: 0 4px; border-radius: var(--radius-xs); background: var(--hover); -webkit-box-decoration-break: clone; box-decoration-break: clone; font-family: var(--mono); font-size: 11.5px; }
 .md-lite pre { margin: 0; padding: 6px 14px 10px; overflow-x: auto; }
 .md-lite pre code { padding: 0; background: none; white-space: pre; }
 .md-table-wrap { margin: 0.35em 0; overflow: hidden; border-radius: var(--radius-sm); background: var(--bg); }
@@ -252,9 +252,9 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 .md-lite table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
 .md-lite :is(th, td) { padding: 6px 14px; }
 .md-lite tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--raised) 45%, transparent); }
-.md-code { margin: 0.35em 0; overflow: hidden; border-radius: var(--radius-sm); background: var(--bg); }
+.md-code { margin: 0.35em 0; overflow: hidden; border-radius: var(--radius-xs); background: var(--bg); }
 .md-code-head { display: flex; align-items: center; justify-content: space-between; padding: 5px 5px 0 14px; color: var(--text-3); font-size: 11px; }
-.md-code-copy { padding: 3px 8px; border: 0; border-radius: var(--round); background: none; color: inherit; font-size: 11px; cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease, scale var(--t-fast) var(--ease); }
+.md-code-copy { padding: 3px 8px; border: 0; border-radius: var(--radius-xs); background: none; color: inherit; font-size: 11px; cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease, scale var(--t-fast) var(--ease); }
 .md-code-copy:hover { background: var(--hover); color: var(--text); }
 
 /* ------------------------------------------------- the bar under the ball */
@@ -287,7 +287,7 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: var(--round);
+  border-radius: var(--control);
   background: transparent;
   color: var(--text-2);
   cursor: pointer;
@@ -307,7 +307,7 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 .bar-status { flex: 1; min-width: 0; padding: 7px 9px; color: var(--text); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 
 /* Push-to-talk. The bars follow the real voice, chat.ts sets their height. */
-#mic-meter { display: flex; align-items: center; justify-content: center; gap: 2px; flex: none; width: 32px; height: 32px; border-radius: var(--round); background: var(--active); color: var(--text-2); transition: background var(--t-fade) ease, color var(--t-fade) ease; }
+#mic-meter { display: flex; align-items: center; justify-content: center; gap: 2px; flex: none; width: 32px; height: 32px; border-radius: var(--control); background: var(--active); color: var(--text-2); transition: background var(--t-fade) ease, color var(--t-fade) ease; }
 #mic-meter i { width: 3px; height: 4px; border-radius: var(--round); background: currentColor; transition: height var(--t-fast) var(--ease); }
 #mic-row[data-state='live'] #mic-meter { background: var(--danger-tint); color: var(--danger-soft); }
 #mic-row[data-state='transcribing'] #mic-meter { background: var(--accent-tint); color: var(--accent-soft); }
@@ -335,7 +335,7 @@ body.pet-hidden :is(#mic-meter i, #reply-audio svg, .voice-orb) { animation-play
 /* -------------------------------------------------- monitor-id tag */
 
 /* Sticks to the cursor. On another monitor it clamps to the window edge. */
-.display-tag { position: absolute; z-index: 5; padding: 2px 7px; border-radius: var(--radius-sm); background: var(--glass); color: var(--text); font: 11px/1.4 var(--mono); pointer-events: none; }
+.display-tag { position: absolute; z-index: 5; padding: 2px 7px; border-radius: var(--radius-xs); background: var(--glass); color: var(--text); font: 11px/1.4 var(--mono); pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
   #chat-dock, .pet-dock-content, .pet-dock-mini, #pet-bar, #note-row, #chat-input { transition-duration: 0s; }
