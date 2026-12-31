@@ -70,6 +70,8 @@ function windowRule(window, { shellEnabled = false } = {}) {
 const isExplorer = (window) => /^explorer\.exe$/i.test(window?.process || '')
 /** A folder, the desktop, or a menu there. Its dialogs have the same name, but their buttons mean something else. */
 const showsFiles = (window) => isExplorer(window) && window.className !== DIALOG_CLASS
+/** "Delete" is about what is selected. "Empty Recycle Bin" and "Format..." are not. */
+const deletesSelected = (name) => /^(?:(?:permanently |endgültig )?(?:delete|löschen)(?: permanently)?|remove|entfernen|recycle|in (?:den )?papierkorb verschieben|move to recycle bin)(?:\s*\([^)]*\))?$/i.test(name?.trim() ?? '')
 const isBrowser = (window) => BROWSERS.test(window?.process || '')
 
 /** What happens to the text of a field on Enter: 'address' and 'search' are run by Windows, '' is not. */
@@ -332,9 +334,9 @@ const REST_MS = 3000 // and so long the person has not typed or clicked
  * 'yes' means that Enter can only be meant for the question, 'wait' not yet, and 'no' that it
  * belongs to something else, for good. Then only a click answers.
  * `first`: the question whether Bloub may begin. That comes while the person is in Bloub's own
- * window. Later it is the window Bloub works in, and a half-written message in the chat stays one.
+ * window. Later it has to be `window`, the one that Bloub brought to the front for the step.
  */
-function createEnterRule({ first = false } = {}) {
+function createEnterRule({ first = false, window = 0 } = {}) {
   let before = null
   let from = 0
   let used = 0
@@ -346,8 +348,8 @@ function createEnterRule({ first = false } = {}) {
     if (over || !hands) return no()
     if (!before) {
       from = now
-      used = hands.ms < 0 ? -Infinity : now - hands.ms // it may have been a key
-      if (!hands.window || hands.own !== first) return no()
+      used = now - hands.rest // it may have been a key
+      if (!hands.window || (first ? !hands.own : hands.window !== window)) return no()
     } else {
       if (hands.window !== before.window || hands.key || (hands.button && !onBar)) return no()
       // Something was used and the mouse did not move: a key between two looks, or the wheel. If it
@@ -360,4 +362,4 @@ function createEnterRule({ first = false } = {}) {
   }
 }
 
-module.exports = { createEnterRule, isSecret, isRisky, windowRule, textRule, enterRule, parseKeys, keyRule, keyFieldRule, clickRisk, keyRisk, sendsOnEnter, isProgram, isExplorer, showsFiles, isBrowser, isMessenger: (window) => MESSENGERS.test(window?.process || '') || MAIL.test(window?.process || '') }
+module.exports = { createEnterRule, isSecret, isRisky, windowRule, textRule, enterRule, parseKeys, keyRule, keyFieldRule, clickRisk, keyRisk, sendsOnEnter, isProgram, isExplorer, showsFiles, deletesSelected, isBrowser, isMessenger: (window) => MESSENGERS.test(window?.process || '') || MAIL.test(window?.process || '') }

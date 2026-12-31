@@ -50,13 +50,17 @@ the request, with one picture. Nothing of it is written to the chat.
   answered, nothing happens.
 - **It names the files.** Before something is deleted or started in the Explorer or on the desktop, the
   question lists what is selected, with the real names and a sign for file or folder. A click shows
-  each one in its folder and never opens a file. If other files are selected when the answer comes, nothing
-  happens. In other programs, or when Windows does not say it clearly, the question only shows the
-  name on the screen.
+  each one in its folder and never opens a file. The menu of the file closes then. After a yes Bloub
+  presses Del or Enter instead of the entry in it, once the same file has the focus. If other files are
+  selected when the answer comes, nothing happens. In other programs, or when Windows does not say it
+  clearly, the question only shows the name on the screen. A name can not hide its ending: signs that
+  turn the text around and long gaps are taken out, and long names are cut in the middle.
 - **Enter allows it too**, but only while it can mean nothing else: the question has been there for
   half a second, the person has not typed or clicked for three, and the window that Bloub works in is
   in front. One key, one click elsewhere or another window, and Enter is an ordinary key again
-  until the next question. The question says when Enter counts.
+  until the next question. The question says when Enter counts. It is not offered when the person was
+  busy in another window right before Bloub brought its own to the front, nor when a half-written
+  message or a dialog in Bloub waits for Enter itself.
 - **The person goes first.** When mouse or keyboard are used, Bloub waits until they rest. In the
   middle of a step it stops, and nothing is sent when they came between two parts of it. The helper
   only asks Windows when the last input was and whether some key is down right now. It never notes

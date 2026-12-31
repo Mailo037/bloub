@@ -234,6 +234,8 @@ async function main() {
       (look, _picture, results) => { console.log(results); return [select(look, 'third'), remove] },
       (look, _picture, results) => { console.log(results); return [select(look, 'fourth'), remove] },
       (look, _picture, results) => { console.log(results); return [select(look, 'Holiday'), remove] },
+      (look, _picture, results) => { console.log(results); return [['pc_click', { element: number(look, 'listitem', 'Holiday'), button: 'right', note: 'opening its menu' }]] },
+      (look) => { seen(look); return [['pc_click', { element: number(look, '(?:menuitem|button)', 'Delete'), note: 'deleting the folder' }]] },
       (_look, _picture, results) => { console.log(results); return 'Done.' }
     ]
     const work = send('Tidy up')
@@ -273,14 +275,29 @@ async function main() {
     await clickOnBar('#control-no')
     await until('the folder', async () => (await rows()) === `Holiday pictures|${inside('Holiday pictures')}`)
     assert.ok(fs.existsSync(inside('fourth.txt')))
+    await delay(600) // a new question does not take clicks right away
     await clickOnBar('.control-file')
-    await until('what is in the folder', async () => (await witness.call('windows')).active.title.startsWith('Holiday pictures'))
+    const open = () => until('what is in the folder', async () => { const { active } = await witness.call('windows'); return active.title.startsWith('Holiday pictures') && active })
+    const opened = await open()
+    await witness.call('arrange', { window: opened.id, action: 'close' })
     await clickOnBar('#control-no')
-    await work
     assert.ok(fs.existsSync(inside('Holiday pictures')))
-    assert.equal(script.length, 0)
-    for (const window of await folders()) await witness.call('arrange', { window: window.id, action: 'close' })
     console.log('ok   Enter is free again when the person does something else, and No leaves it')
+
+    // From the menu, which closes when the person goes to look. The yes still counts.
+    await until('the question about the menu', async () => (await barSays())?.startsWith('Click "Delete') && (await rows()).startsWith('Holiday pictures'))
+    await delay(600)
+    await shot('person-menu')
+    await clickOnBar('.control-file')
+    await open()
+    await delay(600)
+    await clickOnBar('#control-yes')
+    await until('the folder to be gone', () => !fs.existsSync(inside('Holiday pictures')))
+    await work
+    assert.equal(script.length, 0)
+    assert.ok(fs.existsSync(inside('fourth.txt')))
+    for (const window of await folders()) await witness.call('arrange', { window: window.id, action: 'close' })
+    console.log('ok   a file can be looked at while its menu is open')
   }
 }
 

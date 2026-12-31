@@ -235,6 +235,8 @@ namespace Bloub
             return pid;
         }
 
+        public static bool IsDesktop(string cls) { return cls == "Progman" || cls == "WorkerW"; }
+
         public static bool IsOwn(IntPtr handle) { return Own.Contains(PidOf(handle)); }
 
         public static string ClassOf(IntPtr handle)
@@ -372,7 +374,7 @@ namespace Bloub
             if ((style & 0x08000000) != 0 && (style & 0x40000) == 0) return false; // WS_EX_NOACTIVATE without WS_EX_APPWINDOW
             if (Native.GetWindow(handle, 4) != IntPtr.Zero && (style & 0x40000) == 0) return false; // owned, no WS_EX_APPWINDOW
             string cls = ClassOf(handle);
-            if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd") return false;
+            if (IsDesktop(cls) || cls == "Shell_TrayWnd") return false;
             return TitleOf(handle).Length > 0;
         }
 
@@ -499,6 +501,8 @@ namespace Bloub
             IntPtr front = Native.GetForegroundWindow();
             if (front == IntPtr.Zero) return false;
             if (Root(front) == handle || Native.GetAncestor(front, 3) == Native.GetAncestor(handle, 3)) return true; // GA_ROOTOWNER
+            // A folder has the same program as the desktop, and is not the desktop.
+            if (IsDesktop(ClassOf(handle)) && IsAppWindow(front)) return false;
             // An open menu belongs to the window it came from, which keeps the focus.
             return (!IsAppWindow(handle) && PidOf(front) == PidOf(handle)) || (IsStart(front) && IsStart(handle));
         }
@@ -1005,8 +1009,8 @@ namespace Bloub
         private static bool IsDown(int vk) { return (Native.GetAsyncKeyState(vk) & 0x8000) != 0; }
 
         /// <summary>
-        /// While a question is open: what tells whether the person does something else right now.
-        /// Enter answers it, so that key has a name. Of all others it only says that there is one.
+        /// What tells whether the person does something else right now. Enter answers a question, so
+        /// that key has a name. Of all others it only says that there is one.
         /// </summary>
         public static void Hands(Dictionary<string, object> result)
         {
@@ -1021,6 +1025,8 @@ namespace Bloub
             Native.POINT place;
             Native.GetCursorPos(out place);
             IntPtr front = Native.GetForegroundWindow();
+            // `ms` is only about the time since Bloub's last step, this is not.
+            result["rest"] = (int)Math.Min(unchecked((uint)Environment.TickCount - personInput), int.MaxValue);
             result["last"] = (long)LastInput();
             result["x"] = place.X;
             result["y"] = place.Y;
@@ -1143,6 +1149,8 @@ namespace Bloub
             return type == null ? "element" : type.ProgrammaticName.Replace("ControlType.", "").ToLowerInvariant();
         }
 
+        public const int NAME_MAX = 160;
+
         public static string Short(string text, int max)
         {
             if (text == null) return "";
@@ -1261,7 +1269,7 @@ namespace Bloub
                 bool outside = !empty && !walk.Area.IsEmpty && !rect.IntersectsWith(walk.Area);
                 // Scrolled out of view, with everything in it. A search looks there too.
                 if (outside && walk.Words.Length == 0) continue;
-                string name = Short(child.Cached.Name, 160);
+                string name = Short(child.Cached.Name, NAME_MAX);
                 if (!empty) Add(child, rect, name, parentName, outside, walk);
                 Visit(child, walk, depth + 1, name.Length > 0 ? name : parentName);
             }
@@ -1399,7 +1407,7 @@ namespace Bloub
             var info = new Dictionary<string, object>();
             AutomationElement.AutomationElementInformation current = element.Current;
             info["type"] = TypeName(current.ControlType);
-            info["name"] = Short(current.Name, 160);
+            info["name"] = Short(current.Name, NAME_MAX);
             info["password"] = current.IsPassword;
             info["enabled"] = current.IsEnabled;
             info["offscreen"] = current.IsOffscreen;
@@ -1644,24 +1652,24 @@ namespace Bloub
     {
         private const int MOST = 100; // so many a question can show
 
-        private static bool IsDesktop(string cls) { return cls == "Progman" || cls == "WorkerW"; }
-
         private static bool IsFolder(string cls) { return cls == "CabinetWClass" || cls == "ExploreWClass"; }
 
         /// <summary>
         /// The files a step in this window is about, as they are on the disk: what is selected, or with
-        /// `name` the one that is called so. None when that is not clear. `count` can be more than the list.
+        /// `name` the one that is called so. `count` can be more than the list. `known` is false when
+        /// Windows did not say it in time or not clearly, which is not the same as none.
         /// </summary>
         public static void Meant(IntPtr window, string name, Dictionary<string, object> result)
         {
             var items = new List<object>();
             int count = 0;
+            bool known = false;
             IntPtr shows = IntPtr.Zero;
             // A menu belongs to the window it was opened in.
             foreach (IntPtr handle in new IntPtr[] { window, Native.GetAncestor(window, 3), Windows.Root(Native.GetForegroundWindow()) })
             {
                 string cls = handle == IntPtr.Zero ? "" : Windows.ClassOf(handle);
-                if (!IsDesktop(cls) && !IsFolder(cls)) continue;
+                if (!Windows.IsDesktop(cls) && !IsFolder(cls)) continue;
                 shows = handle;
                 break;
             }
@@ -1669,16 +1677,24 @@ namespace Bloub
             {
                 object list = ListOf(shows);
                 if (list == null) return;
-                if (name.Length > 0) { Named(list, IsDesktop(Windows.ClassOf(shows)), name, items); count = items.Count; return; }
+                if (name.Length > 0)
+                {
+                    // Of two with the same name nobody knows which.
+                    known = Named(list, Windows.IsDesktop(Windows.ClassOf(shows)), name, items) && items.Count == 1;
+                    count = 1;
+                    return;
+                }
                 object selected = Shell.Call(list, "SelectedItems");
                 int many = (int)Shell.Read(selected, "Count");
                 for (int i = 0; i < Math.Min(many, MOST); i++) items.Add(Item(Shell.Call(selected, "Item", i)));
                 count = many;
+                known = true;
             }, 2500);
-            // Half a list would look like all of it, and of two with the same name nobody knows which.
-            bool clear = done && count > 0 && (name.Length == 0 || count == 1);
-            result["items"] = clear ? items : new List<object>();
-            result["count"] = clear ? count : 0;
+            // Half a list would look like all of it.
+            bool all = done && known;
+            result["known"] = all;
+            result["items"] = all ? items : new List<object>();
+            result["count"] = all ? count : 0;
         }
 
         private static Dictionary<string, object> Item(object entry)
@@ -1686,13 +1702,25 @@ namespace Bloub
             string path = Shell.Read(entry, "Path") as string ?? "";
             // What lies in the recycle bin has another name on the disk, and "This PC" is no folder there.
             bool real = path.IndexOf("\\$Recycle.Bin\\", StringComparison.OrdinalIgnoreCase) < 0 && (Directory.Exists(path) || File.Exists(path));
-            return Item(Shell.Read(entry, "Name") as string ?? "", real ? path : "", real ? Directory.Exists(path) : (bool)Shell.Read(entry, "IsFolder"));
+            string name = Shell.Read(entry, "Name") as string ?? "";
+            string file = real ? Path.GetFileName(path) : name;
+            // In a zip folder and in the recycle bin the ending is hidden too.
+            if (!real && path.IndexOf('\\') > 0)
+            {
+                string ending = Path.GetExtension(path);
+                if (!name.EndsWith(ending, StringComparison.OrdinalIgnoreCase)) file = name + ending;
+            }
+            // A zip file is a folder for the Explorer, but not on the disk.
+            bool folder = real ? Directory.Exists(path) : (bool)Shell.Read(entry, "IsFolder");
+            return Item(name, folder ? name : file, real ? path : "", folder);
         }
 
-        private static Dictionary<string, object> Item(string name, string path, bool folder)
+        /// <summary>`name` is what the Explorer shows, `file` with the ending that it may hide.</summary>
+        private static Dictionary<string, object> Item(string name, string file, string path, bool folder)
         {
             var item = new Dictionary<string, object>();
             item["name"] = name;
+            item["file"] = file;
             item["path"] = path;
             item["folder"] = folder;
             return item;
@@ -1702,7 +1730,7 @@ namespace Bloub
         private static object ListOf(IntPtr window)
         {
             object windows = Shell.Call(Shell.Open(), "Windows");
-            if (IsDesktop(Windows.ClassOf(window)))
+            if (Windows.IsDesktop(Windows.ClassOf(window)))
             {
                 var args = new object[] { 0, null, 8, 0, 1 }; // the desktop, as an object
                 var changes = new System.Reflection.ParameterModifier(5);
@@ -1740,8 +1768,11 @@ namespace Bloub
             return browser != null && browser.GetWindow(out window) == 0 ? window : IntPtr.Zero;
         }
 
-        /// <summary>Everything in this list that has the name, also when Windows hides the ending of it.</summary>
-        private static void Named(object list, bool desktop, string name, List<object> items)
+        /// <summary>
+        /// Everything in this list that has the name, also when Windows hides the ending of it. The name
+        /// comes shortened, so all are compared like that. False when there are too many to look at.
+        /// </summary>
+        private static bool Named(object list, bool desktop, string name, List<object> items)
         {
             object folder = Shell.Read(list, "Folder");
             string path = Shell.Read(Shell.Read(folder, "Self"), "Path") as string ?? "";
@@ -1752,23 +1783,30 @@ namespace Bloub
                 if (desktop) folders.Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
                 foreach (string place in folders)
                 {
-                    foreach (string file in Directory.GetFileSystemEntries(place, name + "*"))
+                    foreach (string file in Directory.GetFileSystemEntries(place))
                     {
+                        string whole = Path.GetFileName(file);
+                        bool same = SameShort(whole, name);
+                        if (!same && !SameShort(Path.GetFileNameWithoutExtension(file), name)) continue;
                         bool inner = Directory.Exists(file);
-                        if (Same(Path.GetFileName(file), name) || (!inner && Same(Path.GetFileNameWithoutExtension(file), name))) items.Add(Item(name, file, inner));
+                        if (same || !inner) items.Add(Item(name, whole, file, inner));
                     }
                 }
-                return;
+                return true;
             }
             // A search or "Home" shows files from many folders.
             object entries = Shell.Call(folder, "Items");
-            int many = Math.Min((int)Shell.Read(entries, "Count"), 200);
+            int many = (int)Shell.Read(entries, "Count");
+            if (many > 300) return false;
             for (int i = 0; i < many; i++)
             {
                 object entry = Shell.Call(entries, "Item", i);
-                if (entry != null && Same(Shell.Read(entry, "Name") as string, name)) items.Add(Item(entry));
+                if (entry != null && SameShort(Shell.Read(entry, "Name") as string, name)) items.Add(Item(entry));
             }
+            return true;
         }
+
+        private static bool SameShort(string whole, string name) { return Same(Elements.Short(whole, Elements.NAME_MAX), name); }
 
         /// <summary>The names of the files an item in this window can be, with their endings.</summary>
         public static List<object> Of(IntPtr window, string name)
@@ -1776,7 +1814,7 @@ namespace Bloub
             var found = new List<object>();
             string cls = Windows.ClassOf(window);
             var folders = new List<string>();
-            if (IsDesktop(cls))
+            if (Windows.IsDesktop(cls))
             {
                 folders.Add(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
                 folders.Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
@@ -2026,13 +2064,22 @@ namespace Bloub
                     Input.Hands(result);
                     return result;
 
+                case "hands":
+                    Input.Hands(result);
+                    return result;
+
                 case "files":
                     Files.Meant(Windows.HandleOf(Json.Int(args, "window", 0)), Json.Text(args, "name"), result);
                     return result;
 
                 case "activate":
+                {
                     result["ok"] = Windows.Activate(Windows.HandleOf(Json.Int(args, "window", 0)));
+                    // For a menu that is the window it came from.
+                    IntPtr front = Native.GetForegroundWindow();
+                    result["window"] = front == IntPtr.Zero ? 0 : Windows.IdOf(Windows.Root(front));
                     return result;
+                }
 
                 case "arrange":
                     Arrange(Windows.HandleOf(Json.Int(args, "window", 0)), Json.Text(args, "action"), args);

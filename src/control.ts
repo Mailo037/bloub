@@ -57,7 +57,7 @@ function say(id: string, text: string, risky = false) {
 function files({ id, items, more }: ControlState & { view: 'ask' }) {
   const rows = items.map(({ name, path, folder }, index) => {
     const row = document.createElement('li')
-    const file = document.createElement(path ? 'button' : 'div')
+    const file: HTMLElement = document.createElement(path ? 'button' : 'div')
     const text = document.createElement('span')
     text.textContent = name
     file.className = 'control-file'
@@ -65,8 +65,9 @@ function files({ id, items, more }: ControlState & { view: 'ask' }) {
     if (path) {
       file.title = path
       file.append(uiIcon('chevron-right', 14))
-      file.addEventListener('click', () => {
-        if (state.view === 'ask' && state.id === id && !tooSoon()) bridge.showControlFile?.(id, index)
+      file.addEventListener('click', (event) => {
+        // A double click is meant once.
+        if (event.detail < 2 && state.view === 'ask' && state.id === id && !tooSoon()) bridge.showControlFile?.(id, index)
       })
     }
     row.append(file)

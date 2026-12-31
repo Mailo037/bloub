@@ -9,17 +9,22 @@ const FADE_MS = 320
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const WATCH_MS = 80 // so often it looks whether the person does something else while a question is open
 const LET_GO_MS = 150 // Enter is up, and not pressed a second time
+const FRESH_MS = 400 // a look at the hands that takes longer says nothing about now
+/** `value` in time, or null. */
+const inTime = (value) => Promise.race([Promise.resolve(value).catch(() => null), sleep(FRESH_MS).then(() => null)])
 
 /**
  * `electron`: { BrowserWindow, screen, globalShortcut, ipcMain }.
  * `options`, `load`: how Bloub makes and fills a window without a frame.
  * `windows()`: Bloub's windows, `{ pet, others }`. `petIgnores()`: whether the pet lets the mouse through anyway.
  * `onStop()`: the person pressed Stop. `showFile(path)`: opens a folder, or the one a file is in.
+ * `drafting()`: whether something in Bloub itself waits for Enter, like a half-written message.
  */
-function createBar({ electron, options, load, windows, petIgnores, onStop, showFile = () => {} }) {
+function createBar({ electron, options, load, windows, petIgnores, onStop, showFile = () => {}, drafting = async () => false }) {
   const { BrowserWindow, screen, globalShortcut, ipcMain } = electron
   let bar = null
   let ready = null
+  let listening = null // the window whose page is there
   let state = { view: 'off' }
   let question = null
   let nextQuestion = 1
@@ -55,8 +60,15 @@ function createBar({ electron, options, load, windows, petIgnores, onStop, showF
     bar.setIgnoreMouseEvents(true, { forward: true })
     const mine = bar
     ready = new Promise((resolve) => {
-      const loaded = (event) => { if (alive(mine) && event.sender === mine.webContents) { ipcMain.off('control:ready', loaded); resolve() } }
+      const loaded = (event) => { 
+        if (!alive(mine) || event.sender !== mine.webContents) return
+        ipcMain.off('control:ready', loaded)
+        listening = mine
+        send(state) // what was said before the page was there got lost
+        resolve()
+      }
       ipcMain.on('control:ready', loaded)
+      mine.once('closed', () => { ipcMain.off('control:ready', loaded); resolve() })
       setTimeout(resolve, 4000)
     })
     // Nobody could stop Bloub any more, so it stops by itself. The next time gets a new window.
@@ -85,7 +97,6 @@ function createBar({ electron, options, load, windows, petIgnores, onStop, showF
     clearTimeout(hideTimer)
     await open()
     if (!wanted || !alive(bar)) return
-    send(state) // what was said before the page was there got lost
     if (bar.isVisible()) return
     place()
     bar.showInactive()
@@ -133,7 +144,7 @@ function createBar({ electron, options, load, windows, petIgnores, onStop, showF
     mine.pressed = true
     // While the key is down it repeats, and without the shortcut that would go to the window in front.
     for (let up = 0; up < 2;) {
-      const now = await mine.hands().catch(() => null)
+      const now = await inTime(mine.hands())
       if (question !== mine) return
       up = now?.enter ? 0 : up + 1
       if (up < 2) await sleep(LET_GO_MS)
@@ -142,10 +153,17 @@ function createBar({ electron, options, load, windows, petIgnores, onStop, showF
   }
 
   /** Looks at the hands as long as Enter could still mean the question. */
-  async function watch(mine, first) {
-    const rule = createEnterRule({ first })
+  async function watch(mine, { first, window }) {
+    const rule = createEnterRule({ first, window })
+    if (first && await inTime(drafting()) !== false) return
     while (question === mine && !mine.pressed && !mine.elsewhere) {
-      const now = await mine.hands().catch(() => null)
+      if (!alive(bar) || listening !== bar || !bar.isVisible()) {
+        if (enterHeld) return letEnter(false)
+        await sleep(WATCH_MS)
+        continue
+      }
+      const looks = mine.hands().catch(() => null)
+      const now = await (enterHeld ? inTime(looks) : looks)
       if (question !== mine || mine.pressed || mine.elsewhere) return
       const answer = rule(now, { now: Date.now(), onBar: hovered })
       if (answer === 'yes') letEnter(true)
@@ -159,11 +177,12 @@ function createBar({ electron, options, load, windows, petIgnores, onStop, showF
    * `cut`: there is more of it than Bloub could read.
    * `items`: the files it is about, `{ name, path, folder }`, and `more` that are not in the list.
    * `said`: what the model says about it. `risky`: it destroys something or costs money.
-   * `hands()`: what the person does right now, so Enter can answer. `first`: see `createEnterRule`.
+   * `hands()`: what the person does right now, so Enter can answer. `first`, `window`: see `createEnterRule`.
    */
-  async function ask({ title, detail = '', text = '', cut = false, items = [], more = 0, said = '', risky = false, yes, no, signal, ms, hands, first = false }) {
+  async function ask({ title, detail = '', text = '', cut = false, items = [], more = 0, said = '', risky = false, yes, no, signal, ms, hands, first = false, window = 0 }) {
     await show()
     if (signal?.aborted) return false
+    if (!alive(bar)) return null // nobody can see the question
     question?.done(false)
     const before = state
     const id = nextQuestion++
@@ -188,7 +207,7 @@ function createBar({ electron, options, load, windows, petIgnores, onStop, showF
       question.again()
       signal?.addEventListener('abort', stop, { once: true })
       send({ view: 'ask', id, title, detail, text, cut, items, more, said, risky, yes, no, enter: false })
-      if (hands) void watch(question, first)
+      if (hands) void watch(question, { first, window })
     })
     if (controlling) send({ ...before, view: 'work' })
     else if (answer !== true) end()

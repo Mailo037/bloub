@@ -41,22 +41,26 @@ async function run() {
   }
   const shown = []
   let stops = 0
-  const newBar = () => createBar({
+  let draft = false // something in Bloub waits for Enter
+  const newBar = (loading = 0) => createBar({
     electron: { BrowserWindow, screen, ipcMain, globalShortcut: shortcuts },
     options: (extra) => ({ frame: false, transparent: true, hasShadow: false, backgroundColor: '#00000000', ...extra, webPreferences: { preload: path.join(__dirname, '..', 'electron', 'preload.cjs') } }),
-    load: (window, file) => window.loadFile(path.join(__dirname, '..', 'dist-renderer', file)),
+    load: (window, file) => setTimeout(() => window.isDestroyed() || window.loadFile(path.join(__dirname, '..', 'dist-renderer', file)), loading),
     windows: () => ({ pet, others: [other] }),
     petIgnores: () => true,
     onStop: () => { stops++; bar.end() },
-    showFile: (file) => shown.push(file)
+    showFile: (file) => shown.push(file),
+    drafting: async () => draft
   })
   let bar = newBar()
   const page = (js) => bar.window.webContents.executeJavaScript(js)
   const text = (id) => page(`[...document.querySelectorAll('#${id} > span:not(.leaving)')].map((e) => e.textContent).join()`)
-  const click = async (id) => {
+  const click = async (id, count = 1) => {
     const at = await page(`(() => { const r = document.querySelector('${id.startsWith('.') ? id : `#${id}`}').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
     bar.window.webContents.sendInputEvent({ type: 'mouseMove', ...at })
-    for (const type of ['mouseDown', 'mouseUp']) bar.window.webContents.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 })
+    for (let clickCount = 1; clickCount <= count; clickCount++) {
+      for (const type of ['mouseDown', 'mouseUp']) bar.window.webContents.sendInputEvent({ type, ...at, button: 'left', clickCount })
+    }
   }
   const shot = async (name) => {
     if (!process.env.SHOTS) return
@@ -84,6 +88,25 @@ async function run() {
   bar.end()
   await delay(900)
   assert.equal(bar.window.isVisible(), false, 'it does not come late')
+  bar.window.destroy()
+
+  // Its window closes before the page was there, so nobody saw the question
+  bar = newBar(3000)
+  const unseen = bar.ask({ title: 'Let Bloub use your PC?', yes: 'Allow', no: 'No', ms: 5000 })
+  await waitFor(() => bar.window, 'its window')
+  bar.window.destroy()
+  assert.equal(await unseen, null)
+
+  // The page comes very late. Until then Enter says yes to nothing.
+  bar = newBar(4600)
+  const seen = { rest: 60000, last: 1, x: 5, y: 5, window: 7 }
+  const late = bar.ask({ title: 'Delete this?', yes: 'Allow', no: 'No', ms: 9000, window: 7, hands: async () => ({ ...seen }) })
+  await delay(4500)
+  assert.equal(keys.Enter, undefined)
+  await waitFor(async () => (await text('control-title')) === 'Delete this?', 'the question, although late')
+  await waitFor(() => keys.Enter, 'and then Enter')
+  await click('control-no')
+  assert.equal(await late, false)
   bar.window.destroy()
 
   // The first question
@@ -165,11 +188,11 @@ async function run() {
   // What it is about, with the way there
   const files = (...names) => names.map((name) => ({ name, path: `C:\\Users\\Me\\Documents\\${name}`, folder: !/\.\w+$/.test(name) }))
   const rows = () => page(`[...document.querySelectorAll('.control-file')].map((e) => e.tagName + ' ' + e.textContent + ' ' + e.title).join()`)
-  const rest = { ms: 60000, last: 1, x: 5, y: 5, key: false, button: false, enter: false, window: 7, own: false }
+  const rest = { rest: 60000, last: 1, x: 5, y: 5, key: false, button: false, enter: false, window: 7, own: false }
   let hand = { ...rest }
   const remove = (more = {}) => {
     hand = { ...rest }
-    return bar.ask({ title: 'Delete this?', detail: 'In Documents - File Explorer', items: files('Holiday pictures 2026'), said: 'Deletes the old folder', risky: true, yes: 'Allow', no: 'No', ms: 5000, hands: async () => ({ ...hand }), ...more })
+    return bar.ask({ title: 'Delete this?', detail: 'In Documents - File Explorer', items: files('Holiday pictures 2026'), said: 'Deletes the old folder', risky: true, yes: 'Allow', no: 'No', ms: 5000, window: 7, hands: async () => ({ ...hand }), ...more })
   }
   const hint = () => page(`getComputedStyle(document.getElementById('control-enter')).opacity`)
   const showsHint = (on) => waitFor(async () => (await hint()) === (on ? '1' : '0'), on ? 'Enter is offered' : 'Enter is not offered any more')
@@ -184,9 +207,10 @@ async function run() {
   globalShortcut.unregisterAll()
   bar.keepShortcuts()
   assert.ok(globalShortcut.isRegistered('Enter'))
-  await click('.control-file')
-  await waitFor(() => shown.length === 1, 'the folder opens')
-  assert.equal(shown.pop(), 'C:\\Users\\Me\\Documents\\Holiday pictures 2026')
+  await click('.control-file', 2)
+  await waitFor(() => shown.length > 0, 'the folder opens')
+  await delay(200)
+  assert.deepEqual(shown.splice(0), ['C:\\Users\\Me\\Documents\\Holiday pictures 2026'], 'once, also with a double click')
   await showsHint(false)
   assert.equal(globalShortcut.isRegistered('Enter'), false, 'Enter belongs to the folder then')
   await click('control-yes')
@@ -210,10 +234,10 @@ async function run() {
   assert.equal(globalShortcut.isRegistered('Enter'), false)
 
   // It belongs to whatever else the person does
-  for (const [what, change] of [['types', { key: true }], ['types fast', { last: 2 }], ['clicks', { button: true }], ['goes to another window', { window: 8 }], ['writes to Bloub', { own: true }]]) {
+  for (const [what, change] of [['types', { key: true }], ['types fast', { last: 2 }], ['clicks', { button: true }], ['goes to another window', { window: 8 }], ['was in another window', { window: 8 }]]) {
     const question = remove()
     bar.window.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 370 }) // beside the bar
-    if (what === 'writes to Bloub') hand = { ...rest, ...change }
+    if (what === 'was in another window') hand = { ...rest, ...change }
     else {
       await showsHint(true)
       hand = { ...rest, ...change }
@@ -239,6 +263,23 @@ async function run() {
   await click('control-no')
   assert.equal(await near, false)
   assert.equal(shown.length, 0)
+  // A half-written message, or a helper that does not say any more what the hands do
+  draft = true
+  const drafted = remove({ first: true })
+  hand = { ...rest, own: true }
+  await delay(1500)
+  assert.equal(keys.Enter, undefined, 'Enter would send the message')
+  await click('control-no')
+  assert.equal(await drafted, false)
+  draft = false
+  let answers = true
+  const silent = remove({ hands: () => (answers ? Promise.resolve({ ...rest }) : new Promise(() => {})) })
+  await showsHint(true)
+  answers = false
+  await showsHint(false)
+  assert.equal(keys.Enter, undefined)
+  await click('control-no')
+  assert.equal(await silent, false)
 
   // Nobody answers
   assert.equal(await bar.ask({ title: 'Anyone there?', yes: 'Allow', no: 'No', ms: 120 }), null)

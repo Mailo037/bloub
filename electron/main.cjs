@@ -1301,6 +1301,13 @@ ipcMain.on('pet:custom-anim-done', (_e, id) => {
 
 /* ------------------------------------------------------- using the PC */
 
+/** Runs in a page: would Enter send, save or answer something there? */
+const WAITS_FOR_ENTER = `(() => {
+  const at = document.activeElement
+  const typed = at?.isContentEditable || (at?.matches('textarea, input:not([type]), input[type="text"], input[type="search"], input[type="password"], input[type="url"], input[type="email"], input[type="number"]') && at.value.trim())
+  return !!typed || !!document.querySelector('.k-overlay:not(.leaving) .k-dialog, #attachment-tray:not(.hidden) > :not(.leaving), .chip.clickable:not(.leaving)')
+})()`
+
 let pcControl = null
 /** What the pet wants: true lets the mouse through to the desktop. */
 let petLetsThrough = false
@@ -1319,7 +1326,8 @@ function getPcControl() {
       petIgnores: () => petLetsThrough,
       onStop: () => getChat().abort(),
       openUrl: (url) => (/^ms-settings:/i.test(url) ? shell.openExternal(url) : openSafeExternal(url)),
-      ownShortcuts: () => [activeHotkey, 'Ctrl+Alt+P']
+      ownShortcuts: () => [activeHotkey, 'Ctrl+Alt+P'],
+      drafting: async () => (await BrowserWindow.getFocusedWindow()?.webContents.executeJavaScript(WAITS_FOR_ENTER)) ?? false
     })
   }
   return pcControl

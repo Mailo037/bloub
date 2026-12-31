@@ -21,8 +21,8 @@ async function showFile(shell, file) {
 }
 
 /** `electron`: the parts of Electron it needs. For the rest see bar.cjs and control.cjs. */
-function createPcControl({ electron, options, load, windows, petIgnores, onStop, openUrl, ownShortcuts, host = createHost() }) {
-  const bar = createBar({ electron, options, load, windows, petIgnores, onStop, showFile: (file) => void showFile(electron.shell, file) })
+function createPcControl({ electron, options, load, windows, petIgnores, onStop, openUrl, ownShortcuts, drafting, host = createHost() }) {
+  const bar = createBar({ electron, options, load, windows, petIgnores, onStop, drafting, showFile: (file) => void showFile(electron.shell, file) })
   const control = createControl({ host, screen: createScreen(electron), ui: bar, openUrl, ownShortcuts })
   electron.powerMonitor?.on('lock-screen', () => { if (bar.busy) onStop() })
   return { turn: control.turn, bar, close: () => { bar.end(); host.close() } }

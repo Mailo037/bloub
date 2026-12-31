@@ -41,11 +41,13 @@ function fakePc() {
     },
     focus: null,
     idle: -1,
+    rest: 60000, // since the person did something
     paint: 0, // changes with everything that is seen on the screen
     covered: null,
     own: 0, // so many times Bloub itself lies on top
     fail: {},
-    selected: [], // in the Explorer: { name, path, folder }
+    selected: [], // in the Explorer: { name, file, path, folder }
+    known: true, // it says what is selected
     apps: [{ id: 'notes', name: 'Notes' }, { id: 'calc', name: 'Rechner' }, { id: 'web', name: 'Google Chrome' }]
   }
   const find = (id) => pc.windows.find((window) => window.id === id)
@@ -65,12 +67,13 @@ function fakePc() {
       return { own, window: { ...find(pc.covered ?? pc.active) }, element: own ? null : elementAt(x, y) ?? null }
     },
     focused: () => ({ window: { ...find(pc.active) }, element: pc.focus ? { ...pc.focus } : null }),
-    idle: () => ({ ms: pc.idle }),
+    idle: () => ({ ms: pc.idle, ...ops.hands() }),
+    hands: () => ({ rest: pc.rest, window: pc.active, own: false }),
     files: ({ name }) => {
       const items = name ? (pc.folder ?? []).filter((file) => file.name === name) : pc.selected
-      return { items: items.slice(0, 100).map((file) => ({ ...file })), count: items.length }
+      return { items: items.slice(0, 100).map((file) => ({ ...file })), count: items.length, known: pc.known && (!name || items.length === 1) }
     },
-    activate: ({ window }) => { pc.active = window; return { ok: true } },
+    activate: ({ window }) => { pc.active = window; return { ok: true, window } },
     move: () => { pc.onMove?.(); return {} },
     click: ({ x, y }) => { pc.focus = elementAt(x, y) ?? null; pc.paint++; return {} },
     type: ({ text }) => { if (pc.focus) pc.focus.value = (pc.focus.value ?? '') + text; pc.paint++; return {} },
@@ -85,7 +88,7 @@ function fakePc() {
   }
   pc.host = {
     call: async (op, args = {}) => {
-      if (!['windows', 'read', 'idle', 'focused', 'at', 'locate', 'apps', 'move', 'files'].includes(op)) pc.log.push([op, args])
+      if (!['windows', 'read', 'idle', 'focused', 'at', 'locate', 'apps', 'move', 'files', 'hands'].includes(op)) pc.log.push([op, args])
       await delay(0)
       if (pc.fail[op]) { const error = pc.fail[op]; delete pc.fail[op]; throw error }
       return ops[op](args)
@@ -340,20 +343,20 @@ function rules() {
 
 /** When Enter answers a question. Every entry is a look at the hands, `t` ms after the first one. */
 function enter() {
-  const hands = { ms: -1, last: 1, x: 5, y: 5, key: false, button: false, enter: false, window: 7, own: false }
+  const hands = { rest: 60000, last: 1, x: 5, y: 5, key: false, button: false, enter: false, window: 7, own: false }
   const says = (first, ...looks) => {
-    const rule = guard.createEnterRule({ first })
+    const rule = guard.createEnterRule({ first, window: first ? 0 : 7 })
     return looks.map(({ t, onBar, ...now }) => rule({ ...hands, ...now }, { now: 1000 + t, onBar })).join(' ')
   }
   assert.equal(says(false, { t: 0 }, { t: 400 }, { t: 500 }), 'wait wait yes', 'the question can be read first')
-  assert.equal(says(false, { t: 0, ms: 200 }, { t: 2700 }, { t: 2800 }), 'wait wait yes', 'the person has just used the PC')
+  assert.equal(says(false, { t: 0, rest: 200 }, { t: 2700 }, { t: 2800 }), 'wait wait yes', 'the person has just used the PC')
   assert.equal(says(false, { t: 0 }, { t: 600 }, { t: 700, key: true }, { t: 9000 }), 'wait yes no no', 'a key, and it stays a no')
   assert.equal(says(false, { t: 0 }, { t: 600 }, { t: 700, button: true }), 'wait yes no', 'a click somewhere else')
   assert.equal(says(false, { t: 0 }, { t: 600 }, { t: 700, button: true, last: 2, onBar: true }, { t: 800, last: 3, onBar: true }), 'wait yes yes yes', 'a click on the bar')
   assert.equal(says(false, { t: 0 }, { t: 600 }, { t: 700, last: 2, x: 9 }, { t: 800, last: 3, x: 12 }), 'wait yes yes yes', 'the mouse only moves')
   assert.equal(says(false, { t: 0 }, { t: 600 }, { t: 700, last: 2 }, { t: 800, last: 2 }), 'wait yes yes no', 'a key between two looks, unless it was the answer')
   assert.equal(says(false, { t: 0 }, { t: 600 }, { t: 700, window: 8 }), 'wait yes no', 'another window')
-  assert.equal(says(false, { t: 0, own: true }), 'no', 'the person writes to Bloub')
+  assert.equal(says(false, { t: 0, window: 8 }), 'no', 'not the window that Bloub works in')
   assert.equal(says(true, { t: 0, own: true }, { t: 500, own: true }), 'wait yes', 'the first question comes while they are there')
   assert.equal(says(true, { t: 0 }), 'no', 'they are somewhere else already')
   assert.equal(guard.createEnterRule()(null, { now: 1 }), 'no', 'the helper does not answer')
@@ -731,9 +734,9 @@ async function inBetween() {
   }
   {
     // The question says which files, as they are on the disk
-    const file = (name, folder = false, at = `C:\\Me\\${name}`) => ({ name: name.replace(/\.\w+$/, ''), path: at, folder })
+    const file = (name, folder = false, at = `C:\\Me\\${name}`) => ({ name: name.replace(/\.\w+$/, ''), file: name, path: at, folder })
     let change = () => {}
-    const { pc, bar, round } = start({ mode: 'allowed', answers: Array(20).fill(() => { change(); return true }) })
+    const { pc, bar, round } = start({ mode: 'allowed', steps: 200, answers: Array(60).fill(() => { change(); return true }) })
     pc.windows.push(appWindow(6, 'Documents', 'explorer.exe', { className: 'CabinetWClass' }))
     pc.active = 6
     pc.elements[6] = [
@@ -742,7 +745,7 @@ async function inBetween() {
       { id: 65, type: 'treeitem', name: 'Holiday', rect: rect(110, 340, 30, 30) }, { id: 66, type: 'listitem', name: 'setup', files: ['setup.exe'], rect: rect(150, 440, 90, 30) },
       { id: 67, type: 'menuitem', name: 'Open', rect: rect(150, 560, 90, 30) }
     ]
-    const [report, holiday, , , tree] = pc.elements[6]
+    const [report, holiday, entry, , tree] = pc.elements[6]
     pc.folder = [file('report.docx'), file('Holiday', true), file('setup.exe')]
     const asked = () => { const { title, text, items, more } = bar.asked.at(-1); return [title, text, items?.map(({ name, path: at, folder }) => `${name}|${at}|${folder}`), more] }
     await round(['pc_look', {}])
@@ -773,6 +776,13 @@ async function inBetween() {
     await round(['pc_click', { element: 65, button: 'right' }])
     await round(['pc_click', { element: 63 }])
     assert.deepEqual(asked()[2], ['Holiday||true'], 'not the file that is still selected on the right')
+    // Windows 11 has the older menu behind one more entry
+    pc.elements[6].push({ id: 60, type: 'menuitem', name: 'Show more options', rect: rect(150, 700, 90, 30) })
+    await round(['pc_look', {}])
+    await round(['pc_click', { element: 65, button: 'right' }])
+    await round(['pc_click', { element: 60 }])
+    await round(['pc_click', { element: 63 }])
+    assert.deepEqual(asked()[2], ['Holiday||true'])
     pc.focus = tree
     await round(['pc_key', { keys: 'delete' }])
     assert.deepEqual(asked(), ['Delete this?', undefined, ['Holiday||true'], 0])
@@ -786,7 +796,7 @@ async function inBetween() {
     assert.deepEqual([asked()[0], asked()[2].length], ['Delete these 2?', 2])
     // Programs: the one that is clicked twice, and one among all that Enter or "Open" would open
     await round(['pc_click', { element: 66, count: 2 }])
-    assert.deepEqual(asked(), ['Click "setup"?', undefined, ['setup.exe|C:\\Me\\setup.exe|false'], 0])
+    assert.deepEqual(asked(), ['Start this program?', undefined, ['setup.exe|C:\\Me\\setup.exe|false'], 0])
     pc.focus = report
     pc.selected = [file('report.docx')]
     const before = bar.asked.length
@@ -797,12 +807,62 @@ async function inBetween() {
     assert.deepEqual([asked()[0], asked()[2].length], ['Start this program?', 2])
     await round(['pc_click', { element: 61, button: 'right' }])
     await round(['pc_click', { element: 67 }])
-    assert.deepEqual([asked()[0], asked()[2].length], ['Click "Open"?', 2])
+    assert.deepEqual([asked()[0], asked()[2].length], ['Start this program?', 2])
+    assert.match((await round(['pc_click', { element: 61, count: 2, hold: ['ctrl'] }])).text, /everything that is selected/)
     // A sign that turns the text around does not hide the ending
     pc.focus = { type: 'listitem', name: 'photo\u202egpj' }
-    pc.selected = [{ name: 'photo\u202egpj', path: 'C:\\Me\\photo\u202egpj.exe', folder: false }]
+    pc.selected = [{ name: 'photo\u202egpj', file: 'photo\u202egpj.exe', path: 'C:\\Me\\photo\u202egpj.exe', folder: false }]
     await round(['pc_key', { keys: 'delete' }])
     assert.equal(bar.asked.at(-1).items[0].name, 'photogpj.exe')
+    // Neither do many blanks or a long name
+    pc.selected = [file(`photo.jpg${' \u2800\u3164'.repeat(30)}.exe`), file(`${'photo '.repeat(40)}.exe`)]
+    pc.selected[0].name = pc.focus.name
+    await round(['pc_key', { keys: 'delete' }])
+    const [blank, long] = bar.asked.at(-1).items.map(({ name }) => name)
+    assert.equal(blank, 'photo.jpg .exe')
+    assert.match(long, /^photo .{60,90}….*photo \.exe$/)
+    // Buttons and entries that delete something else than what is selected
+    pc.elements[6].push({ id: 68, type: 'button', name: 'Empty Recycle Bin', rect: rect(150, 620, 90, 30) }, { id: 69, type: 'button', name: 'Delete', rect: rect(150, 660, 90, 30) })
+    await round(['pc_look', {}])
+    pc.selected = [file('report.docx')]
+    await round(['pc_click', { element: 68 }])
+    assert.deepEqual(asked(), ['Click "Empty Recycle Bin"?', '', undefined, undefined])
+    await round(['pc_click', { element: 61 }])
+    await round(['pc_click', { element: 69 }])
+    assert.deepEqual(asked()[2], ['report.docx|C:\\Me\\report.docx|false'], 'the button above the files')
+    await round(['pc_click', { element: 65 }])
+    await round(['pc_click', { element: 69 }])
+    assert.deepEqual(asked(), ['Click "Delete"?', 'Everything that is selected', undefined, undefined], 'after a click in the tree nobody knows which side it means')
+    // Windows does not say it in time
+    pc.known = false
+    pc.focus = report
+    await round(['pc_key', { keys: 'delete' }])
+    assert.deepEqual(asked(), ['Delete this?', 'report\nand everything else that is selected', undefined, undefined])
+    await toBin(61)
+    assert.deepEqual(asked(), ['Delete "report"?', 'report\nand everything else that is selected', undefined, undefined])
+    pc.known = true
+    // Whoever goes to look at the file closes the menu. The yes still counts, for the same file only.
+    pc.selected = [file('report.docx')]
+    const openMenu = async () => {
+      if (!pc.elements[6].includes(entry)) pc.elements[6].push(entry)
+      await round(['pc_look', {}])
+      await round(['pc_click', { element: 61, button: 'right' }])
+      pc.did()
+    }
+    const closed = (focus) => () => { pc.elements[6] = pc.elements[6].filter((e) => e !== entry); pc.focus = focus; pc.active = 1 }
+    change = closed(report)
+    await openMenu()
+    assert.match((await round(['pc_click', { element: 63 }])).text, /with the key for it/)
+    assert.deepEqual([pc.active, pc.log.find(([op]) => op === 'keys')?.[1].keys], [6, ['delete']])
+    change = closed(holiday)
+    await openMenu()
+    assert.match((await round(['pc_click', { element: 63 }])).text, /menu closed/)
+    change = () => { closed(report)(); pc.selected = [file('report.docx'), file('Holiday', true)] }
+    await openMenu()
+    assert.match((await round(['pc_click', { element: 63 }])).text, /Other files/)
+    assert.ok(!pc.did().includes('keys'))
+    change = () => {}
+    pc.active = 6
     // A dialog of the Explorer has buttons with the same names
     pc.windows.push(appWindow(7, 'Properties', 'explorer.exe', { className: '#32770' }))
     pc.elements[7] = [{ id: 70, type: 'button', name: 'Remove', rect: rect(120, 600, 80, 30) }]
@@ -811,6 +871,29 @@ async function inBetween() {
     await round(['pc_click', { element: 70 }])
     assert.deepEqual(asked()[2], undefined)
     pass('the question says which files')
+  }
+  {
+    // Enter answers only when the window with the question's step was there before the person rested
+    const { pc, bar, round } = start({ answers: Array(9).fill(true) })
+    const offers = () => { const { hands, window, first } = bar.asked.at(-1); return hands ? first ? 'first' : window : null }
+    await round(['pc_look', {}])
+    await round(['pc_click', { element: 11, note: 'Saving' }])
+    assert.equal(offers(), 'first')
+    pc.active = 2
+    pc.rest = 60000
+    await round(['pc_look', {}])
+    await round(['pc_window', { window: 'w1', action: 'close', confirm: 'It is not needed any more.' }])
+    assert.deepEqual([offers(), pc.active], [1, 1], 'the window that is meant is in front')
+    pc.active = 2
+    pc.rest = 2000
+    await round(['pc_look', {}])
+    await round(['pc_window', { window: 'w1', action: 'close', confirm: 'It is not needed any more.' }])
+    assert.equal(offers(), null, 'they were busy in another window right before')
+    await round(['pc_click', { element: 12 }])
+    assert.equal(offers(), 1, 'now it was there all the time')
+    await round(['pc_key', { keys: 'win+d', confirm: 'To see the desktop.' }])
+    assert.equal(offers(), null, 'no window is meant')
+    pass('Enter is only offered for the window that was in front')
   }
   {
     // While the question is open the person goes to another folder with a file of the same name
@@ -897,7 +980,7 @@ async function inBetween() {
     await round(['pc_look', {}])
     await round(['pc_click', { element: 61, button: 'right' }])
     await round(['pc_click', { element: 62 }])
-    assert.equal(bar.asked[0].title, 'Click "Open"?', '"Open" in the menu of a program')
+    assert.deepEqual([bar.asked[0].title, bar.asked[0].text], ['Start this program?', 'setup.exe'], '"Open" in the menu of a program')
     // The same with the keyboard
     pc.focus = pc.elements[6][0]
     assert.ok((await round(['pc_key', { keys: 'shift+f10' }])).ok)
