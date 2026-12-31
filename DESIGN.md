@@ -92,8 +92,10 @@ chats, stays above the message field and dims nothing. The button turns into an 
 - Typing filters, Enter opens the first hit, the arrows walk, Esc closes.
 
 **The model selector.** The button in the message field names the model and how long it thinks.
-One click opens one card with both: the models on top, the slider "Thinking" below.
+One click opens a small card with both: a row with the current model, and the slider "Thinking".
 
+- The models are folded away. A click on the row unfolds them above it, so the row stays under
+  the mouse and a second click folds them again. For a model without a slider they show at once.
 - As long as nobody has set the slider it says "Automatic".
 - Picking a model closes the card, the slider leaves it open. Afterwards one goes on writing.
 - Models are grouped by service when there is more than one. From nine models on there is a search.

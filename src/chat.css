@@ -430,7 +430,7 @@ code { font-family: var(--mono); font-size: 12.5px; }
 
 /* ------------------------------------------------------------- model selector */
 
-.effort-trigger { display: flex; align-items: center; justify-content: center; gap: 5px; max-width: min(190px, calc(100vw - 285px)); min-height: 32px; padding: 5px 8px 5px 10px; border: 0; border-radius: var(--round); background: transparent; color: var(--text-2); font: 12px var(--font); white-space: nowrap; cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease; }
+.effort-trigger { display: flex; align-items: center; justify-content: center; gap: 5px; max-width: min(190px, calc(100vw - 276px)); min-height: 32px; padding: 5px 8px 5px 10px; border: 0; border-radius: var(--round); background: transparent; color: var(--text-2); font: 12px var(--font); white-space: nowrap; cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease; }
 .effort-trigger:hover, .effort-trigger[aria-expanded='true'] { background: var(--hover); color: var(--text); }
 .effort-trigger svg { flex-shrink: 0; color: var(--text-3); transition: rotate var(--t-fade) var(--ease); }
 .effort-trigger[aria-expanded='true'] svg { rotate: 180deg; }
@@ -442,8 +442,9 @@ code { font-family: var(--mono); font-size: 12.5px; }
 /* Sits on the message field, at its right edge. 100% is the height of that field, 88px are
    the title bar above and the line below. */
 .model-popover { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 90; display: flex; flex-direction: column; width: min(280px, 100%); max-height: max(160px, min(440px, 100vh - 100% - 88px)); overflow: hidden; -webkit-app-region: no-drag; }
+.model-choices { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden; }
 .model-list { display: flex; flex: 1 1 auto; flex-direction: column; }
-.resizing > .model-list { overflow: hidden; }
+.resizing .model-list { overflow: hidden; }
 .model-list > * { flex: none; }
 .model-group { padding: 10px 10px 4px; color: var(--text-3); font-size: 12px; overflow-wrap: anywhere; }
 .model-group:first-child { padding-top: 6px; }
@@ -455,7 +456,16 @@ code { font-family: var(--mono); font-size: 12.5px; }
 .model-list .k-btn { align-self: center; margin-bottom: 8px; background: var(--hover); }
 .model-list .k-btn:hover { background: var(--active); }
 
-.model-thinking { flex: none; margin-top: 5px; padding: 10px 12px 6px; border-radius: var(--radius-sm); background: var(--surface); }
+.model-current { display: flex; flex: none; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 0; border-radius: var(--radius-sm); background: var(--surface); color: var(--text-3); font: 12px var(--font); cursor: pointer; transition: background var(--t-fast) ease; }
+.model-current:hover { background: var(--hover); }
+.model-current .model-name { color: var(--text); text-align: right; }
+/* The list unfolds upwards. */
+.model-current svg { flex-shrink: 0; rotate: 180deg; transition: rotate var(--t-fade) var(--ease); }
+.model-current[aria-expanded='true'] svg { rotate: 0deg; }
+.model-choices .model-list { margin-bottom: 5px; }
+
+.model-thinking { flex: none; padding: 10px 12px 6px; border-radius: var(--radius-sm); background: var(--surface); }
+.model-current:not(.hidden) + .model-thinking { margin-top: 5px; }
 .model-thinking-head { display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--text-3); font-size: 12px; }
 .model-thinking-level { color: var(--text); }
 .effort-track { position: relative; height: 32px; }

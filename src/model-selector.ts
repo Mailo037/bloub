@@ -1,5 +1,5 @@
 import { chevron, uiIcon } from './ui/icons'
-import { resize } from './ui/motion'
+import { fold, resize } from './ui/motion'
 import { getBridge } from './shared'
 
 type Bridge = ReturnType<typeof getBridge>
@@ -18,7 +18,7 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, 
 
 /**
  * The button in the message field that names the model, and the card it opens:
- * the models, and below them how long the chosen one thinks.
+ * the model and how long it thinks. A click on the model unfolds all of them.
  */
 export function initModelSelector(bridge: Bridge) {
   const root = document.getElementById('model-selector-slot')
@@ -46,6 +46,16 @@ export function initModelSelector(bridge: Bridge) {
   list.setAttribute('role', 'listbox')
   list.setAttribute('aria-label', 'Models')
 
+  const choices = make('div', 'model-choices hidden')
+  choices.append(search, list)
+
+  // Below the list, so that it stays under the mouse while the list unfolds above it.
+  const current = make('button', 'model-current')
+  current.type = 'button'
+  current.title = 'Choose another model'
+  const currentName = make('span', 'model-name')
+  current.append('Model', currentName, chevron())
+
   const thinking = make('div', 'model-thinking')
   const thinkingHead = make('div', 'model-thinking-head', 'Thinking')
   const thinkingLevel = make('span', 'model-thinking-level')
@@ -63,7 +73,7 @@ export function initModelSelector(bridge: Bridge) {
 
   const problem = make('p', 'model-note problem hidden', 'That could not be saved. Please try again.')
   problem.setAttribute('role', 'status')
-  card.append(search, list, thinking, problem)
+  card.append(choices, current, thinking, problem)
   root.append(trigger, card)
 
   let models: Model[] = []
@@ -76,6 +86,7 @@ export function initModelSelector(bridge: Bridge) {
   let sliding = false
 
   const isOpen = () => !card.classList.contains('hidden')
+  const isUnfolded = () => choices.dataset.open === 'true'
   const levelName = (id: string) => LEVELS[id] ?? id
 
   /* ------------------------------------------------------------- drawing */
@@ -135,8 +146,12 @@ export function initModelSelector(bridge: Bridge) {
   }
 
   function renderThinking() {
-    const levels = models.find((m) => m.key === selected)?.levels ?? []
+    const model = models.find((m) => m.key === selected)
+    const levels = model?.levels ?? []
+    currentName.textContent = model?.name ?? ''
     thinking.classList.toggle('hidden', levels.length < 2)
+    // Without a slider there is only the list to see, so it needs no row to unfold it.
+    current.classList.toggle('hidden', levels.length < 2)
     if (levels.length < 2) return
     if (stops.childElementCount !== levels.length) stops.replaceChildren(...levels.map(() => document.createElement('span')))
     slider.max = String(levels.length - 1)
@@ -157,16 +172,33 @@ export function initModelSelector(bridge: Bridge) {
 
   function open() {
     problem.classList.add('hidden')
+    renderThinking()
+    const unfolded = current.classList.contains('hidden')
+    choices.dataset.open = String(unfolded)
+    choices.classList.toggle('hidden', !unfolded)
+    current.setAttribute('aria-expanded', String(unfolded))
+    card.classList.remove('hidden')
+    trigger.setAttribute('aria-expanded', 'true')
+    if (unfolded) showModels()
+    else current.focus({ preventScroll: true })
+  }
+
+  /** The whole list, at the chosen model. */
+  function showModels() {
     search.value = ''
     search.classList.toggle('hidden', models.length < SEARCH_FROM)
     renderList()
-    renderThinking()
-    card.classList.remove('hidden')
-    trigger.setAttribute('aria-expanded', 'true')
-    const current = list.querySelector<HTMLElement>('.selected') ?? list.querySelector<HTMLElement>('button')
-    current?.scrollIntoView({ block: 'center' })
-    ;(models.length < SEARCH_FROM ? current : search)?.focus({ preventScroll: true })
+    const at = list.querySelector<HTMLElement>('.selected') ?? list.querySelector<HTMLElement>('button')
+    at?.scrollIntoView({ block: 'center' })
+    ;(models.length < SEARCH_FROM ? at : search)?.focus({ preventScroll: true })
   }
+
+  function unfold(on: boolean) {
+    current.setAttribute('aria-expanded', String(on))
+    fold(card, choices, on, showModels)
+    if (!on) current.focus({ preventScroll: true })
+  }
+  current.addEventListener('click', () => unfold(!isUnfolded()))
 
   function close(write = false) {
     if (!isOpen()) return
@@ -198,6 +230,7 @@ export function initModelSelector(bridge: Bridge) {
     const options = [...list.querySelectorAll<HTMLElement>('.model-option')]
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
+      if (!isUnfolded()) return unfold(true)
       const next = options.indexOf(document.activeElement as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1)
       if (next < 0) (search.classList.contains('hidden') ? options[0] : search)?.focus()
       else options[Math.min(next, options.length - 1)]?.focus()
@@ -247,20 +280,29 @@ export function initModelSelector(bridge: Bridge) {
     // A later call or a change on its way knows better.
     if (turn !== loads || saving || sliding) return
     const address = (url: string | undefined) => (url ?? '').replace(/\/$/, '')
-    const current = rows.find((m) => m.id === cfg.chat?.model && m.protocol === cfg.chat?.protocol && address(m.baseUrl) === address(cfg.chat?.baseUrl))
-    const state = JSON.stringify([rows, current?.key, cfg.chat?.reasoningLevel])
+    const active = rows.find((m) => m.id === cfg.chat?.model && m.protocol === cfg.chat?.protocol && address(m.baseUrl) === address(cfg.chat?.baseUrl))
+    const state = JSON.stringify([rows, active?.key, cfg.chat?.reasoningLevel])
     if (state === shown) return
-    const sameList = JSON.stringify(rows) === JSON.stringify(models) && current?.key === selected
+    const sameList = JSON.stringify(rows) === JSON.stringify(models) && active?.key === selected
     shown = state
     models = rows
-    selected = current?.key ?? ''
+    selected = active?.key ?? ''
     // A level of the model before it says nothing about this one.
     const saved = cfg.chat?.reasoningLevel ?? ''
-    level = current?.levels.includes(saved) ? saved : ''
+    level = active?.levels.includes(saved) ? saved : ''
     renderTrigger()
     if (!isOpen()) return
-    if (!sameList) resize(card, () => { renderList(); renderThinking() })
-    else renderThinking()
+    if (!sameList) {
+      resize(card, () => {
+        renderThinking()
+        // The new model has no slider, so the row that unfolds the list is gone.
+        if (current.classList.contains('hidden')) {
+          choices.dataset.open = 'true'
+          choices.classList.remove('hidden')
+        }
+        if (isUnfolded()) renderList()
+      })
+    } else renderThinking()
   }
   const refresh = () => void load().catch(() => {})
   bridge.onConfigChanged(refresh)

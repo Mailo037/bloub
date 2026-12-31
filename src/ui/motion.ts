@@ -24,6 +24,20 @@ export function resize(el: HTMLElement, change: () => void, side: 'height' | 'wi
   }).finished.then(() => el.classList.remove('resizing'), () => {})
 }
 
+/** Open or close `part` inside `el`. While it closes it stays in place until `el` has covered it. */
+export function fold(el: HTMLElement, part: HTMLElement, open: boolean, opened?: () => void): void {
+  part.dataset.open = String(open)
+  resize(el, () => {
+    part.classList.toggle('hidden', !open)
+    if (open) opened?.()
+  })
+  const closing = !open && el.getAnimations().find((animation) => animation.id === 'resize')
+  if (!closing) return
+  part.classList.remove('hidden')
+  const done = () => { if (part.dataset.open === 'false') part.classList.add('hidden') }
+  closing.finished.then(done, done)
+}
+
 /** Fade an element out through its `.leaving` style, then take it out of the page. */
 export function leave(el: HTMLElement): void {
   if (el.classList.contains('leaving')) return
