@@ -201,10 +201,11 @@ async function main() {
    * mouse and the keyboard of the person are real too, they come from a second helper.
    */
   async function files() {
+    const person = createHost({ ownPids: [] }) // for a person the bar is a window like any other
     const hand = async (op, args) => {
       for (let tries = 0; ; tries++) {
-        await witness.call('idle')
-        try { return await witness.call(op, args) } catch (error) { if (error.code !== 'person' || tries === 5) throw error }
+        await person.call('idle')
+        try { return await person.call(op, args) } catch (error) { if (error.code !== 'person' || tries === 5) throw error }
       }
     }
     const clickOnBar = async (selector) => {
@@ -218,7 +219,7 @@ async function main() {
     fs.mkdirSync(inside('Holiday pictures'), { recursive: true })
     for (const name of ['report.txt', 'second.txt', 'third.txt', 'fourth.txt']) fs.writeFileSync(inside(name), 'x')
     spawn('explorer.exe', [folder], { stdio: 'ignore' })
-    const folders = async () => (await witness.call('windows')).windows.filter((window) => window.className === 'CabinetWClass')
+    const folders = async () => (await witness.call('windows')).windows.filter((window) => window.className === 'CabinetWClass' && /^(?:Bloub files|Holiday pictures)/.test(window.title))
     await until('the Explorer', async () => (await folders()).length === 1)
     await delay(1500)
     const rows = () => bar().webContents.executeJavaScript(`[...document.querySelectorAll('.control-file')].map((e) => e.textContent + '|' + e.title).join()`)

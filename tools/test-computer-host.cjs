@@ -466,7 +466,12 @@ async function main() {
       await sleep(1000)
       assert.equal((await host.call('files', { window: explorer.id })).items[0]?.name.slice(0, 5), 'first')
     }
-    await host.call('arrange', { window: explorer.id, action: 'close' })
+    // Windows closes one tab at a time
+    await until('both to be closed', async () => {
+      if (!(await host.call('windows')).windows.some((w) => w.id === explorer.id)) return true
+      await host.call('arrange', { window: explorer.id, action: 'close' })
+      return false
+    })
   })
 
   await test('says what is selected on the desktop', async () => {
