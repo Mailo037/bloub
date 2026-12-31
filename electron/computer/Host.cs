@@ -455,7 +455,8 @@ namespace Bloub
             if (ok) StepBehind(Root(handle));
             // Input that comes before the next picture of the screen still goes to the window that was there.
             Native.DwmFlush();
-            return ok;
+            // A window that is still opening can take the front back.
+            return ok && (IsInFront(Root(handle)) || BringToFront(Root(handle)));
         }
 
         /// <summary>

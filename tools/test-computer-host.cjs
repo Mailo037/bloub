@@ -501,6 +501,7 @@ async function main() {
       // A folder is a window of the same program, but not the desktop
       spawn('explorer.exe', [os.tmpdir()], { stdio: 'ignore' })
       const above = await until('a folder in front', async () => { const { active } = await host.call('windows'); return active?.className === 'CabinetWClass' && active })
+      await sleep(1500) // it takes the front a second time once it is ready
       const back = await host.call('activate', { window: front.id })
       const now = await host.call('focused')
       console.log('       desktop again', JSON.stringify(back), JSON.stringify(now))
