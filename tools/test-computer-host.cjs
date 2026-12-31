@@ -415,6 +415,8 @@ async function main() {
     const one = await host.call('files', { window: explorer.id })
     console.log(`       selected ${JSON.stringify(one)} (${Date.now() - start} ms)`)
     assert.deepEqual(one, { items: [{ name: letter.name, file: 'letter.txt', path: path.join(real, 'letter.txt'), folder: false }], count: 1, known: true })
+    const marked = async (item) => { const at = await host.call('locate', { element: item.id, reveal: true }); return [at.selected, (await host.call('at', { x: at.x, y: at.y })).element.selected] }
+    assert.deepEqual([await marked(letter), await marked(setup)], [[true, true], [false, false]], 'which of the two is selected')
     await pick(setup, ['ctrl'])
     assert.deepEqual((await host.call('files', { window: explorer.id })).items.map((item) => path.basename(item.path)).sort(), ['letter.txt', 'setup.exe'])
     assert.equal((await host.call('files', { window: explorer.id, name: setup.name })).items[0].path, path.join(real, 'setup.exe'))
@@ -536,6 +538,7 @@ async function main() {
     await sleep(600)
     const again = await host.call('hands')
     assert.ok(again.rest >= later.rest + 500 && again.window === window.id)
+    assert.ok(again.used === later.used && later.used !== calm.used, 'one input has one time, however late it is asked')
   })
 
   await test('types into the Start menu', async () => {

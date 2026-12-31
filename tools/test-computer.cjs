@@ -41,10 +41,12 @@ function fakePc() {
     },
     focus: null,
     idle: -1,
-    rest: 60000, // since the person did something
+    used: -60000, // when the person did something
+    inBloub: false, // in Bloub's own window
     paint: 0, // changes with everything that is seen on the screen
     covered: null,
     own: 0, // so many times Bloub itself lies on top
+    clock: Date.now,
     fail: {},
     selected: [], // in the Explorer: { name, file, path, folder }
     known: true, // it says what is selected
@@ -54,21 +56,23 @@ function fakePc() {
   const elementAt = (x, y) => (pc.elements[pc.active] ?? []).find(({ rect: r }) => x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height)
   const byId = (id) => Object.values(pc.elements).flat().find((element) => element.id === id)
   const middle = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })
+  /** `twin`: another file is shown with the same name, and that one is selected. */
+  const known = (element) => element && { ...element, ...(element.type === 'listitem' ? { selected: !element.twin && pc.selected.some(({ name }) => name === element.name) } : {}) }
   const ops = {
     windows: () => ({ windows: pc.windows.map((w) => ({ ...w })), all: pc.windows.map((w) => w.id), active: { ...find(pc.active) }, mouse: { x: 5, y: 5 } }),
     read: ({ window, find: words }) => ({ elements: (pc.elements[window] ?? []).filter((e) => !words || e.name.includes(words)).map((e) => ({ ...e })), popups: [], cut: false }),
     locate: ({ element }) => {
       const found = byId(element)
       if (!found) throw new HostError('gone', 'This element is gone.')
-      return { ...found, ...middle(found.rect), window: { ...find(Number(Object.keys(pc.elements).find((id) => pc.elements[id].includes(found)))) } }
+      return { ...known(found), ...middle(found.rect), window: { ...find(Number(Object.keys(pc.elements).find((id) => pc.elements[id].includes(found)))) } }
     },
     at: ({ x, y }) => {
       const own = pc.own > 0 && !!pc.own--
-      return { own, window: { ...find(pc.covered ?? pc.active) }, element: own ? null : elementAt(x, y) ?? null }
+      return { own, window: { ...find(pc.covered ?? pc.active) }, element: own ? null : known(elementAt(x, y)) }
     },
-    focused: () => ({ window: { ...find(pc.active) }, element: pc.focus ? { ...pc.focus } : null }),
+    focused: () => ({ window: { ...find(pc.active) }, element: known(pc.focus) }),
     idle: () => ({ ms: pc.idle, ...ops.hands() }),
-    hands: () => ({ rest: pc.rest, window: pc.active, own: false }),
+    hands: () => ({ used: pc.used, rest: pc.clock() - pc.used, window: pc.active, own: pc.inBloub }),
     files: ({ name }) => {
       const items = name ? (pc.folder ?? []).filter((file) => file.name === name) : pc.selected
       return { items: items.slice(0, 100).map((file) => ({ ...file })), count: items.length, known: pc.known && (!name || items.length === 1) }
@@ -131,6 +135,7 @@ function start({ answers, pc = fakePc(), ...options } = {}) {
   const opened = []
   // Time runs as fast as the test wants
   let clock = 0
+  pc.clock = () => clock
   const control = createControl({
     host: pc.host, screen: pc.screen, ui: bar, openUrl: (url) => opened.push(url), ownShortcuts: () => ['Super+Alt+X', null],
     now: () => clock, sleep: async (ms) => { clock += ms; pc.tick?.(clock); await delay(0) }
@@ -143,7 +148,7 @@ function start({ answers, pc = fakePc(), ...options } = {}) {
     const seen = await turn.afterRound()
     return { results, text: results.map((r) => r.content).join('\n'), ok: results.every((r) => r.ok), seen }
   }
-  return { pc, bar, stop, turn, round, opened, control, clock: () => clock }
+  return { pc, bar, stop, turn, round, opened, control, clock: () => clock, skip: (ms) => { clock += ms } }
 }
 
 /* ------------------------------------------------------------------ rules */
@@ -356,6 +361,9 @@ function enter() {
   assert.equal(says(false, { t: 0 }, { t: 600 }, { t: 700, last: 2, x: 9 }, { t: 800, last: 3, x: 12 }), 'wait yes yes yes', 'the mouse only moves')
   assert.equal(says(false, { t: 0 }, { t: 600 }, { t: 700, last: 2 }, { t: 800, last: 2 }), 'wait yes yes no', 'a key between two looks, unless it was the answer')
   assert.equal(says(false, { t: 0 }, { t: 600 }, { t: 700, window: 8 }), 'wait yes no', 'another window')
+  const twice = (...looks) => { const rule = guard.createEnterRule({ window: 7, rest: 0 }); return looks.map(({ t, taken, ...now }) => rule({ ...hands, rest: t + 900, ...now }, { now: 1000 + t, taken })).join(' ') }
+  assert.equal(twice({ t: 0 }, { t: 400 }, { t: 500 }), 'wait wait yes', 'they have just answered another question')
+  assert.equal(twice({ t: 0 }, { t: 100, last: 2, enter: true, taken: true }, { t: 200, last: 3, taken: true }, { t: 300, last: 3, taken: true }, { t: 500, last: 3 }), 'wait wait wait wait yes', 'an Enter that came too early')
   assert.equal(says(false, { t: 0, window: 8 }), 'no', 'not the window that Bloub works in')
   assert.equal(says(true, { t: 0, own: true }, { t: 500, own: true }), 'wait yes', 'the first question comes while they are there')
   assert.equal(says(true, { t: 0 }), 'no', 'they are somewhere else already')
@@ -861,8 +869,55 @@ async function inBetween() {
     await openMenu()
     assert.match((await round(['pc_click', { element: 63 }])).text, /Other files/)
     assert.ok(!pc.did().includes('keys'))
+    // A folder in the tree can have a twin somewhere else in it, so there the key is not pressed
+    change = closed(tree)
+    pc.elements[6].push(entry)
+    await round(['pc_look', {}])
+    await round(['pc_click', { element: 65, button: 'right' }])
+    pc.did()
+    assert.equal((await round(['pc_click', { element: 63 }])).ok, false)
+    assert.ok(!pc.did().includes('keys'))
     change = () => {}
     pc.active = 6
+    // A menu that was closed in between says nothing about the next question
+    pc.elements[6].push(entry)
+    await round(['pc_look', {}])
+    pc.selected = [file('report.docx')]
+    await round(['pc_click', { element: 65, button: 'right' }])
+    await round(['pc_scroll', { direction: 'down' }])
+    await round(['pc_click', { element: 69 }])
+    assert.deepEqual(asked().slice(0, 2), ['Click "Delete"?', 'Everything that is selected'])
+    await round(['pc_click', { element: 61, button: 'right' }])
+    await round(['pc_scroll', { direction: 'down' }])
+    await round(['pc_click', { element: 63 }])
+    assert.deepEqual(asked(), ['Click "Delete"?', '', undefined, undefined], 'nor about an entry of another menu')
+    await round(['pc_click', { element: 61, button: 'right' }])
+    await round(['pc_window', { window: 'w1', action: 'front' }])
+    await round(['pc_click', { element: 12 }])
+    assert.equal(bar.asked.at(-1).detail, 'In Notes', 'the window that is clicked')
+    await round(['pc_window', { window: 'w6', action: 'front' }])
+    // Two files that are shown with the same name
+    pc.folder.push(file('report.pdf'))
+    report.twin = true
+    await toBin(61)
+    assert.deepEqual(asked(), ['Delete "report"?', '', undefined, undefined], 'not the other one, which is selected')
+    delete report.twin
+    pc.folder.push(file('setup.ini'))
+    await round(['pc_click', { element: 61, button: 'right' }])
+    await round(['pc_click', { element: 66, count: 2 }])
+    assert.deepEqual(asked().slice(0, 2), ['Start this program?', 'setup.exe'], 'not the one whose menu was open')
+    // With all rights
+    pc.elements[6].push({ id: 59, type: 'menuitem', name: 'Run as administrator', rect: rect(150, 740, 90, 30) })
+    pc.selected = [file('setup.exe')]
+    await round(['pc_look', {}])
+    await round(['pc_click', { element: 66, button: 'right' }])
+    await round(['pc_click', { element: 59 }])
+    assert.deepEqual([asked()[0], asked()[2].length, bar.asked.at(-1).risky], ['Start this as administrator?', 1, true])
+    pc.focus = pc.elements[6].at(-1)
+    await round(['pc_click', { element: 66, button: 'right' }])
+    pc.focus = pc.elements[6].at(-1)
+    await round(['pc_key', { keys: 'enter' }])
+    assert.deepEqual([asked()[0], asked()[2].length], ['Start this as administrator?', 1])
     // A dialog of the Explorer has buttons with the same names
     pc.windows.push(appWindow(7, 'Properties', 'explorer.exe', { className: '#32770' }))
     pc.elements[7] = [{ id: 70, type: 'button', name: 'Remove', rect: rect(120, 600, 80, 30) }]
@@ -873,27 +928,40 @@ async function inBetween() {
     pass('the question says which files')
   }
   {
-    // Enter answers only when the window with the question's step was there before the person rested
-    const { pc, bar, round } = start({ answers: Array(9).fill(true) })
-    const offers = () => { const { hands, window, first } = bar.asked.at(-1); return hands ? first ? 'first' : window : null }
+    // How long nothing must have been used before Enter answers, and whether a half-written message matters
+    const { pc, bar, round, clock, skip } = start({ answers: Array(9).fill(() => { pc.used = clock(); return true }) })
+    const offers = () => { const { hands, window, rest = 3000, drafts } = bar.asked.at(-1); return hands ? [window, rest, drafts] : null }
+    const later = async (ms) => { skip(60000); pc.used = clock() - ms; await round(['pc_look', {}]) }
     await round(['pc_look', {}])
-    await round(['pc_click', { element: 11, note: 'Saving' }])
-    assert.equal(offers(), 'first')
-    pc.active = 2
-    pc.rest = 60000
-    await round(['pc_look', {}])
-    await round(['pc_window', { window: 'w1', action: 'close', confirm: 'It is not needed any more.' }])
-    assert.deepEqual([offers(), pc.active], [1, 1], 'the window that is meant is in front')
-    pc.active = 2
-    pc.rest = 2000
-    await round(['pc_look', {}])
-    await round(['pc_window', { window: 'w1', action: 'close', confirm: 'It is not needed any more.' }])
-    assert.equal(offers(), null, 'they were busy in another window right before')
+    // From the chat to the first question, and on to the next one
+    pc.inBloub = true
+    pc.used = clock() - 2000
+    await round(['pc_click', { element: 12, note: 'Cleaning up' }])
+    assert.deepEqual([bar.asked[0].first, bar.asked[0].drafts], [true, true])
+    assert.deepEqual(offers(), [1, 0, false], 'who has just said yes can go on with Enter')
+    await later(8000)
     await round(['pc_click', { element: 12 }])
-    assert.equal(offers(), 1, 'now it was there all the time')
+    assert.deepEqual(offers(), [1, 3000, true], 'they sent a message, and may write the next one')
+    // Busy in another window when Bloub took the focus, one step before the one that asks
+    pc.inBloub = false
+    pc.active = 2
+    await later(2000)
+    await round(['pc_click', { element: 11 }])
+    assert.equal(pc.active, 1)
+    await round(['pc_key', { keys: 'ctrl+s', confirm: 'To save it.' }])
+    assert.deepEqual(offers(), [1, 15000, false])
+    // The same window all the time
+    await later(2000)
+    await round(['pc_click', { element: 12 }])
+    assert.deepEqual(offers(), [1, 3000, false])
+    pc.active = 2
+    await later(20000)
+    await round(['pc_window', { window: 'w1', action: 'close', confirm: 'It is not needed any more.' }])
+    assert.deepEqual([...offers(), pc.active], [1, 3000, false, 1], 'long ago, and the window that is meant is in front')
+    await later(20000)
     await round(['pc_key', { keys: 'win+d', confirm: 'To see the desktop.' }])
     assert.equal(offers(), null, 'no window is meant')
-    pass('Enter is only offered for the window that was in front')
+    pass('Enter waits for whoever was busy somewhere else')
   }
   {
     // While the question is open the person goes to another folder with a file of the same name

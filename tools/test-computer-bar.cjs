@@ -263,15 +263,42 @@ async function run() {
   await click('control-no')
   assert.equal(await near, false)
   assert.equal(shown.length, 0)
-  // A half-written message, or a helper that does not say any more what the hands do
+  // Whoever has just answered one question can answer the next one with Enter too. When that comes
+  // too early nobody gets it, least of all the file in the window behind.
+  const next = remove({ rest: 0 })
+  hand = { ...rest, rest: 900 }
+  await waitFor(() => keys.Enter, 'Enter is taken')
+  hand = { ...hand, last: 2, enter: true }
+  keys.Enter()
+  await delay(150)
+  hand = { ...hand, last: 3, enter: false }
+  assert.ok(await page(`document.getElementById('control-enter').classList.contains('hidden')`), 'the question can be read first')
+  await showsHint(true)
+  assert.ok(bar.busy, 'the early one is no answer')
+  hand = { ...hand, last: 4, enter: true }
+  keys.Enter()
+  hand = { ...hand, last: 5, enter: false }
+  assert.equal(await next, true)
+  // Somebody who was busy in another window gets more time
+  const busy = remove({ rest: 3000 })
+  hand = { ...rest, rest: 1500 }
+  await delay(1000)
+  assert.equal(keys.Enter, undefined)
+  await showsHint(true)
+  await click('control-no')
+  assert.equal(await busy, false)
+
+  // A half-written message, also when it was begun after the question came
+  const drafted = remove({ drafts: true, rest: 1500 })
+  hand = { ...rest, rest: 0 }
+  await delay(500)
   draft = true
-  const drafted = remove({ first: true })
-  hand = { ...rest, own: true }
-  await delay(1500)
+  await delay(1700)
   assert.equal(keys.Enter, undefined, 'Enter would send the message')
   await click('control-no')
   assert.equal(await drafted, false)
   draft = false
+  // Or a helper that does not say any more what the hands do
   let answers = true
   const silent = remove({ hands: () => (answers ? Promise.resolve({ ...rest }) : new Promise(() => {})) })
   await showsHint(true)

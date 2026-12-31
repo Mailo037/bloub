@@ -1327,7 +1327,11 @@ function getPcControl() {
       onStop: () => getChat().abort(),
       openUrl: (url) => (/^ms-settings:/i.test(url) ? shell.openExternal(url) : openSafeExternal(url)),
       ownShortcuts: () => [activeHotkey, 'Ctrl+Alt+P'],
-      drafting: async () => (await BrowserWindow.getFocusedWindow()?.webContents.executeJavaScript(WAITS_FOR_ENTER)) ?? false
+      drafting: async () => {
+        const focused = BrowserWindow.getFocusedWindow()
+        const pages = focused ? [focused] : [win, chatWin, settingsWin].filter((window) => window && !window.isDestroyed() && window.isVisible())
+        return (await Promise.all(pages.map((window) => window.webContents.executeJavaScript(WAITS_FOR_ENTER)))).some(Boolean)
+      }
     })
   }
   return pcControl

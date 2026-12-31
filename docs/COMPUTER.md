@@ -43,13 +43,13 @@ the request, with one picture. Nothing of it is written to the chat.
 - **Asks again** before it sends, buys, deletes, calls, starts a program from a folder, installs or
   agrees to something, also when all else is allowed. The program decides that from the name of the
   button or the field, not the AI. One yes is one press. If
-  data or money would be gone afterwards, the question is red. It only knows English and German names, so
+  data or money would be gone afterwards, or a program gets administrator rights, the question is red. It only knows English and German names, so
   in programs in another language some of these questions are missing.
 - **The question shows the real text**, not what the AI says about it. Past 8000 characters it says
   that there is more. If something else has the focus or is at that place once the person has
   answered, nothing happens.
 - **It names the files.** Before something is deleted or started in the Explorer or on the desktop, the
-  question lists what is selected, with the real names and a sign for file or folder. A click shows
+  question lists what it is about, with the real names and a sign for file or folder. A click shows
   each one in its folder and never opens a file. The menu of the file closes then. After a yes Bloub
   presses Del or Enter instead of the entry in it, once the same file has the focus. If other files are
   selected when the answer comes, nothing happens. In other programs, or when Windows does not say it
@@ -58,9 +58,10 @@ the request, with one picture. Nothing of it is written to the chat.
 - **Enter allows it too**, but only while it can mean nothing else: the question has been there for
   half a second, the person has not typed or clicked for three, and the window that Bloub works in is
   in front. One key, one click elsewhere or another window, and Enter is an ordinary key again
-  until the next question. The question says when Enter counts. It is not offered when the person was
-  busy in another window right before Bloub brought its own to the front, nor when a half-written
-  message or a dialog in Bloub waits for Enter itself.
+  until the next question. The question says when Enter counts. When the person was busy in another
+  window before Bloub brought its own to the front, it takes 15 seconds instead of three. Right after
+  another answer it takes none, so two questions can be answered in a row. It is not offered while a
+  half-written message or a dialog in Bloub waits for Enter itself.
 - **The person goes first.** When mouse or keyboard are used, Bloub waits until they rest. In the
   middle of a step it stops, and nothing is sent when they came between two parts of it. The helper
   only asks Windows when the last input was and whether some key is down right now. It never notes

@@ -1027,6 +1027,7 @@ namespace Bloub
             IntPtr front = Native.GetForegroundWindow();
             // `ms` is only about the time since Bloub's last step, this is not.
             result["rest"] = (int)Math.Min(unchecked((uint)Environment.TickCount - personInput), int.MaxValue);
+            result["used"] = (long)personInput; // stays the same until they use something again
             result["last"] = (long)LastInput();
             result["x"] = place.X;
             result["y"] = place.Y;
@@ -1415,6 +1416,9 @@ namespace Bloub
             // Icons often have their name only in the little text that appears beside the mouse.
             if (current.Name.Length == 0 && current.HelpText.Length > 0) info["help"] = Short(current.HelpText, 80);
             info["editable"] = IsField(element, current.ControlType);
+            // Of two files that are shown with the same name only this tells which one is meant.
+            object item;
+            if (current.ControlType == ControlType.ListItem && element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out item)) info["selected"] = ((SelectionItemPattern)item).Current.IsSelected;
             return info;
         }
 

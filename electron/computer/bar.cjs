@@ -9,6 +9,7 @@ const FADE_MS = 320
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const WATCH_MS = 80 // so often it looks whether the person does something else while a question is open
 const LET_GO_MS = 150 // Enter is up, and not pressed a second time
+const TAKEN_MS = 1000 // an Enter that came too early is up again by then
 const FRESH_MS = 400 // a look at the hands that takes longer says nothing about now
 /** `value` in time, or null. */
 const inTime = (value) => Promise.race([Promise.resolve(value).catch(() => null), sleep(FRESH_MS).then(() => null)])
@@ -36,7 +37,8 @@ function createBar({ electron, options, load, windows, petIgnores, onStop, showF
   let steppedBack = []
   let putAway = []
   let escHeld = false
-  let enterHeld = false
+  let enterHeld = false // nobody else gets Enter
+  let enterCounts = false // and it says yes
 
   const alive = (window) => window && !window.isDestroyed()
   /** Bloub's windows that are not in its own pictures. */
@@ -130,17 +132,22 @@ function createBar({ electron, options, load, windows, petIgnores, onStop, showF
     showFile(file)
   })
 
-  /** Enter allows what the question asks, and the page says so. */
-  function letEnter(on) {
-    if (on === enterHeld) return
-    if (!on) globalShortcut.unregister('Enter')
-    enterHeld = on && globalShortcut.register('Enter', () => void byEnter())
-    if (state.view === 'ask' && question) send({ ...state, enter: enterHeld })
+  /** `on`: the question gets Enter. `counts`: that allows what it asks, and the page says so. */
+  function letEnter(on, counts = on) {
+    if (on !== enterHeld) {
+      if (!on) globalShortcut.unregister('Enter')
+      enterHeld = on && globalShortcut.register('Enter', () => void byEnter())
+    }
+    counts = counts && enterHeld
+    if (counts === enterCounts) return
+    enterCounts = counts
+    if (state.view === 'ask' && question) send({ ...state, enter: counts })
   }
 
   async function byEnter() {
     const mine = question
     if (!mine || mine.pressed) return
+    if (!enterCounts) { mine.taken = Date.now(); return }
     mine.pressed = true
     // While the key is down it repeats, and without the shortcut that would go to the window in front.
     for (let up = 0; up < 2;) {
@@ -153,9 +160,8 @@ function createBar({ electron, options, load, windows, petIgnores, onStop, showF
   }
 
   /** Looks at the hands as long as Enter could still mean the question. */
-  async function watch(mine, { first, window }) {
-    const rule = createEnterRule({ first, window })
-    if (first && await inTime(drafting()) !== false) return
+  async function watch(mine, { first, window, rest, drafts }) {
+    const rule = createEnterRule({ first, window, rest })
     while (question === mine && !mine.pressed && !mine.elsewhere) {
       if (!alive(bar) || listening !== bar || !bar.isVisible()) {
         if (enterHeld) return letEnter(false)
@@ -165,9 +171,14 @@ function createBar({ electron, options, load, windows, petIgnores, onStop, showF
       const looks = mine.hands().catch(() => null)
       const now = await (enterHeld ? inTime(looks) : looks)
       if (question !== mine || mine.pressed || mine.elsewhere) return
-      const answer = rule(now, { now: Date.now(), onBar: hovered })
-      if (answer === 'yes') letEnter(true)
-      if (answer === 'no' || (answer === 'yes' && !enterHeld)) return letEnter(false)
+      const answer = rule(now, { now: Date.now(), onBar: hovered, taken: Date.now() - mine.taken < TAKEN_MS })
+      if (answer === 'no') return letEnter(false)
+      if (answer === 'yes' && !enterCounts) {
+        if (drafts && await inTime(drafting()) !== false) return letEnter(false)
+        if (question !== mine || mine.elsewhere) return
+        letEnter(true, !now.enter) // a key that was down before does not count
+        if (!enterHeld) return
+      } else if (answer === 'wait' && rest === 0) letEnter(true, false) // a second Enter that comes too early must not go to the window behind
       await sleep(WATCH_MS)
     }
   }
@@ -177,9 +188,11 @@ function createBar({ electron, options, load, windows, petIgnores, onStop, showF
    * `cut`: there is more of it than Bloub could read.
    * `items`: the files it is about, `{ name, path, folder }`, and `more` that are not in the list.
    * `said`: what the model says about it. `risky`: it destroys something or costs money.
-   * `hands()`: what the person does right now, so Enter can answer. `first`, `window`: see `createEnterRule`.
+   * `hands()`: what the person does right now, so Enter can answer. `first`, `window`, `rest`: see
+   * `createEnterRule`, a `rest` of 0 is for somebody who has just answered another question.
+   * `drafts`: the person was in Bloub's own window, so Enter can be for something there.
    */
-  async function ask({ title, detail = '', text = '', cut = false, items = [], more = 0, said = '', risky = false, yes, no, signal, ms, hands, first = false, window = 0 }) {
+  async function ask({ title, detail = '', text = '', cut = false, items = [], more = 0, said = '', risky = false, yes, no, signal, ms, hands, first = false, window = 0, rest, drafts = false }) {
     await show()
     if (signal?.aborted) return false
     if (!alive(bar)) return null // nobody can see the question
@@ -191,6 +204,7 @@ function createBar({ electron, options, load, windows, petIgnores, onStop, showF
       const stop = () => question?.done(false)
       question = {
         id, items, hands,
+        taken: 0, // when it got an Enter that did not count yet
         /** Whoever goes to look at the files needs the whole time once more. */
         again() {
           clearTimeout(timer)
@@ -207,7 +221,7 @@ function createBar({ electron, options, load, windows, petIgnores, onStop, showF
       question.again()
       signal?.addEventListener('abort', stop, { once: true })
       send({ view: 'ask', id, title, detail, text, cut, items, more, said, risky, yes, no, enter: false })
-      if (hands) void watch(question, { first, window })
+      if (hands) void watch(question, { first, window, rest, drafts })
     })
     if (controlling) send({ ...before, view: 'work' })
     else if (answer !== true) end()
@@ -315,7 +329,7 @@ function createBar({ electron, options, load, windows, petIgnores, onStop, showF
     /** Another part of Bloub registered all shortcuts anew. */
     keepShortcuts: () => {
       if (escHeld) holdEsc()
-      if (enterHeld) { enterHeld = false; letEnter(true) }
+      if (enterHeld) { enterHeld = false; letEnter(true, enterCounts) }
     },
     get busy() { return controlling || question !== null },
     get window() { return alive(bar) ? bar : null }

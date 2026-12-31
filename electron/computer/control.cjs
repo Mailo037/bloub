@@ -16,6 +16,7 @@ const JUMP_MS = 250 // so long a Tab or a new line in a text takes at most
 const ANSWER_MS = 90000
 const READING_MS = 60 // for every character of the text in a question
 const BUSY_MS = 15000 // so long somebody can still have their next key press in mind
+const ANSWERED_MS = 1500 // so long the hand that answered moves on
 const AWAKE_MS = 60000 // the helper ends after some idle minutes, but not while somebody still reads
 
 const NOT_A_FIELD = new Set(['button', 'splitbutton', 'checkbox', 'radiobutton', 'menuitem', 'tabitem', 'hyperlink', 'slider', 'image'])
@@ -83,10 +84,10 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
     let since = null
     let next // the same for the step that runs right now, undefined for an ordinary one
     let opens = false // the file that was clicked last in the Explorer is a program
-    let menu = null // the menu that is open in the Explorer: { window, element } it was opened on
+    let menu = null // a menu can be open in the Explorer: { window, element } it was opened on, empty when that is not sure any more
     let touched = null // what was clicked last in the Explorer
     let stands = 0 // the window that this step brought to the front
-    let theirs = false // and the person was busy in another one right before
+    let person = { at: -Infinity } // what they used last: { used, at, window, own }, or { at, answer: true } for a question
     let wantsLook = null
     let view = null
     const seen = new Map() // element number -> what it was when the model saw it
@@ -105,12 +106,22 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
       const awake = setInterval(() => { if (!closed) host.call('idle').catch(() => {}) }, AWAKE_MS)
       try {
         const reading = (question.text?.length ?? 0) + (question.items ?? []).reduce((sum, { name }) => sum + name.length, 0)
-        // Without `hands` only a click answers. An Enter could still be meant for the window from before.
-        const enter = question.first || (stands && !theirs) ? { window: stands, hands: () => host.call('idle') } : {}
+        // Without `hands` only a click answers.
+        const enter = question.first || stands ? { window: stands, drafts: !!(question.first || person.own), hands: () => host.call('idle') } : {}
+        if (person.answer) enter.rest = 0
+        // They were busy in another window, and an Enter could still be meant for that one.
+        else if (!question.first && !person.own && person.window !== stands && now() - person.at < BUSY_MS) enter.rest = BUSY_MS
         const answer = await ui.ask({ ...question, ...enter, signal, ms: ANSWER_MS + reading * READING_MS })
         alive()
+        if (answer !== null) person = { at: now(), answer: true }
         return answer
       } finally { clearInterval(awake) }
+    }
+
+    /** Remembers where the person was when they used something, before Bloub goes on. */
+    function notice({ used, rest, window, own }) {
+      const at = now() - rest
+      if (person.answer ? at > person.at + ANSWERED_MS : used !== person.used) person = { used, at, window, own }
     }
 
     /** Once per task, before the first step that touches anything. */
@@ -160,7 +171,9 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
       const from = now()
       let told = false
       for (;;) {
-        const { ms } = await call('idle')
+        const hands = await call('idle')
+        const { ms } = hands
+        notice(hands)
         if (ms < 0 || ms >= rest) break
         if (now() - from > PATIENCE_MS) throw no('person', 'The user keeps using the mouse and the keyboard, so nothing was done. Stop here and offer to go on later.')
         if (!told && now() - from > 700) { told = true; ui.status('wait') }
@@ -253,24 +266,29 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
 
     const LISTED = /^(?:listitem|dataitem|treeitem)$/
 
+    /** Is this an entry of the menu that Bloub opened on a file? Not every menu says what it is. */
+    const inMenu = ({ window, element }) => !!menu?.element && guard.isExplorer(window) &&
+      (!element || /^(?:menuitem|menu|pane|window|element)$/.test(element.type) || (element.type === 'button' && guard.isMenu(window)))
+
     /**
      * The files that a step in the Explorer or on the desktop deletes or starts, as they are on the disk. null when
      * that is not clear: then the question shows what the screen says.
-     * `alone`: the step takes only this one, also when others are selected. `drag`: only when it is not selected itself.
+     * `alone`: the step takes only this one, also when others are selected. `drag`: it does so when this one is not selected.
      */
     async function filesFor(risk, { window, element }, { alone = false, drag = false } = {}) {
-      if (!/^(?:delete|program)$/.test(risk) || !guard.showsFiles(window) || element?.editable) return null
+      if (!/^(?:delete|program|admin)$/.test(risk) || !guard.showsFiles(window) || element?.editable) return null
       const own = LISTED.test(element?.type ?? '')
       if (!own && risk === 'delete' && !guard.deletesSelected(element?.name || element?.help || '')) return null
-      const file = own ? element : menu?.element ?? touched
+      const inside = !own && inMenu({ window, element })
+      if (!own && !inside && (alone || (menu && element?.type === 'menuitem'))) return null
+      const file = own ? element : inside ? menu.element : touched
       // In the tree on the left there is only one. A button above the files does not say which side it means then.
-      if (file?.type === 'treeitem') return own || menu ? { items: [{ name: file.name, file: file.name, path: '', folder: true }], count: 1 } : null
-      if (!own || !alone) {
+      if (file?.type === 'treeitem') return own || inside ? { items: [{ name: file.name, file: file.name, path: '', folder: true }], count: 1 } : null
+      if (drag && file.selected === undefined) return null
+      if (!alone && !(drag && !file.selected)) {
         const selected = await call('files', { window: window.id })
-        if (!selected.known) return null
-        if (!own && !menu) return selected.count > 0 ? selected : null
-        if (selected.items.some((item) => sameName(item.name, file?.name))) return selected
-        if (!drag || selected.count > selected.items.length) return null
+        if (!selected.known || selected.count === 0) return null
+        return (!own && !inside) || selected.items.some((item) => sameName(item.name, file.name)) ? selected : null
       }
       const one = await call('files', { window: window.id, name: file.name })
       return one.known && (!file.files?.length || file.files.includes(one.items[0].file)) ? one : null
@@ -284,10 +302,9 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
     }
 
     async function front(window) {
-      const before = await call('hands')
-      const { ok, window: now } = await call('activate', { window: window.id })
-      if (before.window !== now && before.rest < BUSY_MS) theirs = true
-      stands = now
+      notice(await call('hands'))
+      const { ok, window: there } = await call('activate', { window: window.id })
+      stands = there
       if (!ok) throw no('front', `Windows did not let ${quote(window.title)} come to the front. Click on it, or ask the user to do that.`)
     }
 
@@ -354,12 +371,12 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
     const textOf = (element) => (element?.editable ? element.value : element?.name) || ''
     const EVERYTHING = '\nand everything else that is selected'
     const RISKS = {
-      send: 'Send this?', buy: 'Spend money?', delete: 'Delete this?', account: 'Go on?', agree: 'Agree to this?', program: 'Start this program?', call: 'Call somebody?', yes: 'Say yes here?', unsaved: 'Close without saving?'
+      send: 'Send this?', buy: 'Spend money?', delete: 'Delete this?', admin: 'Start this as administrator?', account: 'Go on?', agree: 'Agree to this?', program: 'Start this program?', call: 'Call somebody?', yes: 'Say yes here?', unsaved: 'Close without saving?'
     }
     /** The focus is on some button then, and its name would only confuse. */
     const textFor = (risk, element) => {
       if (!risk || risk === 'yes' || risk === 'unsaved') return ''
-      if (risk === 'program' && !element?.editable && element?.files?.length) return [...new Set(element.files.map(readable))].join('\n')
+      if (/^(?:program|admin)$/.test(risk) && !element?.editable && element?.files?.length) return [...new Set(element.files.map(readable))].join('\n')
       const several = risk === 'delete' && LISTED.test(element?.type ?? '') && element.type !== 'treeitem' ? EVERYTHING : ''
       return element?.editable ? textOf(element) : textOf(element) && readable(textOf(element)) + several
     }
@@ -392,20 +409,25 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
       const { items } = await call('files', { window: window.id })
       return items.some((item) => sameName(item.name, element.name)) ? { ...element, files: [...(element.files ?? []), ...items.map(({ file }) => file)] } : element
     }
-    const OPENS = /^(?:open|öffnen|run|ausführen|run as administrator|als administrator ausführen)$/i
+    const ADMIN = /^(?:run as administrator|als administrator ausführen)$/i
+    const OPENS = /^(?:open|öffnen|run|ausführen)$/i
     /** In Windows 11 this opens the menu of older versions. */
     const MORE = /^(?:show more options|weitere optionen anzeigen)$/i
+
+    /** Something else was done in between, so the menu can be closed or another one. */
+    const forgetMenu = () => { if (menu) menu = {} }
 
     /** The key that does the same as an entry in the menu of a file. */
     const keyInstead = (risk, name) => (risk === 'delete' && guard.deletesSelected(name) ? 'delete' : risk === 'program' && /^(?:open|öffnen)$/i.test(name) ? 'enter' : '')
 
     /**
      * After a yes to an entry in the menu of a file. The menu closes when the person goes to look at the
-     * files in between. Then the key does what they allowed, and only for the same files.
+     * files in between. Then the key does what they allowed, and only for the same files: a folder in the
+     * tree and what has no place on the disk can have a twin, so nothing happens there.
      * Returns true when that was necessary.
      */
     async function menuGone(error, { risk, name, files }) {
-      const key = files && menu?.element ? keyInstead(risk, name) : ''
+      const key = files?.items.every((item) => item.path) ? keyInstead(risk, name) : ''
       if (!key || !['gone', 'front', 'covered', 'disabled', 'place'].includes(error.code)) throw error
       const { window, element } = menu
       menu = null
@@ -419,16 +441,18 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
       return true
     }
 
+    /** 'admin', 'program', or '' when this does not start one. */
+    const starting = (place) => (!starts(place) ? '' : ADMIN.test(place.element?.name ?? '') ? 'admin' : 'program')
     const starts = ({ window, element }) => opens && guard.isExplorer(window) &&
-      (element?.type === 'menuitem' ? OPENS.test(element.name) : menu && (!element || /^(?:menu|pane|window|element)$/.test(element.type)))
+      (element?.type === 'menuitem' ? OPENS.test(element.name) || ADMIN.test(element.name) : menu && (!element || /^(?:menu|pane|window|element)$/.test(element.type)))
 
     function riskOf(target, { button = 'left', count = 1 }) {
       if (button !== 'left') return ''
       const element = { ...target.element, name: target.name }
-      return starts({ window: target.window, element }) ? 'program' : guard.clickRisk({ element, window: target.window, count })
+      return starting({ window: target.window, element }) || guard.clickRisk({ element, window: target.window, count })
     }
 
-    const riskOfKeys = (keys, place) => (/^(?:enter|space)$/.test(keys.join('+')) && starts(place) ? 'program' : guard.keyRisk(keys, place))
+    const riskOfKeys = (keys, place) => (/^(?:enter|space)$/.test(keys.join('+')) && starting(place)) || guard.keyRisk(keys, place)
     /** These press what has the focus, and after each press that can be something else. */
     const PRESSES = /^(?:(?:alt\+)?.|enter|space|(?:shift\+)?delete|ctrl\+(?:d|enter))$/
 
@@ -458,21 +482,23 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
         const risk = riskOf(target, { button, count })
         if (risk || args.confirm) {
           await front(target.window) // the person sees what it is about
-          const which = [risk, target, { alone: count > 1 }]
-          const files = await filesFor(...which)
-          const inFiles = guard.showsFiles(target.window)
-          const program = risk === 'program' && inFiles
-          const text = files || !inFiles ? '' : program ? textFor(risk, menu?.element ?? target.element) : risk === 'delete' && guard.deletesSelected(target.name) ? 'Everything that is selected' : ''
-          await approve(risk, { title: program ? RISKS.program : `Click ${quote(readable(target.name))}?`, detail: `In ${appOf(menu?.window ?? target.window)}`, text, files, said: args.confirm })
+          const alone = count > 1
+          const files = await filesFor(risk, target, { alone })
+          const inside = inMenu(target)
+          const program = guard.showsFiles(target.window) && /^(?:program|admin)$/.test(risk)
+          const selected = guard.showsFiles(target.window) && risk === 'delete' && guard.deletesSelected(target.name) && !(menu && target.element?.type === 'menuitem')
+          const text = files ? '' : program ? textFor(risk, inside ? menu.element : target.element) : selected ? 'Everything that is selected' : ''
+          await approve(risk, { title: program ? RISKS[risk] : `Click ${quote(readable(target.name))}?`, detail: `In ${appOf(inside ? menu.window : target.window)}`, text, files, said: args.confirm })
           try {
             await front(target.window) // the question took a while
             const again = await aim(args)
             if (again.window.id !== target.window.id || again.name !== target.name || again.element?.type !== target.element?.type || riskOf(again, { button, count }) !== risk) {
               throw no('gone', `Something else is at that place since the question (${quote(again.name)}), so nothing was done. Look at the new screen.`)
             }
-            await sameFiles(files, ...which)
+            await sameFiles(files, risk, again, { alone })
             target = again
           } catch (error) {
+            if (!inside) throw error
             if (await menuGone(error, { risk, name: target.name, files })) return `Did ${quote(target.name)} with the key for it, because the menu was closed.`
           }
         }
@@ -564,6 +590,7 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
           const text = textFor(risk, place.element)
           const hint = risk === 'send' && !text ? '. Its text can not be read, look at it there' : ''
           await approve(risk, { title: titleFor(risk, files) || `Press ${args.keys}?`, detail: `In ${appOf(place.window)}${hint}`, text, files, cut: !files && !!text && place.element?.cut, said: args.confirm })
+          const inside = inMenu(place)
           try {
             if (window) {
               await front(window)
@@ -571,6 +598,7 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
             }
             await sameFiles(files, risk, place)
           } catch (error) {
+            if (!inside) throw error
             if (await menuGone(error, { risk, name: place.element?.name, files })) return `Pressed ${keys.join('+')}. The menu was closed, so it was done with the key for it.`
           }
         }
@@ -593,6 +621,7 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
         if (everywhere && !keys.includes('win')) next = since // the sound does not change the window
         if (/^(?:shift\+f10|apps|menu|contextmenu)$/.test(combo)) menu = guard.isExplorer(place.window) ? place : null
         else if (/^(?:enter|esc)$/.test(combo)) menu = null
+        else if (!/^(?:up|down|left|right|home|end)$/.test(combo)) forgetMenu()
         return `Pressed ${keys.join('+')}${args.repeat > 1 ? ` ${args.repeat} times` : ''}.`
       },
 
@@ -615,15 +644,14 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
         const risk = /^(?:recycle bin|papierkorb)$/i.test(to.name) ? 'delete' : ''
         if (risk || args.confirm) {
           await front(from.window)
-          const which = [risk, from, { drag: true }]
-          const files = await filesFor(...which)
+          const files = await filesFor(risk, from, { drag: true })
           const title = files?.count > 1 ? titleFor(risk, files) : `${risk ? 'Delete' : 'Move'} ${quote(readable(from.name))}?`
-          const text = !files && guard.showsFiles(from.window) && from.element?.type === 'listitem' ? readable(from.name) + EVERYTHING : ''
+          const text = !files && guard.showsFiles(from.window) && from.element?.type === 'listitem' && from.element.selected !== false ? readable(from.name) + EVERYTHING : ''
           await approve(risk, { title, detail: risk ? `To ${quote(to.name)}` : `To ${appOf(to.window)}`, text, files, said: args.confirm })
           await front(from.window)
           const again = await both()
           if (again.from.name !== from.name || again.to.name !== to.name || again.to.window.id !== to.window.id) throw no('gone', 'Something else is at that place since the question, so nothing was done. Look at the new screen.')
-          await sameFiles(files, ...which)
+          await sameFiles(files, risk, again.from, { drag: true })
           ;({ from, to } = again)
         }
         const same = (element) => (element?.name ?? '') === (from.element?.name ?? '')
@@ -812,11 +840,11 @@ function createControl({ host, screen, ui, openUrl, ownShortcuts = () => [], now
         if (left <= 0) throw no('limit', `Not done: ${steps} steps are the limit for one answer. ${TELL_THE_REST}`)
         left--
         stands = 0
-        theirs = false
         if (!quiet) {
           await permission(args.note)
           ui.status('work', args.note)
           await handsOff()
+          if (!/^pc_(?:click|key|drag)$/.test(name)) forgetMenu()
         }
         const said = await step(args)
         alive()
