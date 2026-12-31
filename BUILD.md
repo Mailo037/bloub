@@ -65,6 +65,7 @@ Electron, after `pnpm run build`:
 pnpm exec electron tools/test-ui-motion.cjs        # fades and right-click menus
 pnpm exec electron tools/test-chat-experience.cjs
 pnpm exec electron tools/test-chat-activity.cjs
+pnpm exec electron tools/test-chat-scroll.cjs      # the chat follows its end until someone goes up
 pnpm exec electron tools/test-pet-controls.cjs     # the bar under Bloub, every state
 pnpm exec electron tools/test-pet-toolbar.cjs      # opens the chat window, chat composer
 pnpm exec electron tools/test-dictation.cjs        # microphone to message in the whole app, stand-in for the model

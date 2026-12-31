@@ -161,6 +161,8 @@ function initStandaloneChat(): void {
     historySearchInput.focus()
   }
   function closeDrawer() {
+    // The menu of a row goes with its row.
+    closeMenu()
     // However the list was closed, one goes on writing.
     input.focus()
     listIcon.show(false)
@@ -210,6 +212,8 @@ function initStandaloneChat(): void {
     const actions = pill.querySelector('.composer-actions')
     if (!attach || !actions) return
     const scrollTop = input.scrollTop
+    // While the field is measured small the messages have more room and may move.
+    const messagesTop = messagesContainer.scrollTop
     pill.classList.remove('composer-tall')
     input.before(attach)
     input.style.height = '30px'
@@ -222,6 +226,7 @@ function initStandaloneChat(): void {
       input.style.height = `${Math.min(input.scrollHeight, 160)}px`
     }
     input.scrollTop = scrollTop
+    if (messagesContainer.scrollTop !== messagesTop) messagesContainer.scrollTop = messagesTop
   }
   /** Without anything to send the button is dimmed. While an answer runs it stops it. */
   function updateSend() {
@@ -431,8 +436,10 @@ function initStandaloneChat(): void {
     // A new size breaks the lines anew and moves the text. The observer below puts that right.
     if (lastSize && lastSize !== messagesSize()) return
     const top = messagesContainer.scrollTop
-    if (top < lastTop) stickToBottom = false
-    else if (top > lastTop && nearBottom()) stickToBottom = true
+    if (top < lastTop) {
+      // When steps fold away the text gets shorter, and its end comes up by itself.
+      if (messagesContainer.scrollHeight - top - messagesContainer.clientHeight > 1) stickToBottom = false
+    } else if (top > lastTop && nearBottom()) stickToBottom = true
     lastTop = top
     showJump()
   }, { passive: true })
@@ -453,11 +460,12 @@ function initStandaloneChat(): void {
     showJump()
   }
   // A growing draft, new files and a smaller window take room from the messages. The last one stays in sight.
+  // With its padding, because the column inside keeps its width in a wide window.
   new ResizeObserver(() => {
     lastSize = messagesSize()
     lastTop = messagesContainer.scrollTop
     scrollToBottom()
-  }).observe(messagesContainer)
+  }).observe(messagesContainer, { box: 'border-box' })
 
   /* -------------------------------------------------------- empty state */
 
@@ -1104,7 +1112,8 @@ function initStandaloneChat(): void {
     })
     field.addEventListener('blur', () => void finish(true))
     item.classList.add('renaming')
-    renamingInList = true
+    // Without the focus the field would never be left, and the list would wait for ever.
+    renamingInList = document.activeElement === field
   }
 
   function renderRecents(allChats: ChatSummary[]) {
