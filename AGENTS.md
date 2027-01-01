@@ -6,6 +6,7 @@ Notes for AI coding agents working in this repo.
 - [DESIGN.md](DESIGN.md): design language, tokens, motion and every exception. Read it before you touch a screen.
 - [docs/ICONS.md](docs/ICONS.md): how icons are drawn.
 - [docs/COMPUTER.md](docs/COMPUTER.md): how Bloub uses mouse, keyboard and windows.
+- [docs/TAURI.md](docs/TAURI.md): the move from Electron to Tauri, and what a change to `electron/` has to keep in mind.
 - `README.md` describes the product only. Technical details go into `BUILD.md`.
 
 ## Ground rules
