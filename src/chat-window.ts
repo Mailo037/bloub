@@ -78,7 +78,6 @@ function initStandaloneChat(): void {
   const emptyState = $('empty-state')
   const welcomeTitle = $('welcome-title')
   const welcomeAvatar = $('welcome-avatar')
-  const welcomeSub = $('welcome-sub')
   const setupCallout = $('setup-callout')
   const suggestionsEl = $('suggestions')
   const recentBox = $('recent-chats-box')
@@ -505,7 +504,7 @@ function initStandaloneChat(): void {
   /** Without an AI there is one thing to do, so nothing else is offered. */
   function askForAi(missing: boolean) {
     setupCallout.classList.toggle('hidden', !missing)
-    for (const el of [welcomeSub, suggestionsEl]) el.classList.toggle('hidden', missing)
+    suggestionsEl.classList.toggle('hidden', missing)
   }
 
   async function refreshWelcome() {
