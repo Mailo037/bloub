@@ -169,6 +169,8 @@ const services = new Map<ServiceId, Service>()
 let chosen: ServiceId | '' = ''
 let connected: ServiceId | '' = ''
 let busy = false
+/** Counts up whenever `connected` is asked for or set, so that an older answer can be told apart. */
+let connectionTurn = 0
 
 /** A key is waiting to be connected: a new one, or the saved one of another service. */
 function draft(): boolean {
@@ -304,6 +306,7 @@ async function attempt(id: ServiceId, waiting: string, work: () => Promise<strin
   try {
     say(service, await work(), 'ok')
     connected = id
+    connectionTurn++
     play('celebrate')
   } catch (error) {
     say(service, error instanceof Error ? error.message : String(error), 'err')
@@ -496,13 +499,15 @@ function sync(fresh: PetConfigShape) {
 }
 
 async function refresh() {
+  const turn = ++connectionTurn
   for (const provider of ['gemini', 'openai'] as const) {
     const service = services.get(provider)!
     service.saved = !!(await bridge.getProviderKeyStatus?.(provider))?.hasKey
     if (service.saved) service.key!.placeholder = 'Saved'
   }
   const found = await findConnection()
-  if (busy) return
+  // Something newer is known by now: this answer is from before, and would take "It works." away again.
+  if (busy || turn !== connectionTurn) return
   connected = found
   showConnection()
 }

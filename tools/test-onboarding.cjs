@@ -229,6 +229,24 @@ async function testSteps() {
   await click('[data-id="gemini"] .service-head')
   await click('#next')
   await until(async () => (await result('gemini')) === 'It works.', 'and back to the key again')
+  // The page asks what is connected, and the answer only comes after something else was connected.
+  const keyStatus = ipcMain._invokeHandlers.get('chat:get-api-key-status')
+  let asks = 0
+  let release
+  const held = new Promise((resolve) => { release = resolve })
+  ipcMain._invokeHandlers.set('chat:get-api-key-status', async (...args) => { asks++; await held; return keyStatus(...args) })
+  await run(`window.bloubPet.updateConfig({ chat: {} })`)
+  await until(() => asks, 'it asks what is connected')
+  await click('[data-id="opencode"] .service-head')
+  await until(async () => (await result('opencode')) === 'Found it. I use GPT Mine.', 'opencode is connected meanwhile')
+  release()
+  await wait(300)
+  ipcMain._invokeHandlers.set('chat:get-api-key-status', keyStatus)
+  assert.equal(await result('opencode'), 'Found it. I use GPT Mine.', 'an older answer does not take it away')
+  assert.equal(await run(`document.querySelector('.service.done').dataset.id`), 'opencode')
+  await click('[data-id="gemini"] .service-head')
+  await click('#next')
+  await until(async () => (await result('gemini')) === 'It works.', 'and back to the key after that')
   // While a key is tried the other steps work
   let answer
   provider.pingProvider = () => new Promise((resolve) => { answer = resolve })
