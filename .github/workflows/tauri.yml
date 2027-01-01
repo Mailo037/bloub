@@ -7,9 +7,11 @@ on:
     paths:
       - 'src-tauri/**'
       - 'electron/**'
+      - 'src/**'
+      - 'vendor/**'
       - 'tools/run-tauri.cjs'
       - 'tools/pack-tauri.cjs'
-      - 'tools/test-tauri-*.cjs'
+      - 'tools/test-*.cjs'
       - '.github/workflows/tauri.yml'
   workflow_dispatch:
 
