@@ -8,12 +8,16 @@ use tauri::{AppHandle, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 use windows::core::{w, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{LocalFree, HLOCAL, HWND};
+use windows::Win32::Foundation::{LocalFree, ERROR_FILE_NOT_FOUND, HLOCAL, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+use windows::Win32::System::RemoteDesktop::{WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, GWL_EXSTYLE, HWND_TOP, HWND_TOPMOST, SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNORMAL,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WS_EX_TOPMOST,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW, RegisterClassW, SetWindowPos, SystemParametersInfoW, GWL_EXSTYLE, HWND_MESSAGE, HWND_TOP, HWND_TOPMOST, MSG,
+    SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE, WINDOW_STYLE, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_TOPMOST,
+    WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 
 pub fn is_topmost(window: &WebviewWindow) -> bool {
@@ -56,6 +60,46 @@ fn secret(data: &[u8], protect: bool) -> Result<Vec<u8>, String> {
 fn open(target: &str) -> Result<(), String> {
     let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
     if result.0 as usize > 32 { Ok(()) } else { Err(format!("Windows could not open it ({})", result.0 as usize)) }
+}
+
+/// What Windows starts when this person signs in.
+fn autostart(on: bool) -> Result<(), String> {
+    let (key, name) = (w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run"), w!("Bloub Tauri"));
+    let result = if on {
+        let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+        let command = HSTRING::from(format!("\"{}\" --autostart", exe.display()));
+        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_SZ.0, Some(command.as_ptr() as _), (command.len() as u32 + 1) * 2) }
+    } else {
+        unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key, name) }
+    };
+    if on || result != ERROR_FILE_NOT_FOUND { result.ok().map_err(|error| error.to_string()) } else { Ok(()) }
+}
+
+unsafe extern "system" fn lock_changed(window: HWND, message: u32, what: WPARAM, more: LPARAM) -> LRESULT {
+    if message == WM_WTSSESSION_CHANGE && matches!(what.0 as u32, WTS_SESSION_LOCK | WTS_SESSION_UNLOCK) {
+        backend::tell(json!({ "ev": "lock", "on": what.0 as u32 == WTS_SESSION_LOCK }));
+    }
+    DefWindowProcW(window, message, what, more)
+}
+
+/// Windows tells only windows when the PC is locked, so this is one that nobody sees.
+pub fn watch_lock() {
+    std::thread::spawn(|| unsafe {
+        let listen = || -> windows::core::Result<()> {
+            let class = WNDCLASSW { lpfnWndProc: Some(lock_changed), hInstance: GetModuleHandleW(None)?.into(), lpszClassName: w!("BloubLock"), ..Default::default() };
+            RegisterClassW(&class);
+            let window = CreateWindowExW(WINDOW_EX_STYLE(0), class.lpszClassName, w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(class.hInstance), None)?;
+            WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION)?;
+            let mut message = MSG::default();
+            while GetMessageW(&mut message, None, 0, 0).as_bool() {
+                DispatchMessageW(&message);
+            }
+            Ok(())
+        };
+        if let Err(error) = listen() {
+            eprintln!("[host] lock: {error}");
+        }
+    });
 }
 
 fn monitors(app: &AppHandle) -> tauri::Result<Value> {
@@ -160,9 +204,20 @@ pub fn handle(app: &AppHandle, op: &str, message: &Value) -> Result<Option<Value
             let data = STANDARD.decode(text).map_err(|error| error.to_string())?;
             STANDARD.encode(secret(&data, message["protect"].as_bool().unwrap_or(false))?).into()
         }
+        "autostart" => autostart(message["on"].as_bool().unwrap_or(false)).map(|_| Value::Null)?,
+        "exit" if message["again"] == true => {
+            app.request_restart();
+            Value::Null
+        }
         "exit" => {
             app.exit(message["code"].as_i64().unwrap_or(0) as i32);
             Value::Null
+        }
+        // A picture takes a moment, and the next message should not wait for it.
+        _ if op.starts_with("picture.") => {
+            let (app, op, message) = (app.clone(), op.to_string(), message.clone());
+            std::thread::spawn(move || backend::answer(&message["id"], crate::picture::handle(&app, &op, &message)));
+            return Ok(None);
         }
         _ if op.starts_with("dialog.") => {
             dialog(app, op, message);

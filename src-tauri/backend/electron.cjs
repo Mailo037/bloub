@@ -8,12 +8,25 @@ const os = require('node:os')
 const path = require('node:path')
 const { connectHost } = require('./host.cjs')
 const { createDisplays } = require('./displays.cjs')
+const { createPictures } = require('./pictures.cjs')
+const { input } = require('./input.cjs')
 const wire = require('./wire.js')
 
 const ROOT = path.join(__dirname, '..', '..')
 /** How often a page that lets the mouse through hears where it is. */
 const POINTER_MS = 40
 const SCREENS_MS = 2000
+/** What Tauri tells WebView2 by itself, and that Bloub goes on when another window covers him. */
+const BROWSER_ARGS = [
+  '--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion', '--autoplay-policy=no-user-gesture-required',
+  '--disable-background-timer-throttling', '--disable-renderer-backgrounding'
+]
+
+/** What runs in a page before its own scripts: the bridge, and the preload as a function. */
+function pageScript(preload) {
+  const read = (file) => fs.readFileSync(file, 'utf8')
+  return `${read(path.join(__dirname, 'wire.js'))}\n${read(path.join(__dirname, 'page.js'))}\nbloubPage((require, process) => {${read(preload)}\n})`
+}
 
 /** What Electron's `safeStorage` writes: "v10", 12 random bytes, the text, 16 bytes to check it. */
 function createSafeStorage({ dir, secret }) {
@@ -55,7 +68,6 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
   let menuClicks = new Map()
   let tray = null
   let displays = null
-  const missing = (what) => console.warn(`[tauri] not there yet: ${what}`)
 
   const host = connect({ onEvent: heard, onGone: () => process.exit(0) })
 
@@ -74,22 +86,27 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
   // Its own folder for now: two versions that write into the same one would undo each other's work.
   dirs.userData = env.BLOUB_USER_DATA || path.join(dirs.appData, 'bloub-pet-tauri')
 
+  const browserArgs = [...BROWSER_ARGS]
+  let again = false
   const app = Object.assign(new EventEmitter(), {
     isPackaged: false,
     setName() {},
     setAppUserModelId() {},
     requestSingleInstanceLock: () => true, // the host has done it
-    setLoginItemSettings: () => missing('start with Windows'),
+    // The host knows its own path. The one the main process gives is that of Node.
+    setLoginItemSettings: ({ openAtLogin }) => host.tell({ op: 'autostart', on: !!openAtLogin }),
+    commandLine: { appendSwitch: (name, value) => void browserArgs.push(`--${name}${value === undefined ? '' : `=${value}`}`) },
     getVersion: () => require(path.join(ROOT, 'package.json')).version,
     getAppPath: () => ROOT,
     getPath(name) {
       if (!dirs[name]) throw new Error(`Unknown folder: ${name}`)
       return dirs[name]
     },
+    setPath(name, folder) { dirs[name] = folder; fs.mkdirSync(folder, { recursive: true }) },
     isReady: () => true,
     whenReady: () => Promise.resolve(),
-    relaunch: () => missing('restart'),
-    exit: (code = 0) => host.tell({ op: 'exit', code }),
+    relaunch() { again = true },
+    exit: (code = 0) => host.tell({ op: 'exit', code, again }),
     quit() {
       const event = preventable()
       app.emit('before-quit', event)
@@ -123,11 +140,12 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
   let screens = ''
   const ids = new Map()
   /** Electron gives every screen a number that stays. Windows calls them by name. */
-  const numbered = (monitors) => monitors.map((monitor, i) => {
-    const name = monitor.name || `screen ${i}`
-    if (!ids.has(name)) ids.set(name, ids.size + 1)
-    return { ...monitor, id: ids.get(name) }
-  })
+  function idOf(name, i) {
+    const key = name || `screen ${i}`
+    if (!ids.has(key)) ids.set(key, ids.size + 1)
+    return ids.get(key)
+  }
+  const numbered = (monitors) => monitors.map((monitor, i) => ({ ...monitor, id: idOf(monitor.name, i) }))
   function readScreens() {
     const monitors = host.ask({ op: 'monitors' })
     const now = JSON.stringify(monitors)
@@ -138,6 +156,8 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
   }
   const current = () => { if (!displays) readScreens(); return displays }
   setInterval(() => { if (displays && readScreens()) screen.emit('display-metrics-changed', {}, displays.primary, ['bounds']) }, SCREENS_MS).unref()
+
+  const { nativeImage, desktopCapturer, fromPng } = createPictures({ ask: host.ask, request: host.request, idOf })
 
   /* ------------------------------------------------------------- windows */
 
@@ -152,8 +172,6 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
 
   let count = 0
   class WebContents extends EventEmitter {
-    #run = new Map()
-    #next = 0
     #open = null
     constructor(window) {
       super()
@@ -168,15 +186,27 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
     setWindowOpenHandler(handler) { this.#open = handler }
     send(channel, ...args) { this.receive({ channel, args }) }
     receive(message) { this.window.tell('receive', { text: wire.pack(message) }) }
-    executeJavaScript(code) {
+    /** DevTools work in every page, also in one that crashed or has no bridge. */
+    devtools(method, params = {}) {
       if (this.isDestroyed()) return Promise.reject(new Error('The window is closed'))
-      if (this.window.plain) { this.window.tell('run', { code }); return Promise.resolve() }
-      const id = ++this.#next
-      return new Promise((resolve, reject) => {
-        this.#run.set(id, { resolve, reject })
-        this.window.tell('run', { code: `__bloub.run(${id}, () => (${code}\n))` })
-      })
+      return host.request({ op: 'window.devtools', win: this.window.label, method, params })
     }
+    async executeJavaScript(expression, userGesture = false) {
+      if (this.loading) await new Promise((resolve) => { for (const name of ['did-finish-load', 'destroyed']) this.once(name, resolve) })
+      const { result, exceptionDetails: wrong } = await this.devtools('Runtime.evaluate', { expression, userGesture, awaitPromise: true, returnByValue: true })
+      if (wrong) throw new Error((wrong.exception?.description ?? String(wrong.exception?.value ?? wrong.text)).split('\n    at ')[0])
+      return result.value
+    }
+    sendInputEvent(event) {
+      const call = input(event)
+      if (call) this.devtools(...call).catch((error) => console.error('[tauri] input', error))
+    }
+    async capturePage(rect) {
+      return fromPng((await this.devtools('Page.captureScreenshot', { format: 'png', ...(rect && { clip: { ...rect, scale: 1 } }) })).data)
+    }
+    forcefullyCrashRenderer() { this.devtools('Page.crash').catch(() => {}) } // nobody is left to answer
+    focus() { this.window.focus() }
+    invalidate() {}
     reload() { this.window.tell('reload') }
     reloadIgnoringCache() { this.reload() }
     heard(text) {
@@ -186,12 +216,6 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
       else if (message.invoke !== undefined) void this.#invoke(message, event)
       else if (message.key) this.emit('before-input-event', preventable(), message.key)
       else if (message.log) this.emit('console-message', {}, message.log, message.text, message.line, message.source)
-      else if (message.ran) {
-        const job = this.#run.get(message.ran)
-        this.#run.delete(message.ran)
-        if (message.error === undefined) job?.resolve(message.value)
-        else job?.reject(new Error(message.error))
-      }
     }
     async #invoke({ invoke: channel, id, args }, event) {
       try {
@@ -207,11 +231,13 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
       this.emit('will-navigate', event, url)
     }
     open(url) { this.#open?.({ url }) }
-    closed() {
-      for (const job of this.#run.values()) job.reject(new Error('The window was closed'))
-      this.#run.clear()
-      this.emit('destroyed')
+    gone() {
+      const details = { reason: 'crashed', exitCode: 1 }
+      this.loading = false
+      this.emit('render-process-gone', {}, details)
+      app.emit('render-process-gone', {}, this, details)
     }
+    closed() { this.emit('destroyed') }
   }
 
   class BrowserWindow extends EventEmitter {
@@ -245,11 +271,13 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
       this.webContents.url = /^[a-z]+:/i.test(url) ? url : `http://tauri.localhost/${url}`
       this.webContents.loading = true
       this.plain = url.startsWith('data:')
-      const { x, y, width, height, minWidth, minHeight, icon: _icon, webPreferences: _web, ...options } = this.#options
+      const { x, y, width, height, minWidth, minHeight, icon: _icon, webPreferences = {}, ...options } = this.#options
       const area = current().primary.workArea
       const at = { x: x ?? area.x + (area.width - width) / 2, y: y ?? area.y + (area.height - height) / 2, width, height }
       const scale = current().matching(at).scaleFactor
-      host.ask({ op: 'window.create', win: this.label, url, options, ...current().toPixels(at), ...(minWidth && { minWidth: minWidth * scale, minHeight: minHeight * scale }) })
+      const script = this.plain ? undefined : pageScript(webPreferences.preload ?? path.join(ROOT, 'electron', 'preload.cjs'))
+      const browser = { script, data: path.join(dirs.userData, 'WebView2'), args: browserArgs.join(' ') }
+      host.ask({ op: 'window.create', win: this.label, url, options, ...browser, ...current().toPixels(at), ...(minWidth && { minWidth: minWidth * scale, minHeight: minHeight * scale }) })
       this.#made = true
       if (options.show !== false && !this.#shown) this.show()
       for (const message of this.#waiting.splice(0)) host.tell(message)
@@ -274,6 +302,7 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
     isMaximized() { return this.#state().maximized }
     isFocused() { return this.#state().focused }
     isAlwaysOnTop() { return this.#state().top }
+    isFocusable() { return this.#options.focusable !== false }
     isMinimizable() { return this.#options.minimizable !== false }
 
     /* place */
@@ -288,6 +317,7 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
       this.tell('place', current().toPixels(next))
     }
     setSize(width, height) { this.setBounds({ width, height }) }
+    setContentSize(width, height) { this.setSize(width, height) }
 
     /* looks and order */
     show() { this.#show(true) }
@@ -302,7 +332,7 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
     hide() {
       const was = this.#shown
       this.#shown = false
-      this.tell('hide')
+      this.tell('hide', { sleep: this.#options.webPreferences?.backgroundThrottling !== false })
       if (was) this.emit('hide')
     }
     focus() { this.tell('focus') }
@@ -370,6 +400,10 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
         if (url && !this.plain) this.webContents.url = url
         this.webContents.emit('did-finish-load')
         this.emit('ready-to-show')
+      } else if (what === 'gone') this.webContents.gone()
+      else if (what === 'unresponsive') {
+        this.emit('unresponsive')
+        this.webContents.executeJavaScript('1').then(() => this.emit('responsive'), () => {})
       } else if (what === 'close') this.close()
       else if (what === 'closed') this.#closed()
       else if (what === 'resize') {
@@ -449,12 +483,8 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
     }
   }
 
-  const picture = (empty) => ({ isEmpty: () => empty, getSize: () => ({ width: 0, height: 0 }) })
-  const nativeImage = {
-    createFromPath: (file) => picture(!fs.existsSync(file)),
-    createEmpty: () => picture(true),
-    createFromBitmap() { throw new Error('Pictures of the screen do not work in the Tauri version yet') }
-  }
+  let locked = false
+  const powerMonitor = Object.assign(new EventEmitter(), { getSystemIdleState: () => (locked ? 'locked' : 'active') })
 
   function heard(message) {
     const window = windows.get(message.win)
@@ -465,16 +495,16 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
     else if (message.ev === 'shortcut') shortcuts.get(message.id)?.()
     else if (message.ev === 'menu') menuClicks.get(message.id)?.()
     else if (message.ev === 'tray') tray?.emit('click')
+    else if (message.ev === 'lock') powerMonitor.emit((locked = message.on) ? 'lock-screen' : 'unlock-screen')
     else if (message.ev === 'second-instance') app.emit('second-instance')
   }
 
   return {
-    app, BrowserWindow, ipcMain, screen, globalShortcut, Menu, Tray, dialog, shell, utilityProcess, nativeImage,
+    app, BrowserWindow, ipcMain, screen, globalShortcut, Menu, Tray, dialog, shell, utilityProcess, nativeImage, desktopCapturer, powerMonitor,
     clipboard: { writeText: (text) => host.tell({ op: 'clipboard', text: String(text) }) },
     net: { fetch: (...args) => fetch(...args) },
+    // Who may use the microphone is settled in the host, see webview.rs.
     session: { defaultSession: { setPermissionRequestHandler() {} } },
-    desktopCapturer: { getSources: async () => { missing('pictures of the screen'); return [] } },
-    powerMonitor: Object.assign(new EventEmitter(), { getSystemIdleState: () => 'active' }),
     systemPreferences: { getAnimationSettings: () => ({ prefersReducedMotion: !host.ask({ op: 'animations' }) }) },
     safeStorage: createSafeStorage({
       dir: () => dirs.userData,

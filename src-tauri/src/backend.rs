@@ -43,6 +43,7 @@ pub fn start(app: tauri::AppHandle) -> std::io::Result<()> {
         .arg(root.join("src-tauri/backend/start.cjs"))
         .args(std::env::args_os().skip(1))
         .current_dir(&root)
+        .env("BLOUB_HOST_PID", std::process::id().to_string())
         .env("BLOUB_HOST_VERSIONS", json!({ "tauri": tauri::VERSION, "webview": tauri::webview_version().unwrap_or_default() }).to_string())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());

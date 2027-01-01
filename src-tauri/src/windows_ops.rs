@@ -4,14 +4,6 @@ use serde_json::{json, Value};
 use tauri::webview::{Color, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
-const SCRIPT: &str = concat!(
-    include_str!("../backend/wire.js"),
-    include_str!("../backend/page.js"),
-    "\nbloubPage((require) => {",
-    include_str!("../../electron/preload.cjs"),
-    "\n})"
-);
-
 fn state(window: &WebviewWindow) -> tauri::Result<Value> {
     let at = window.outer_position()?;
     let size = window.inner_size()?;
@@ -99,10 +91,17 @@ fn create(app: &AppHandle, label: &str, message: &Value) -> Result<Value, String
             };
             backend::tell(json!({ "ev": "window", "win": window.label(), "what": what, "url": load.url().as_str() }));
         });
-    if !url.starts_with("data:") {
-        builder = builder.initialization_script(SCRIPT);
+    if let Some(script) = message["script"].as_str() {
+        builder = builder.initialization_script(script);
+    }
+    if let Some(folder) = message["data"].as_str() {
+        builder = builder.data_directory(folder.into());
+    }
+    if let Some(args) = message["args"].as_str() {
+        builder = builder.additional_browser_args(args);
     }
     let window = builder.build().map_err(|error| error.to_string())?;
+    crate::webview::setup(&window).map_err(|error| error.to_string())?;
     place(&window, message).map_err(|error| error.to_string())?;
     if let (Some(width), Some(height)) = (message["minWidth"].as_f64(), message["minHeight"].as_f64()) {
         window.set_min_size(Some(PhysicalSize::new(width, height))).map_err(|error| error.to_string())?;
@@ -130,8 +129,8 @@ pub fn handle(app: &AppHandle, op: &str, message: &Value) -> Result<Value, Strin
     let done = match op {
         "window.state" => return state(&window).map_err(|error| error.to_string()),
         "window.place" => place(&window, message),
-        "window.show" => window.show(),
-        "window.hide" => window.hide(),
+        "window.show" => crate::webview::visible(&window, true).and_then(|_| window.show()),
+        "window.hide" => window.hide().and_then(|_| if message["sleep"] == true { crate::webview::visible(&window, false) } else { Ok(()) }),
         "window.focus" => window.set_focus(),
         "window.front" => {
             crate::native::bring_to_front(&window);
@@ -149,7 +148,6 @@ pub fn handle(app: &AppHandle, op: &str, message: &Value) -> Result<Value, Strin
         "window.reload" => window.reload(),
         // `text` is JSON in a string, so it can't break out of the call.
         "window.receive" => window.eval(format!("__bloub.receive({})", message["text"])),
-        "window.run" => window.eval(message["code"].as_str().unwrap_or_default()),
         _ => return Err(format!("unknown: {op}")),
     };
     done.map(|_| Value::Null).map_err(|error| format!("{op} {label}: {error}"))

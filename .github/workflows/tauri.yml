@@ -1,0 +1,65 @@
+name: Tauri version
+
+# Builds the version without Electron on a real Windows and runs it there. See docs/TAURI.md.
+
+on:
+  push:
+    paths:
+      - 'src-tauri/**'
+      - 'electron/**'
+      - 'tools/run-tauri.cjs'
+      - 'tools/test-tauri-*.cjs'
+      - '.github/workflows/tauri.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tauri-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: node tools/test-tauri-backend.cjs
+      - run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      - name: What only Tauri does
+        run: node tools/run-tauri.cjs test-tauri-app
+        env:
+          SHOTS: shots
+      - name: The tests of the Electron version
+        if: success() || failure()
+        run: >
+          node tools/run-tauri.cjs
+          test-chat-activity test-chat-experience test-chat-list test-chat-scroll test-check-in test-dictation
+          test-model-selector test-onboarding test-pet-controls test-pet-toolbar test-ui-motion
+          test-settings-controls test-settings-credentials test-settings-layout test-settings-search test-settings-sidebar
+        env:
+          SHOTS: shots
+      - name: Bloub uses the PC
+        if: success() || failure()
+        run: node tools/run-tauri.cjs test-computer-bar test-computer-app
+        env:
+          SHOTS: shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
+          if-no-files-found: ignore

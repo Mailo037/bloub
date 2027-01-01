@@ -5,6 +5,8 @@
 
 mod backend;
 mod native;
+mod picture;
+mod webview;
 mod windows_ops;
 
 use serde_json::{json, Value};
@@ -34,6 +36,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![page])
         .setup(|app| {
+            native::watch_lock();
             backend::start(app.handle().clone())?;
             Ok(())
         })
@@ -58,6 +61,9 @@ fn main() {
 /// One message from the backend. `Ok(None)`: the answer comes later, from somewhere else.
 pub fn handle(app: &tauri::AppHandle, message: &Value) -> Result<Option<Value>, String> {
     let op = message["op"].as_str().unwrap_or_default();
+    if op == "window.devtools" {
+        return webview::devtools(app, message["win"].as_str().unwrap_or_default(), message).map(|_| None);
+    }
     if op.starts_with("window.") {
         return windows_ops::handle(app, op, message).map(Some);
     }

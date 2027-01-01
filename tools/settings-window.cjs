@@ -1,7 +1,6 @@
 // The built settings page with a stand-in for the app: nothing is saved, no key, no network.
 // It is the preload script and the opener in one. Used by the settings tests.
 const { app, BrowserWindow, contextBridge } = require('electron')
-const path = require('node:path')
 
 if (process.type === 'renderer') {
   let config = {
@@ -70,6 +69,7 @@ if (process.type === 'renderer') {
     openExternal: call('openExternal', true)
   })
 } else {
+  const path = require('node:path')
   module.exports = async function openSettings({ width = 900, height = 900 } = {}) {
     app.setPath('userData', require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(), 'bloub-settings-')))
     await app.whenReady()

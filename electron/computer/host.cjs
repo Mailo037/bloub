@@ -35,10 +35,13 @@ function startHelper() {
   })
 }
 
+/** In the Tauri version the windows belong to the program that started this one. */
+const OWN_PIDS = [process.pid, Number(process.env.BLOUB_HOST_PID)].filter(Boolean)
+
 /**
  * `ownPids`: processes whose windows are Bloub itself. `start` is replaced in tests.
  */
-function createHost({ ownPids = [process.pid], start = startHelper, idleMs = IDLE_MS, startMs = START_MS, replyMs = REPLY_MS } = {}) {
+function createHost({ ownPids = OWN_PIDS, start = startHelper, idleMs = IDLE_MS, startMs = START_MS, replyMs = REPLY_MS } = {}) {
   let running = null
   let idleTimer = null
   /** The last helper ended in the middle of a step, so a key may still be down. */

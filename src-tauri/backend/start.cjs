@@ -18,4 +18,5 @@ Module._load = function (request, ...rest) {
   return request === 'electron' ? electron : load.call(this, request, ...rest)
 }
 
-require(path.join(__dirname, '..', '..', 'electron', 'main.cjs'))
+// A test starts itself instead, and then the main process.
+require(path.resolve(process.env.BLOUB_MAIN || path.join(__dirname, '..', '..', 'electron', 'main.cjs')))

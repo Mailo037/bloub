@@ -39,6 +39,38 @@ function bloubPage(preload) {
     target.dispatchEvent(new MouseEvent('mousemove', at))
   }
 
+  // A page never learns where a file lies, but the host may look. That takes a moment, so a drop
+  // or a paste with files waits here and then happens once more, with the places known.
+  const places = new WeakMap()
+  const asked = new Map()
+  function withPlaces(event) {
+    const from = event.dataTransfer ?? event.clipboardData
+    const files = [...(from?.files ?? [])]
+    const ask = globalThis.chrome?.webview?.postMessageWithAdditionalObjects
+    if (!event.isTrusted || !files.length || !ask) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    const { type, target, clientX, clientY } = event
+    const texts = Object.fromEntries([...from.types].filter((kind) => kind !== 'Files').map((kind) => [kind, from.getData(kind)]))
+    const data = {
+      files, types: ['Files', ...Object.keys(texts)], dropEffect: 'copy',
+      items: files.map((file) => ({ kind: 'file', type: file.type, getAsFile: () => file })),
+      getData: (kind) => texts[kind === 'text' ? 'text/plain' : kind] ?? ''
+    }
+    const id = ++next
+    const goOn = (list = []) => {
+      if (!asked.delete(id)) return
+      files.forEach((file, i) => { if (list[i]) places.set(file, list[i]) })
+      const again = type === 'drop' ? new DragEvent(type, { bubbles: true, cancelable: true, clientX, clientY }) : new ClipboardEvent(type, { bubbles: true, cancelable: true })
+      Object.defineProperty(again, type === 'drop' ? 'dataTransfer' : 'clipboardData', { value: data })
+      target.dispatchEvent(again)
+    }
+    asked.set(id, goOn)
+    ask.call(globalThis.chrome.webview, { files: id }, files)
+    setTimeout(goOn, 1500)
+  }
+  for (const type of ['drop', 'paste']) addEventListener(type, withPlaces, true)
+
   Object.defineProperty(globalThis, '__bloub', {
     value: Object.freeze({
       receive(text) {
@@ -53,12 +85,7 @@ function bloubPage(preload) {
           try { listener({}, ...message.args) } catch (error) { console.error(error) }
         }
       },
-      run(id, code) {
-        Promise.resolve().then(code).then(
-          (value) => post({ ran: id, value }),
-          (error) => post({ ran: id, error: String(error?.message || error) })
-        )
-      }
+      files(id, list) { asked.get(id)?.(list) }
     })
   })
 
@@ -76,11 +103,10 @@ function bloubPage(preload) {
   const parts = {
     ipcRenderer,
     contextBridge: { exposeInMainWorld: (name, api) => Object.defineProperty(globalThis, name, { value: Object.freeze(api) }) },
-    // A page in WebView2 never learns where a file lies. See docs/TAURI.md, phase 2.
-    webUtils: { getPathForFile: () => '' }
+    webUtils: { getPathForFile: (file) => places.get(file) ?? '' }
   }
   preload((name) => {
     if (name === 'electron') return parts
     throw new Error(`The preload may not load ${name}`)
-  })
+  }, { type: 'renderer' })
 }

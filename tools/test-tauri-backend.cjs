@@ -7,6 +7,7 @@ const path = require('node:path')
 const vm = require('node:vm')
 const { createDisplays } = require('../src-tauri/backend/displays.cjs')
 const { createElectron, createSafeStorage } = require('../src-tauri/backend/electron.cjs')
+const { createPictures } = require('../src-tauri/backend/pictures.cjs')
 const wire = require('../src-tauri/backend/wire.js')
 
 const monitor = (id, scale, x, y, width, height, primary = false) => ({ id, name: `s${id}`, scale, primary, px: { x, y, width, height }, work: { x, y, width, height: height - 48 * scale } })
@@ -73,21 +74,25 @@ async function bridge() {
       const hear = (message) => {
         told.push(message)
         if (message.op === 'window.receive') page.__bloub.receive(message.text)
-        if (message.op === 'window.run') vm.runInContext(message.code, page)
         return answers[message.op]?.(message)
       }
-      return { tell: hear, ask: hear, request: async (message) => hear(message) ?? [] }
+      // DevTools, as far as they run code
+      const evaluate = async ({ expression }) => {
+        try { return { result: { value: await vm.runInContext(expression, page) } } } catch (error) { return { exceptionDetails: { exception: { description: `${error}\n    at somewhere` } } } }
+      }
+      return { tell: hear, ask: hear, request: async (message) => (message.op === 'window.devtools' ? evaluate(hear(message) ?? message.params) : hear(message) ?? []) }
     }
   })
   const { BrowserWindow, ipcMain, globalShortcut, screen, app } = electron
   const errors = []
+  const sent = []
+  const listeners = {}
+  class Happening { constructor(type, more) { Object.assign(this, { type }, more) } }
   const page = vm.createContext({
     Uint8Array, ArrayBuffer, Float32Array, Int16Array, Int32Array, Float64Array, atob, btoa, queueMicrotask,
-    console: { error: (error) => errors.push(error) }, location: { pathname: '/index.html', href: 'http://tauri.localhost/' }, addEventListener() {},
+    console: { error: (error) => errors.push(error) }, setTimeout, DragEvent: Happening, chrome: { webview: { postMessageWithAdditionalObjects: (message, files) => sent.push([message, files]) } }, location: { pathname: '/index.html', href: 'http://tauri.localhost/' }, addEventListener: (type, listener) => { listeners[type] = listener },
     __TAURI_INTERNALS__: { invoke: async (_name, { text }) => { setImmediate(() => heard({ ev: 'page', win: 'w1', text })) } }
   })
-  const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
-  vm.runInContext(`${read('src-tauri/backend/wire.js')}\n${read('src-tauri/backend/page.js')}\nbloubPage((require) => {${read('electron/preload.cjs')}\n})`, page)
   const run = (code) => vm.runInContext(code, page)
 
   const win = new BrowserWindow({ x: 100, y: 100, width: 620, height: 620, alwaysOnTop: true })
@@ -95,6 +100,8 @@ async function bridge() {
   assert.ok(!told.some(({ op }) => op === 'window.title'), 'nothing is said about a window that is not there')
   win.loadFile(path.join('dist-renderer', 'index.html'))
   const made = told.find(({ op }) => op === 'window.create')
+  vm.runInContext(made.script, page)
+  heard({ ev: 'window', win: 'w1', what: 'loaded', url: 'http://tauri.localhost/index.html' })
   assert.deepEqual([made.url, made.x, made.width], ['index.html', 125, 775])
   assert.ok(told.findIndex(({ op }) => op === 'window.title') > told.indexOf(made))
   assert.deepEqual(win.getBounds(), { x: 100, y: 100, width: 620, height: 620 })
@@ -118,6 +125,20 @@ async function bridge() {
   assert.equal(await win.webContents.executeJavaScript('1 + 1'), 2)
   await assert.rejects(win.webContents.executeJavaScript('nothing.here'), /nothing is not defined/)
 
+  // A dropped file: the page waits until the host has said where it lies.
+  const file = { name: 'a.txt', type: 'text/plain' }
+  let dropped = null
+  const stopped = []
+  listeners.drop({
+    type: 'drop', isTrusted: true, clientX: 5, clientY: 6, dataTransfer: { files: [file], types: ['Files'] },
+    preventDefault: () => stopped.push('default'), stopImmediatePropagation: () => stopped.push('others'), target: { dispatchEvent: (event) => { dropped = event } }
+  })
+  assert.deepEqual([dropped, stopped, sent[0][1][0]], [null, ['default', 'others'], file])
+  page.__bloub.files(sent[0][0].files, ['C:\\a.txt'])
+  assert.deepEqual([dropped.type, dropped.clientX, dropped.dataTransfer.files[0]], ['drop', 5, file])
+  page.file = file
+  assert.equal(run('bloubPet.pathForFile(file)'), 'C:\\a.txt')
+
   let started = 0
   assert.equal(globalShortcut.register('Ctrl+Taken', () => {}), false)
   assert.equal(globalShortcut.register('Super+Alt+X', () => started++), true)
@@ -125,6 +146,13 @@ async function bridge() {
   globalShortcut.unregisterAll()
   heard({ ev: 'shortcut', id: 7 })
   assert.equal(started, 1)
+
+  const noticed = []
+  electron.powerMonitor.on('lock-screen', () => noticed.push(electron.powerMonitor.getSystemIdleState(60)))
+  electron.powerMonitor.on('unlock-screen', () => noticed.push(electron.powerMonitor.getSystemIdleState(60)))
+  win.webContents.on('render-process-gone', (_event, { reason }) => noticed.push(reason))
+  for (const message of [{ ev: 'lock', on: true }, { ev: 'lock', on: false }, { ev: 'window', win: 'w1', what: 'gone' }]) heard(message)
+  assert.deepEqual(noticed, ['locked', 'active', 'crashed'])
 
   // Close can be refused, like the pet does with Alt+F4.
   const stay = (event) => event.preventDefault()
@@ -140,6 +168,23 @@ async function bridge() {
   assert.deepEqual(errors, [])
 }
 
+/** Cutting a part out of a picture happens here, the rest in the host. */
+async function pictures() {
+  const data = Buffer.from([...Array(6).keys()].flatMap((i) => [i, i, i, 255])) // three wide, two high
+  const { nativeImage, desktopCapturer } = createPictures({
+    idOf: () => 4,
+    ask: ({ op, data: sent, quality }) => Buffer.from(`${op} ${Buffer.from(sent, 'base64').length} ${quality}`).toString('base64'),
+    request: async (message) => { assert.deepEqual(message, { op: 'picture.screens', width: 30, height: 20 }); return [{ name: 's', width: 3, height: 2, data: data.toString('base64') }] }
+  })
+  const [source] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 30, height: 20 } })
+  assert.deepEqual([source.display_id, source.thumbnail.getSize(), source.thumbnail.getAspectRatio(), source.thumbnail.isEmpty()], ['4', { width: 3, height: 2 }, 1.5, false])
+  const part = source.thumbnail.crop({ x: 1, y: 0, width: 2, height: 2 })
+  assert.deepEqual([...part.toBitmap()].filter((_, i) => i % 4 === 0), [1, 2, 4, 5])
+  assert.equal(part.toJPEG(82).toString(), 'picture.encode 16 82')
+  assert.equal(nativeImage.createFromPath(__filename).isEmpty(), false)
+  assert.equal(nativeImage.createEmpty().isEmpty(), true)
+}
+
 /** Everything the main process takes from Electron has to be there. */
 function complete() {
   const electron = createElectron({ env: { BLOUB_USER_DATA: folder }, connect: () => ({ tell() {}, ask: () => [], request: async () => [] }) })
@@ -150,7 +195,7 @@ function complete() {
 }
 
 (async () => {
-  for (const test of [screens, messages, secrets, bridge, complete]) { await test(); console.log(`PASS ${test.name}`) }
+  for (const test of [screens, messages, secrets, pictures, bridge, complete]) { await test(); console.log(`PASS ${test.name}`) }
   fs.rmSync(folder, { recursive: true, force: true })
   process.exit(0)
 })().catch((error) => { console.error(error); process.exit(1) })
