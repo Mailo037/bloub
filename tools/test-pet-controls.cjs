@@ -161,8 +161,9 @@ async function run() {
   await waitFor(async () => (await state()).grip, 'shrinks when nothing is in use')
   await delay(1000)
   await is('left alone', { grip: true })
+  await page(`window.__moves = []; for (const name of ['pointermove', 'mouseleave']) document.documentElement.addEventListener(name, (e) => __moves.push([name, e.clientX, e.clientY, Math.round(performance.now())].join(' '))); window.bloubPet.onGlobalCursor((p) => __moves.push(['global', p.x, p.y, Math.round(performance.now())].join(' '))); 1`)
   await move(310, 420)
-  await waitFor(async () => !(await state()).grip, 'opens when the mouse comes close')
+  await waitFor(async () => !(await state()).grip, 'opens when the mouse comes close').catch(async (error) => { console.error((await page('JSON.stringify([document.visibilityState, performance.now(), __moves.slice(0, 40)])'))); throw error })
   console.log('PASS shrinks only when nothing is in use')
 
   // Things that go wrong easily: clicks that come late or twice, and an answer closed too early.

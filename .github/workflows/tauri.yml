@@ -64,7 +64,7 @@ jobs:
           SHOTS: shots
       - name: Trace
         if: failure()
-        run: node tools/run-tauri.cjs test-check-in test-pet-controls
+        run: node tools/run-tauri.cjs test-check-in
         env:
           BLOUB_TRACE: 1
       - uses: actions/upload-artifact@v4

@@ -4,7 +4,7 @@ use crate::backend;
 use serde_json::{json, Value};
 use tauri::{Manager, WebviewWindow};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
-use webview2_com::{take_pwstr, CallDevToolsProtocolMethodCompletedHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, WebMessageReceivedEventHandler};
+use webview2_com::{take_pwstr, CallDevToolsProtocolMethodCompletedHandler, NavigationCompletedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, WebMessageReceivedEventHandler};
 use windows::core::{Interface, Result, HSTRING, PWSTR};
 
 /// Where the files lie that a page sends along. A page can only send what a person gave it.
@@ -38,6 +38,18 @@ unsafe fn prepare(core: &ICoreWebView2, window: WebviewWindow) -> Result<()> {
                 let paths = Value::from(paths(&args).unwrap_or_default());
                 page.ExecuteScript(&HSTRING::from(format!("__bloub.files({id}, {paths})")), None)?;
             }
+            Ok(())
+        })),
+        &mut token,
+    )?;
+    // Tauri says nothing about `data:` pages, so this comes from here for all of them.
+    let label = window.label().to_string();
+    core.add_NavigationCompleted(
+        &NavigationCompletedEventHandler::create(Box::new(move |page, _| {
+            let Some(page) = page else { return Ok(()) };
+            let mut url = PWSTR::null();
+            page.Source(&mut url)?;
+            backend::tell(json!({ "ev": "window", "win": label, "what": "loaded", "url": take_pwstr(url) }));
             Ok(())
         })),
         &mut token,

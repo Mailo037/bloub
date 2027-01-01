@@ -97,7 +97,8 @@ function createElectron({ connect = connectHost, env = process.env, real = false
     requestSingleInstanceLock: () => true, // the host has done it
     // The host knows its own path. The one the main process gives is that of Node.
     setLoginItemSettings: ({ openAtLogin }) => host.tell({ op: 'autostart', on: !!openAtLogin }),
-    commandLine: { appendSwitch: (name, value) => void browserArgs.push(`--${name}${value === undefined ? '' : `=${value}`}`) },
+    // The windows follow the real scale of the screen, so a page must not have another one.
+    commandLine: { appendSwitch: (name, value) => name !== 'force-device-scale-factor' && void browserArgs.push(`--${name}${value === undefined ? '' : `=${value}`}`) },
     getVersion: () => require(path.join(ROOT, 'package.json')).version,
     getAppPath: () => ROOT,
     getPath(name) {
@@ -176,6 +177,7 @@ function createElectron({ connect = connectHost, env = process.env, real = false
   let count = 0
   class WebContents extends EventEmitter {
     #open = null
+    #held = null // the mouse button that is down
     #jobs = new Set() // a page that closes never answers
     constructor(window) {
       super()
@@ -205,7 +207,14 @@ function createElectron({ connect = connectHost, env = process.env, real = false
       return result.value
     }
     sendInputEvent(event) {
-      const call = input(event)
+      // A dragged window moves along, so its own x says nothing. Electron takes the place on the screen then.
+      if (event.globalX !== undefined) {
+        const [x, y] = this.window.getPosition()
+        event = { ...event, x: event.globalX - x, y: event.globalY - y }
+      }
+      if (event.type === 'mouseDown') this.#held = event.button ?? 'left'
+      if (event.type === 'mouseUp') this.#held = null
+      const call = input(event, this.#held)
       if (call) this.devtools(...call).catch((error) => console.error('[tauri] input', error))
     }
     async capturePage(rect) {

@@ -85,11 +85,10 @@ fn create(app: &AppHandle, label: &str, message: &Value) -> Result<Value, String
             NewWindowResponse::Deny
         })
         .on_page_load(|window, load| {
-            let what = match load.event() {
-                PageLoadEvent::Started => "loading",
-                PageLoadEvent::Finished => "loaded",
-            };
-            backend::tell(json!({ "ev": "window", "win": window.label(), "what": what, "url": load.url().as_str() }));
+            // The end of it comes from webview.rs.
+            if load.event() == PageLoadEvent::Started {
+                backend::tell(json!({ "ev": "window", "win": window.label(), "what": "loading" }));
+            }
         });
     if let Some(script) = message["script"].as_str() {
         builder = builder.initialization_script(script);

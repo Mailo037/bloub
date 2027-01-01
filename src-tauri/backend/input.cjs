@@ -14,14 +14,15 @@ function key(name) {
   return { key: name.length === 1 ? name.toLowerCase() : name, code, number: /^F\d+$/.test(upper) ? 111 + Number(upper.slice(1)) : upper.charCodeAt(0), text: name.length === 1 ? name : undefined }
 }
 
-/** `[method, params]` for DevTools, or null for what they don't know. */
-function input({ type, x = 0, y = 0, button, clickCount, deltaX = 0, deltaY = 0, keyCode = '', modifiers = [] }) {
+/** `[method, params]` for DevTools, or null for what they don't know. `held`: the mouse button that is down. */
+function input({ type, x = 0, y = 0, button, clickCount, deltaX = 0, deltaY = 0, keyCode = '', modifiers = [] }, held) {
   const bits = modifiers.reduce((all, name) => all | (BITS[name.toLowerCase()] ?? 0), 0)
   if (MOUSE[type]) {
     const pressed = type === 'mouseDown' || type === 'mouseUp'
     return ['Input.dispatchMouseEvent', {
       type: MOUSE[type], x, y, modifiers: bits,
       ...(pressed && { button: button ?? 'left', clickCount: clickCount ?? 1 }),
+      ...(type === 'mouseMove' && held && { button: held, buttons: { left: 1, right: 2, middle: 4 }[held] }),
       // Electron counts up as more, pages count down as more.
       ...(type === 'mouseWheel' && { deltaX: -deltaX, deltaY: -deltaY })
     }]
