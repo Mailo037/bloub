@@ -145,6 +145,10 @@ pub fn handle(app: &AppHandle, op: &str, message: &Value) -> Result<Value, Strin
         "window.protect" => window.set_content_protected(on),
         "window.title" => window.set_title(message["text"].as_str().unwrap_or_default()),
         "window.destroy" => window.destroy(),
+        "window.navigate" => match message["url"].as_str().unwrap_or_default().parse() {
+            Ok(url) => window.navigate(url),
+            Err(error) => return Err(format!("{op}: {error}")),
+        },
         "window.reload" => window.reload(),
         // `text` is JSON in a string, so it can't break out of the call.
         "window.receive" => window.eval(format!("__bloub.receive({})", message["text"])),

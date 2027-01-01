@@ -26,10 +26,13 @@ the stand-in gets shorter each time.
 | `src-tauri/src/main.rs` | start, messages from pages |
 | `src-tauri/src/backend.rs` | the Node process, one JSON message per line on stdin and stdout |
 | `src-tauri/src/windows_ops.rs` | creates, moves and watches windows |
-| `src-tauri/src/native.rs` | screens, mouse, shortcuts, tray, dialogs, encryption |
+| `src-tauri/src/native.rs` | screens, mouse, shortcuts, tray, dialogs, encryption, start with Windows, lock |
+| `src-tauri/src/webview.rs` | what only WebView2 can do: places of files, microphone, crashes, DevTools |
+| `src-tauri/src/picture.rs` | pictures of the screens, JPEG and PNG |
 | `src-tauri/backend/electron.cjs` | the part of Electron that Bloub uses |
 | `src-tauri/backend/host.cjs` | the other end of the line to Rust |
 | `src-tauri/backend/displays.cjs` | real pixels (Tauri) to scaled ones (Electron) and back |
+| `src-tauri/backend/pictures.cjs`, `input.cjs` | `nativeImage` and `desktopCapturer`, and the input events of tests |
 | `src-tauri/backend/page.js`, `wire.js` | give `preload.cjs` what it needs inside a page |
 
 Rules that keep this simple:
@@ -73,16 +76,28 @@ of an existing Bloub once both use the same folder. Nobody has to enter them aga
 5. **Less Node**: move pieces to Rust where it saves memory or start time. Candidates are
    the cursor watch, screen pictures, `computer/Host.cs` and speech (`sherpa-onnx` has a Rust API).
 
-## Not there yet
+## How the harder parts are done
 
-| What | Electron | Plan |
+| What | Electron | Here |
 |---|---|---|
-| Pictures of the screen, and with them using the PC | `desktopCapturer`, `nativeImage` | capture in Rust, phase 2 |
-| Files dropped on Bloub or the chat | `webUtils.getPathForFile` | Tauri's own drop events, which know the path |
-| Start with Windows | `setLoginItemSettings` | `tauri-plugin-autostart` |
-| Noticing a locked PC | `powerMonitor` | session messages from Windows |
-| A page that crashed | `render-process-gone` | `ProcessFailed` of WebView2. Bloub's health check already reloads the pet |
-| Updates | own installer download | phase 3 |
+| Pictures of the screen | `desktopCapturer`, `nativeImage` | GDI in `picture.rs`. Protected windows stay out, as before |
+| Where a dropped or pasted file lies | `webUtils.getPathForFile` | the page sends the file to the host, which asks WebView2. `page.js` holds the drop back until then |
+| Microphone | permission handler | `webview.rs` allows it, and nothing else |
+| Start with Windows | `setLoginItemSettings` | an entry in the registry, with its own name so that it never touches the one of the Electron version |
+| A locked PC | `powerMonitor` | a hidden window that hears session messages |
+| A page that crashed | `render-process-gone` | `ProcessFailed` of WebView2 |
+| Code in a page, input in tests, pictures of a page | `webContents` | the DevTools protocol, without an open port |
+
+Updates are the one thing that is missing. They come with phase 3.
+
+## Tests
+
+`node tools/run-tauri.cjs <tests>` runs tests inside the built program, on Windows. `BLOUB_MAIN` tells
+`start.cjs` to run a test in place of the main process, and the test starts that one itself. That is how
+tests for Electron work here unchanged. `test-tauri-app` covers what only this version does.
+
+GitHub builds and tests every change (`.github/workflows/tauri.yml`). The run also offers `Bloub-Tauri`,
+a folder with everything inside that starts without an installation.
 
 ## What we get, and what not
 

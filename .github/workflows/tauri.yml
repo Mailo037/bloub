@@ -8,6 +8,7 @@ on:
       - 'src-tauri/**'
       - 'electron/**'
       - 'tools/run-tauri.cjs'
+      - 'tools/pack-tauri.cjs'
       - 'tools/test-tauri-*.cjs'
       - '.github/workflows/tauri.yml'
   workflow_dispatch:
@@ -62,4 +63,68 @@ jobs:
         with:
           name: shots
           path: shots
+          if-no-files-found: ignore
+
+  # What the same tests say in the released version. A difference is the fault of the new one.
+  electron:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - name: The tests in Electron
+        shell: bash
+        run: |
+          failed=0
+          for name in chat-activity chat-experience chat-list chat-scroll check-in dictation model-selector onboarding pet-controls pet-toolbar ui-motion settings-controls settings-credentials settings-layout settings-search settings-sidebar; do
+            echo "== $name"
+            timeout 240 pnpm exec electron "tools/test-$name.cjs" && result=PASS || { result=FAIL; failed=1; }
+            echo "$result test-$name" | tee -a results.txt
+          done
+          echo; cat results.txt
+          exit $failed
+
+  # One folder to try out, without installing anything.
+  pack:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: cargo build --release --locked --manifest-path src-tauri/Cargo.toml
+      - run: node tools/pack-tauri.cjs
+      - name: The packed app works
+        run: node tools/run-tauri.cjs test-tauri-app
+        env:
+          BLOUB_EXE: release-tauri/Bloub/Bloub.exe
+          SHOTS: shots-packed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bloub-Tauri
+          path: release-tauri
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-packed
+          path: shots-packed
           if-no-files-found: ignore

@@ -32,17 +32,23 @@ pub fn answer(id: &Value, result: Result<Value, String>) {
     }
 }
 
+/// What lies next to the program in a packed Bloub.
+fn beside(name: &str) -> Option<PathBuf> {
+    std::env::current_exe().ok()?.parent().map(|folder| folder.join(name)).filter(|path| path.exists())
+}
+
 fn root() -> PathBuf {
-    std::env::var_os("BLOUB_ROOT").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."))
+    std::env::var_os("BLOUB_ROOT").map(PathBuf::from).or_else(|| beside("app")).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."))
 }
 
 pub fn start(app: tauri::AppHandle) -> std::io::Result<()> {
     let root = root();
-    let mut command = Command::new(std::env::var_os("BLOUB_NODE").unwrap_or_else(|| "node".into()));
+    let mut command = Command::new(std::env::var_os("BLOUB_NODE").or_else(|| beside("node.exe").map(Into::into)).unwrap_or_else(|| "node".into()));
     command
         .arg(root.join("src-tauri/backend/start.cjs"))
         .args(std::env::args_os().skip(1))
         .current_dir(&root)
+        .env("BLOUB_ROOT", &root)
         .env("BLOUB_HOST_PID", std::process::id().to_string())
         .env("BLOUB_HOST_VERSIONS", json!({ "tauri": tauri::VERSION, "webview": tauri::webview_version().unwrap_or_default() }).to_string())
         .stdin(Stdio::piped())

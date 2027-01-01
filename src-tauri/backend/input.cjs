@@ -27,7 +27,7 @@ function input({ type, x = 0, y = 0, button, clickCount, deltaX = 0, deltaY = 0,
     }]
   }
   const { key: name, code, number, text } = key(keyCode)
-  if (type === 'char') return ['Input.dispatchKeyEvent', { type: 'char', text: text ?? keyCode, modifiers: bits }]
+  if (type === 'char') return keyCode.length > 1 && !text ? null : ['Input.dispatchKeyEvent', { type: 'char', text: text ?? keyCode, modifiers: bits }]
   if (type !== 'keyDown' && type !== 'keyUp') return null
   return ['Input.dispatchKeyEvent', { type: type === 'keyDown' ? 'rawKeyDown' : 'keyUp', key: name, code, windowsVirtualKeyCode: number, nativeVirtualKeyCode: number, modifiers: bits }]
 }

@@ -61,7 +61,7 @@ function createSafeStorage({ dir, secret }) {
   }
 }
 
-function createElectron({ connect = connectHost, env = process.env } = {}) {
+function createElectron({ connect = connectHost, env = process.env, real = false } = {}) {
   const windows = new Map()
   const shortcuts = new Map() // id -> what to do
   const named = new Map() // accelerator -> id
@@ -70,6 +70,8 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
   let displays = null
 
   const host = connect({ onEvent: heard, onGone: () => process.exit(0) })
+
+  if (real) letProgramsToFront(host)
 
   /* ---------------------------------------------------------------- app */
 
@@ -164,6 +166,7 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
   const ipcMain = new EventEmitter()
   ipcMain.setMaxListeners(0)
   const handlers = new Map()
+  ipcMain._invokeHandlers = handlers // where Electron keeps them, the tests know
   ipcMain.handle = (channel, handler) => {
     if (handlers.has(channel)) throw new Error(`Attempted to register a second handler for '${channel}'`)
     handlers.set(channel, handler)
@@ -192,7 +195,7 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
       return host.request({ op: 'window.devtools', win: this.window.label, method, params })
     }
     async executeJavaScript(expression, userGesture = false) {
-      if (this.loading) await new Promise((resolve) => { for (const name of ['did-finish-load', 'destroyed']) this.once(name, resolve) })
+      if (this.loading || !this.url) await new Promise((resolve) => { for (const name of ['did-finish-load', 'destroyed']) this.once(name, resolve) })
       const { result, exceptionDetails: wrong } = await this.devtools('Runtime.evaluate', { expression, userGesture, awaitPromise: true, returnByValue: true })
       if (wrong) throw new Error((wrong.exception?.description ?? String(wrong.exception?.value ?? wrong.text)).split('\n    at ')[0])
       return result.value
@@ -207,6 +210,7 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
     forcefullyCrashRenderer() { this.devtools('Page.crash').catch(() => {}) } // nobody is left to answer
     focus() { this.window.focus() }
     invalidate() {}
+    debugger = { attach() {}, detach() {}, sendCommand: (method, params) => this.devtools(method, params) }
     reload() { this.window.tell('reload') }
     reloadIgnoringCache() { this.reload() }
     heard(text) {
@@ -271,6 +275,11 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
       this.webContents.url = /^[a-z]+:/i.test(url) ? url : `http://tauri.localhost/${url}`
       this.webContents.loading = true
       this.plain = url.startsWith('data:')
+      const loaded = new Promise((resolve) => this.webContents.once('did-finish-load', resolve))
+      if (this.#made) {
+        this.tell('navigate', { url: this.webContents.url })
+        return loaded
+      }
       const { x, y, width, height, minWidth, minHeight, icon: _icon, webPreferences = {}, ...options } = this.#options
       const area = current().primary.workArea
       const at = { x: x ?? area.x + (area.width - width) / 2, y: y ?? area.y + (area.height - height) / 2, width, height }
@@ -281,9 +290,10 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
       this.#made = true
       if (options.show !== false && !this.#shown) this.show()
       for (const message of this.#waiting.splice(0)) host.tell(message)
+      return loaded
     }
-    loadFile(file) { this.#load(path.basename(file)); return Promise.resolve() }
-    loadURL(url) { this.#load(url); return Promise.resolve() }
+    async loadFile(file) { await this.#load(path.basename(file)) }
+    async loadURL(url) { await this.#load(url) }
 
     /* state */
     #state() {
@@ -397,7 +407,7 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
         if (again) this.webContents.emit('did-start-loading')
       } else if (what === 'loaded') {
         this.webContents.loading = false
-        if (url && !this.plain) this.webContents.url = url
+        if (url && !this.plain) this.webContents.url = url.replace(/^(https?:\/\/[^/]+\/)$/, '$1index.html') // Tauri leaves the name out
         this.webContents.emit('did-finish-load')
         this.emit('ready-to-show')
       } else if (what === 'gone') this.webContents.gone()
@@ -511,6 +521,16 @@ function createElectron({ connect = connectHost, env = process.env } = {}) {
       secret: (data, protect) => Buffer.from(host.ask({ op: 'secret', text: data.toString('base64'), protect }), 'base64')
     })
   }
+}
+
+/**
+ * Windows only lets the program in front bring another one to the front. With Electron that is the
+ * main process. Here it is the host, so it passes that on before we start something.
+ */
+function letProgramsToFront(host) {
+  const processes = require('node:child_process')
+  const { spawn } = processes
+  processes.spawn = (...args) => { host.tell({ op: 'front' }); return spawn(...args) }
 }
 
 /** An event whose usual end can be stopped. */

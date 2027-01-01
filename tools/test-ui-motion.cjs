@@ -54,7 +54,7 @@ async function run() {
   await app.whenReady()
   let pet, chat, settings
   await waitFor(() => (pet = byUrl('/index.html')), 'pet window')
-  await waitFor(() => pet.webContents.executeJavaScript('!!document.querySelector("#pet-open-chat")'), 'pet toolbar')
+  await waitFor(() => pet.webContents.executeJavaScript('!!window.__bloubDebug'), 'the pet page')
   const inPet = js => pet.webContents.executeJavaScript(js)
 
   const fadesIn = async (evaluate, action, selector, name) => {

@@ -45,7 +45,7 @@ async function until(expr, message) {
     if (await evaluate(expr)) return
     await new Promise(resolve => setTimeout(resolve, 25))
   }
-  throw new Error(message)
+  throw new Error(`${message}. The page says: ${await evaluate(`[...document.querySelectorAll('[id$=key-status]')].map((e) => e.textContent).filter(Boolean).join(' | ')`)}`)
 }
 async function saveDummy(value) {
   await evaluate(`(() => { const input = document.getElementById('openai-apikey'); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('input', {bubbles:true})); document.getElementById('openai-key-save').click() })()`)

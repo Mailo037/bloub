@@ -111,10 +111,10 @@ async function run() {
 
   // Searching: the card glides to its new height, and the list can be scrolled afterwards.
   const search = (words) => page(`(() => { const i = document.querySelector('#history-search-input'); i.value = ${JSON.stringify(words)}; i.dispatchEvent(new Event('input')) })()`)
-  const rows = () => page('[...document.querySelectorAll(".history-item")].map((e) => [e.querySelector(".history-item-title").textContent, e.querySelector(".history-item-meta")?.textContent])')
+  const rows = () => page('[...document.querySelectorAll(".history-item")].map((e) => [e.querySelector(".history-item-title").textContent, e.querySelector(".history-item-meta")?.textContent ?? null])')
   await page(`window.heights = new Set(); (function look() { heights.add(document.querySelector('#history-drawer').offsetHeight); requestAnimationFrame(look) })()`)
   await search('cinema'); await delay(500)
-  assert.deepEqual(await rows(), [['What is on at the cinema tonight, and are there tickets?', undefined]], 'the name shows the word already')
+  assert.deepEqual(await rows(), [['What is on at the cinema tonight, and are there tickets?', null]], 'the name shows the word already')
   await search('tickets'); await delay(500)
   assert.match((await rows())[0][1], /tickets\?$/, 'the name is too long to show it')
   assert.ok(await page('heights.size > 4'), 'the height glides')

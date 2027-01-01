@@ -13,7 +13,7 @@ const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'bloub-tauri-app-'))
 app.setPath('userData', userData)
 const configFile = path.join(userData, 'bloub-pet.config.json')
 fs.writeFileSync(configFile, JSON.stringify({ onboarded: true, color: 'bleu', eventsEnabled: false }))
-require('../electron/main.cjs')
+require(path.join(process.env.BLOUB_ROOT, 'electron', 'main.cjs'))
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 async function until(what, check, ms = 15000) {

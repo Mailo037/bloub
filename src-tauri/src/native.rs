@@ -15,9 +15,9 @@ use windows::Win32::System::Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY
 use windows::Win32::System::RemoteDesktop::{WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW, RegisterClassW, SetWindowPos, SystemParametersInfoW, GWL_EXSTYLE, HWND_MESSAGE, HWND_TOP, HWND_TOPMOST, MSG,
+    AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW, RegisterClassW, SetWindowPos, SystemParametersInfoW, GWL_EXSTYLE, HWND_MESSAGE, HWND_TOP, HWND_TOPMOST, MSG,
     SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE, WINDOW_STYLE, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_TOPMOST,
-    WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    ASFW_ANY, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 
 pub fn is_topmost(window: &WebviewWindow) -> bool {
@@ -203,6 +203,10 @@ pub fn handle(app: &AppHandle, op: &str, message: &Value) -> Result<Option<Value
         "secret" => {
             let data = STANDARD.decode(text).map_err(|error| error.to_string())?;
             STANDARD.encode(secret(&data, message["protect"].as_bool().unwrap_or(false))?).into()
+        }
+        "front" => {
+            let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) }; // fails while another program is in front
+            Value::Null
         }
         "autostart" => autostart(message["on"].as_bool().unwrap_or(false)).map(|_| Value::Null)?,
         "exit" if message["again"] == true => {

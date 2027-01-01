@@ -54,6 +54,7 @@ node tools/test-transcription.cjs        # speech to text over the internet: Gro
 node tools/test-speech.cjs               # speech to text on this PC, with a stand-in for the model
 node tools/test-recall-pause.cjs          # nothing is recorded while it is off or paused
 node tools/test-tauri-backend.cjs        # the Tauri version: screens, messages, the stand-in for Electron
+node tools/run-tauri.cjs test-tauri-app  # the built Tauri version, on Windows. Runs the Electron tests too
 node tools/test-recall-index.cjs          # the search index of the activity
 node tools/test-search-stop.cjs           # a long file search can be stopped
 node tools/test-chat-tools.cjs            # expects Windows paths

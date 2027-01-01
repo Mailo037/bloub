@@ -6,6 +6,7 @@ dist-renderer/
 dist/
 dist-electron/
 release/
+release-tauri/
 out/
 .vite/
 

@@ -12,7 +12,7 @@ process.stdout.write = process.stderr.write.bind(process.stderr)
 process.on('uncaughtException', (error) => console.error('[main] uncaught', error))
 
 const { createElectron } = require('./electron.cjs')
-const electron = createElectron()
+const electron = createElectron({ real: true })
 const load = Module._load
 Module._load = function (request, ...rest) {
   return request === 'electron' ? electron : load.call(this, request, ...rest)
