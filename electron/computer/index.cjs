@@ -15,6 +15,7 @@ async function showFile(shell, file) {
   const stat = await fs.promises.stat(file).catch(() => null)
   if (!stat) return
   if (stat.isDirectory()) return void shell.openPath(file)
+  if (shell.explore) return void shell.explore(`/select,"${file}"`) // the Tauri version
   // Always in a new window. In the one Bloub works in this would change what is selected.
   spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe'), [`/select,"${file}"`], { windowsVerbatimArguments: true, stdio: 'ignore' })
     .on('error', () => shell.showItemInFolder(file)).unref()

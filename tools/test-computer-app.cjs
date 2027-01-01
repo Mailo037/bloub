@@ -3,7 +3,7 @@
 // script that reads the screen like a model does.
 // Run on Windows, after the build: pnpm exec electron tools/test-computer-app.cjs
 // SHOTS=<folder> also saves what the AI sees and what the person sees.
-const { app, BrowserWindow, desktopCapturer, globalShortcut, screen } = require('electron')
+const { app, BrowserWindow, desktopCapturer, globalShortcut, screen, shell } = require('electron')
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -218,7 +218,7 @@ async function main() {
     const inside = (name) => path.join(folder, name)
     fs.mkdirSync(inside('Holiday pictures'), { recursive: true })
     for (const name of ['report.txt', 'second.txt', 'third.txt', 'fourth.txt']) fs.writeFileSync(inside(name), 'x')
-    spawn('explorer.exe', [folder], { stdio: 'ignore' })
+    await shell.openPath(folder)
     const folders = async () => (await witness.call('windows')).windows.filter((window) => window.className === 'CabinetWClass' && /^(?:Bloub files|Holiday pictures)/.test(window.title))
     await until('the Explorer', async () => (await folders()).length === 1)
     await delay(1500)

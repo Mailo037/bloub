@@ -70,8 +70,8 @@ async function run() {
     fs.writeFileSync(path.join(process.env.SHOTS, `${name}.png`), (await bar.window.webContents.capturePage()).toPNG())
   }
   const fits = async (label) => {
-    const over = await page(`(() => { const r = document.getElementById('control').getBoundingClientRect(); return [...document.querySelectorAll('#control, #control *')].filter((e) => e.checkVisibility({ visibilityProperty: true })).some((e) => e.getBoundingClientRect().bottom > innerHeight) || r.right > innerWidth })()`)
-    assert.equal(over, false, `${label} fits into its window`)
+    const over = await page(`(() => { const out = (e) => { const r = e.getBoundingClientRect(); return r.bottom > innerHeight || (e.id === 'control' && r.right > innerWidth) }; return [...document.querySelectorAll('#control, #control *')].filter((e) => e.checkVisibility({ visibilityProperty: true }) && out(e)).map((e) => [e.id || e.className || e.tagName, Math.round(e.getBoundingClientRect().bottom), innerWidth, innerHeight].join(' ')) })()`)
+    assert.deepEqual(over, [], `${label} fits into its window`)
   }
 
   // Allowed without a question: the first step is shown, also while the page still loads

@@ -54,7 +54,7 @@ app.whenReady().then(async () => {
   assert(safeStorage.isEncryptionAvailable(), 'Real OS encryption must be available')
   win = new BrowserWindow({ show: false, width: 960, height: 900, webPreferences: { preload: path.join(__dirname, '../electron/preload.cjs') } })
   await win.loadFile(path.join(__dirname, '../dist-renderer/settings.html'))
-  await until(`!!document.querySelector('#chat-verbosity-slot button')`, 'Settings did not initialize')
+  await until(`!!document.querySelector('#chat-provider-slot button')`, 'Settings did not initialize')
   if (process.argv.includes('--bridge-only')) {
     const result = await evaluate(`window.bloubPet.setApiKey(${JSON.stringify(dummy)})`)
     assert.equal(result.ok, true, 'Legacy bridge save')

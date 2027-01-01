@@ -30,12 +30,15 @@ function connectHost({ onEvent, onGone }) {
   const { port1, port2 } = new MessageChannel()
   new Worker(READER, { eval: true, workerData: { port: port2, count }, transferList: [port2] }).unref()
 
+  const trace = process.env.BLOUB_TRACE ? (arrow, text) => console.error(arrow, text.slice(0, 240)) : () => {}
   const waiting = new Map() // answers somebody awaits
   let early = [] // what arrived while we waited for something else
   let next = 0
 
   function write(message) {
-    let line = Buffer.from(`${JSON.stringify(message)}\n`)
+    const text = JSON.stringify(message)
+    trace('->', text)
+    let line = Buffer.from(`${text}\n`)
     while (line.length) {
       try { line = line.subarray(fs.writeSync(1, line)) } catch (error) {
         if (error.code === 'EAGAIN') continue
@@ -45,6 +48,7 @@ function connectHost({ onEvent, onGone }) {
   }
   function handle(text) {
     if (text === null) return onGone()
+    trace('<-', text)
     const message = JSON.parse(text)
     if (message.re === undefined) return onEvent(message)
     const job = waiting.get(message.re)

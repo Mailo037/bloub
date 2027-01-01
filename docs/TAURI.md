@@ -72,7 +72,6 @@ of an existing Bloub once both use the same folder. Nobody has to enter them aga
 3. **Packaging**: installer and portable file built on GitHub, with Node inside. A start with the old
    data folder, and an update path from the Electron version.
 4. **Switch**: the Tauri version becomes the release. Electron, `electron-builder` and the stand-in go.
-   The interface tests need another driver then, because they start Electron.
 5. **Less Node**: move pieces to Rust where it saves memory or start time. Candidates are
    the cursor watch, screen pictures, `computer/Host.cs` and speech (`sherpa-onnx` has a Rust API).
 

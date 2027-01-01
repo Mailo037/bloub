@@ -339,5 +339,6 @@ app.on('quit', () => { for (const folder of profiles) { try { fs.rmSync(folder, 
 app.whenReady().then(async () => {
   setTimeout(() => { console.error('Timed out'); app.exit(1) }, 60_000)
   testPlaces()
-  await Promise.all([testStart(), testSteps()])
+  // The Tauri version starts only once at a time.
+  await Promise.all([!process.env.BLOUB_HOST_PID && testStart(), testSteps()])
 }).then(() => app.exit(0), (error) => { console.error(error); app.exit(1) })

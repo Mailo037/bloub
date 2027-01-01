@@ -176,6 +176,7 @@ function createElectron({ connect = connectHost, env = process.env, real = false
   let count = 0
   class WebContents extends EventEmitter {
     #open = null
+    #jobs = new Set() // a page that closes never answers
     constructor(window) {
       super()
       this.id = window.id
@@ -192,7 +193,10 @@ function createElectron({ connect = connectHost, env = process.env, real = false
     /** DevTools work in every page, also in one that crashed or has no bridge. */
     devtools(method, params = {}) {
       if (this.isDestroyed()) return Promise.reject(new Error('The window is closed'))
-      return host.request({ op: 'window.devtools', win: this.window.label, method, params })
+      return new Promise((resolve, reject) => {
+        this.#jobs.add(reject)
+        host.request({ op: 'window.devtools', win: this.window.label, method, params }).then(resolve, reject).finally(() => this.#jobs.delete(reject))
+      })
     }
     async executeJavaScript(expression, userGesture = false) {
       if (this.loading || !this.url) await new Promise((resolve) => { for (const name of ['did-finish-load', 'destroyed']) this.once(name, resolve) })
@@ -235,13 +239,18 @@ function createElectron({ connect = connectHost, env = process.env, real = false
       this.emit('will-navigate', event, url)
     }
     open(url) { this.#open?.({ url }) }
+    #giveUp(why) { for (const reject of this.#jobs) reject(new Error(why)) }
     gone() {
+      this.#giveUp('The page crashed')
       const details = { reason: 'crashed', exitCode: 1 }
       this.loading = false
       this.emit('render-process-gone', {}, details)
       app.emit('render-process-gone', {}, this, details)
     }
-    closed() { this.emit('destroyed') }
+    closed() {
+      this.#giveUp('The window was closed')
+      this.emit('destroyed')
+    }
   }
 
   class BrowserWindow extends EventEmitter {
@@ -473,12 +482,13 @@ function createElectron({ connect = connectHost, env = process.env, real = false
     }
   }
 
-  const open = async (target) => { try { await host.request({ op: 'open', text: target }); return '' } catch (error) { return error.message } }
+  const open = async (target, args) => { try { await host.request({ op: 'open', text: target, args }); return '' } catch (error) { return error.message } }
   const shell = {
     openPath: open,
+    /** With `/select` the file is marked. Started by the host, so that it comes to the front. */
+    explore: (args) => open(path.join(env.SystemRoot || 'C:\\Windows', 'explorer.exe'), args),
     openExternal: async (url) => { const error = await open(url); if (error) throw new Error(error) },
-    // Explorer wants quotes around the path only, which Node would not do by itself.
-    showItemInFolder: (file) => void require('node:child_process').spawn('explorer.exe', [`/select,"${path.normalize(file)}"`], { windowsVerbatimArguments: true }).on('error', () => {})
+    showItemInFolder: (file) => void shell.explore(`/select,"${path.normalize(file)}"`)
   }
 
   const utilityProcess = {

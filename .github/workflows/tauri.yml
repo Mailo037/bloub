@@ -40,6 +40,10 @@ jobs:
       - run: pnpm run build
       - run: node tools/test-tauri-backend.cjs
       - run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      - name: Animations on, as on most PCs
+        run: |
+          $user = Add-Type -PassThru -Name User -Namespace Win -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);'
+          if (-not $user::SystemParametersInfo(0x1043, 0, [IntPtr]1, 3)) { throw 'no' }
       - name: What only Tauri does
         run: node tools/run-tauri.cjs test-tauri-app
         env:
@@ -58,6 +62,11 @@ jobs:
         run: node tools/run-tauri.cjs test-computer-bar test-computer-app
         env:
           SHOTS: shots
+      - name: Trace
+        if: failure()
+        run: node tools/run-tauri.cjs test-check-in test-pet-controls
+        env:
+          BLOUB_TRACE: 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -80,6 +89,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
+      - name: Animations on, as on most PCs
+        run: |
+          $user = Add-Type -PassThru -Name User -Namespace Win -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);'
+          if (-not $user::SystemParametersInfo(0x1043, 0, [IntPtr]1, 3)) { throw 'no' }
       - name: The tests in Electron
         shell: bash
         run: |

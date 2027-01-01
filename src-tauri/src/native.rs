@@ -57,8 +57,8 @@ fn secret(data: &[u8], protect: bool) -> Result<Vec<u8>, String> {
 }
 
 /// Opens an address, a file or a folder with the program for it. The backend checks what it is first.
-fn open(target: &str) -> Result<(), String> {
-    let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+fn open(target: &str, args: &str) -> Result<(), String> {
+    let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), &HSTRING::from(args), PCWSTR::null(), SW_SHOWNORMAL) };
     if result.0 as usize > 32 { Ok(()) } else { Err(format!("Windows could not open it ({})", result.0 as usize)) }
 }
 
@@ -199,7 +199,7 @@ pub fn handle(app: &AppHandle, op: &str, message: &Value) -> Result<Option<Value
         }
         "tray" => tray(app, message).map(|_| Value::Null).map_err(said)?,
         "clipboard" => arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text)).map(|_| Value::Null).map_err(|error| error.to_string())?,
-        "open" => open(text).map(|_| Value::Null)?,
+        "open" => open(text, message["args"].as_str().unwrap_or_default()).map(|_| Value::Null)?,
         "secret" => {
             let data = STANDARD.decode(text).map_err(|error| error.to_string())?;
             STANDARD.encode(secret(&data, message["protect"].as_bool().unwrap_or(false))?).into()
