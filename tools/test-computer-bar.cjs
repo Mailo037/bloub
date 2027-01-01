@@ -23,6 +23,7 @@ async function run() {
   ipcMain.handle('config:get', () => ({ shape: 'cercle', color: process.env.INK || 'bleu', expression: 'neutre' }))
   const other = new BrowserWindow({ width: 300, height: 300, show: true, alwaysOnTop: true, minimizable: true })
   const pet = new BrowserWindow({ width: 200, height: 200, show: true, alwaysOnTop: true })
+  for (const window of [other, pet]) void window.loadURL('data:text/html,') // the Tauri version has no window without a page
   // What the bar does to the other windows
   const calls = []
   for (const [name, window] of Object.entries({ other, pet })) {
