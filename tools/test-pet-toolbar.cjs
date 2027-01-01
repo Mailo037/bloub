@@ -107,7 +107,8 @@ async function run() {
   })()`)
   chat.setSize(832, 680)
   const empty = await pillState()
-  assert.equal(empty.radius, '22px', 'composer uses the shared --radius')
+  const shared = await chat.webContents.executeJavaScript(`getComputedStyle(document.documentElement).getPropertyValue('--radius').trim()`)
+  assert.equal(empty.radius, shared, 'composer uses the shared --radius')
   assert.equal(empty.tall, false)
   assert.equal(empty.singleRow, true)
   await chat.webContents.executeJavaScript(`(() => {

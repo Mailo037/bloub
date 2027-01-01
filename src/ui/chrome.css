@@ -19,7 +19,7 @@
 /* Code and tables are cut off at their edge, so the surface around them gets the ring. */
 .tabbing .md-lite :is(pre, .md-table-scroll):focus-visible { outline: none; }
 .tabbing :is(.md-code, .md-table-wrap):has(> :is(pre, .md-table-scroll):focus-visible) { outline: 2px solid var(--accent-soft); outline-offset: 2px; }
-.md-link { border-radius: var(--round); }
+.md-link { border-radius: var(--radius-xs); }
 
 ::selection { background: var(--accent); color: var(--on-accent); }
 

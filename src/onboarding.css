@@ -67,7 +67,7 @@ h1:focus-visible { outline: none !important; }
 .rows, .well-body { display: flex; flex-direction: column; align-self: stretch; gap: 8px; list-style: none; }
 .row, .well-body { border-radius: var(--radius); background: var(--surface); }
 .row { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 12px 16px; }
-.row-icon { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: var(--round); background: var(--raised); color: var(--text-2); transition: background var(--t-fade) var(--ease), color var(--t-fade) var(--ease); }
+.row-icon { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: var(--control); background: var(--raised); color: var(--text-2); transition: background var(--t-fade) var(--ease), color var(--t-fade) var(--ease); }
 .row-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .row-copy strong { font-weight: 500; }
 .row-copy small { color: var(--text-3); font-size: 12px; }
@@ -102,7 +102,7 @@ h1:focus-visible { outline: none !important; }
 .service-more .actions { display: flex; gap: 8px; }
 .service-more .k-btn { background: var(--hover); }
 .service-more .k-btn:hover { background: var(--active); }
-.service-more input { width: 100%; height: 36px; padding: 0 16px; border: 0; border-radius: var(--round); background: var(--hover); color: var(--text); font: 13px var(--font); transition: background var(--t-fast) ease; user-select: text; }
+.service-more input { width: 100%; height: 36px; padding: 0 16px; border: 0; border-radius: var(--control); background: var(--hover); color: var(--text); font: 13px var(--font); transition: background var(--t-fast) ease; user-select: text; }
 .service-more input:is(:hover, :focus) { background: var(--active); }
 .service-more input::placeholder { color: var(--text-3); }
 .test-feedback:empty { display: none; }
@@ -118,7 +118,7 @@ h1:focus-visible { outline: none !important; }
 .task .row-copy { transition: opacity var(--t-fade) var(--ease); }
 .task.done .row-copy { opacity: 0.6; }
 .shortcuts { display: grid; margin-bottom: auto; grid-template-columns: auto auto; align-items: center; gap: 8px 12px; color: var(--text-3); }
-.shortcuts dt { justify-self: end; padding: 3px 12px; border-radius: var(--round); background: var(--raised); color: var(--text); font-size: 12px; }
+.shortcuts dt { justify-self: end; padding: 3px 12px; border-radius: var(--control); background: var(--raised); color: var(--text); font-size: 12px; }
 
 /* --------------------------------------------------------------------- footer */
 
