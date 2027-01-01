@@ -45,12 +45,20 @@ async function run() {
     fs.writeFileSync(path.join(shots, `${name}.png`), (await chat.webContents.capturePage()).toPNG())
   }
 
-  // Welcome state: greeting, suggestions, setup hint (no key configured in a fresh profile)
+  // Welcome state: greeting, setup hint, then suggestions (no key configured in a fresh profile)
   await waitFor(() => evaluate('document.querySelectorAll(".suggestion").length === 4'), 'suggestions')
   await waitFor(() => evaluate('!document.querySelector("#setup-callout").classList.contains("hidden")'), 'setup callout')
   assert.equal(await evaluate('document.querySelector("#recent-chats-box").classList.contains("hidden")'), true)
+  const offered = () => evaluate('["welcome-sub", "suggestions"].map((id) => document.getElementById(id).checkVisibility()).join()')
+  assert.equal(await offered(), 'false,false', 'without an AI only the setup is offered')
+  await shot('01-welcome-no-ai')
+  const { baseUrl, model } = (await evaluate('window.bloubPet.getConfig()')).chat
+  await evaluate('window.bloubPet.updateConfig({ chat: { baseUrl: "http://localhost:11434/v1", model: "test" } })')
+  await waitFor(() => evaluate('document.querySelector("#setup-callout").classList.contains("hidden")'), 'an AI is there')
+  assert.equal(await offered(), 'true,true')
   await shot('01-welcome')
-  console.log('PASS welcome state with suggestions and setup callout')
+  await evaluate(`window.bloubPet.updateConfig({ chat: ${JSON.stringify({ baseUrl, model })} })`)
+  console.log('PASS welcome state: only the setup without an AI, suggestions with one')
 
   // Suggestion that fills the composer instead of sending
   await evaluate('[...document.querySelectorAll(".suggestion")].find(b => b.textContent === "Summarize a text").click()')

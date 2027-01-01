@@ -78,6 +78,7 @@ function initStandaloneChat(): void {
   const emptyState = $('empty-state')
   const welcomeTitle = $('welcome-title')
   const welcomeAvatar = $('welcome-avatar')
+  const welcomeSub = $('welcome-sub')
   const setupCallout = $('setup-callout')
   const suggestionsEl = $('suggestions')
   const recentBox = $('recent-chats-box')
@@ -501,6 +502,12 @@ function initStandaloneChat(): void {
   }
   renderSuggestions()
 
+  /** Without an AI there is one thing to do, so nothing else is offered. */
+  function askForAi(missing: boolean) {
+    setupCallout.classList.toggle('hidden', !missing)
+    for (const el of [welcomeSub, suggestionsEl]) el.classList.toggle('hidden', missing)
+  }
+
   async function refreshWelcome() {
     welcomeTitle.textContent = greeting()
     try {
@@ -513,10 +520,10 @@ function initStandaloneChat(): void {
       const missing = opencode ? !opencode.installed : !cfg.chat?.model || (!local && keyStatus?.hasKey === false)
       document.getElementById('setup-text')!.textContent = opencode
         ? opencode.error || 'opencode was not found on this PC. Install it or choose another service.'
-        : 'Use opencode on this PC without a key, or add a key from OpenAI, Gemini or another service.'
-      setupCallout.classList.toggle('hidden', !missing)
+        : 'Use opencode without a key, or add your own.'
+      askForAi(missing)
     } catch {
-      setupCallout.classList.add('hidden')
+      askForAi(false)
     }
   }
   bridge.onConfigChanged(whenVisible(() => void refreshWelcome()))
