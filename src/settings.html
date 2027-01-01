@@ -13,19 +13,16 @@
         <div class="sidebar-title-row">
           <h1>Settings</h1>
           <button type="button" id="sidebar-toggle" class="sidebar-icon-btn no-drag" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebar">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path class="sidebar-chevron" d="m16 9-3 3 3 3"/></svg>
+            <svg data-icon="sidebar" width="18" height="18"></svg>
           </button>
         </div>
         <div class="sidebar-search-action">
           <button type="button" id="search-toggle" class="sidebar-icon-btn no-drag" title="Search settings (Ctrl K)" aria-label="Search settings">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+            <svg data-icon="search" width="16" height="16"></svg>
           </button>
         </div>
         <div id="search-bar" class="search-wrap">
-          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
+          <svg data-icon="search" class="search-icon" width="14" height="14"></svg>
           <input type="text" id="search-input" spellcheck="false" placeholder="Search settings" aria-label="Search settings" />
           <span class="shortcut-badge" aria-hidden="true">Ctrl K</span>
         </div>
@@ -34,35 +31,35 @@
 
       <nav id="tabs" class="sidebar-nav no-drag" aria-label="Settings pages" role="tablist">
         <button type="button" data-tab="connections" class="nav-item on" role="tab" aria-selected="true" aria-controls="pane-connections">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8Z"/></svg>
+          <svg data-icon="sparkle" class="nav-icon" width="16" height="16"></svg>
           <span>AI model</span>
         </button>
         <button type="button" data-tab="look" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-look">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5v3M14.5 9.5v3"/></svg>
+          <svg data-icon="face" class="nav-icon" width="16" height="16"></svg>
           <span>Appearance</span>
         </button>
         <button type="button" data-tab="chat" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-chat">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4a2 2 0 0 1-2-2Z"/></svg>
+          <svg data-icon="open" class="nav-icon" width="16" height="16"></svg>
           <span>Chat</span>
         </button>
         <button type="button" data-tab="audio" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-audio">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+          <svg data-icon="mic-line" class="nav-icon" width="16" height="16"></svg>
           <span>Voice</span>
         </button>
         <button type="button" data-tab="pet" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-pet">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 14h6l-1 7 9-11h-6Z"/></svg>
+          <svg data-icon="bolt" class="nav-icon" width="16" height="16"></svg>
           <span>Behavior</span>
         </button>
         <button type="button" data-tab="access" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-access">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.8 7 9.5 4.1-1.7 7-5.2 7-9.5V6Z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg>
+          <svg data-icon="shield" class="nav-icon" width="16" height="16"></svg>
           <span>Permissions</span>
         </button>
         <button type="button" data-tab="recall" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-recall">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5v5h5"/><path d="M4.6 15.5A8.5 8.5 0 1 0 5 8.4L4 10M12 8v4.5l3 1.7"/></svg>
+          <svg data-icon="history" class="nav-icon" width="16" height="16"></svg>
           <span>Activity</span>
         </button>
         <button type="button" data-tab="about" class="nav-item" role="tab" aria-selected="false" aria-controls="pane-about">
-          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+          <svg data-icon="info" class="nav-icon" width="16" height="16"></svg>
           <span>About</span>
         </button>
       </nav>
@@ -72,7 +69,7 @@
     <div class="content-container">
       <header class="titlebar-header">
         <div class="titlebar-drag-area"></div>
-        <button id="close" class="close-btn no-drag" title="Close" aria-label="Close settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        <button id="close" class="close-btn no-drag" title="Close" aria-label="Close settings"><svg data-icon="close" width="16" height="16"></svg></button>
       </header>
 
       <main id="scroll" class="main-content">
@@ -517,9 +514,9 @@
                 <button type="button" id="intro-btn" class="k-action-btn">Start</button>
               </div>
               <div class="links-row">
-                <button type="button" class="resource-link" id="link-issues" data-open="https://github.com/Mailo037/bloub/issues"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></svg><span class="resource-copy"><span>Report a problem</span><small>Or tell us your idea</small></span><svg class="resource-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
-                <button type="button" class="resource-link" id="link-releases" data-open="https://github.com/Mailo037/bloub/releases"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M20 13l-7 7a2 2 0 0 1-3 0l-7-7V3h10l7 7a2 2 0 0 1 0 3Z"/><circle cx="7.5" cy="7.5" r="1"/></svg><span class="resource-copy"><span>All versions</span><small>What changed, and downloads</small></span><svg class="resource-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
-                <button type="button" class="resource-link" id="link-github" data-open="https://github.com/Mailo037/bloub"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.87c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.64-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.03A9.6 9.6 0 0 1 12 6.82c.85 0 1.71.11 2.51.34 1.91-1.3 2.75-1.03 2.75-1.03.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.84-2.34 4.69-4.58 4.94.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg><span class="resource-copy"><span>Bloub on GitHub</span><small>The project and its code</small></span><svg class="resource-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
+                <button type="button" class="resource-link" id="link-issues" data-open="https://github.com/Mailo037/bloub/issues"><svg data-icon="warn"></svg><span class="resource-copy"><span>Report a problem</span><small>Or tell us your idea</small></span><svg data-icon="external" class="resource-arrow"></svg></button>
+                <button type="button" class="resource-link" id="link-releases" data-open="https://github.com/Mailo037/bloub/releases"><svg data-icon="tag"></svg><span class="resource-copy"><span>All versions</span><small>What changed, and downloads</small></span><svg data-icon="external" class="resource-arrow"></svg></button>
+                <button type="button" class="resource-link" id="link-github" data-open="https://github.com/Mailo037/bloub"><svg data-icon="code"></svg><span class="resource-copy"><span>Bloub on GitHub</span><small>The project and its code</small></span><svg data-icon="external" class="resource-arrow"></svg></button>
               </div>
             </div>
           </section>

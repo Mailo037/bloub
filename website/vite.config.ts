@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { resolve, dirname } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import { applyReleaseToHtml, fetchRelease, releaseView, type Release } from './release'
+import { icons } from '../tools/vite-icons'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -55,5 +56,5 @@ export default defineConfig({
     outDir: resolve(here, 'dist'),
     emptyOutDir: true
   },
-  plugins: [releaseSeed()]
+  plugins: [icons(), releaseSeed()]
 })

@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { resolve, dirname } from 'node:path'
 import { defineConfig } from 'vite'
+import { icons } from './tools/vite-icons'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const src = resolve(here, 'src')
@@ -8,6 +9,7 @@ const src = resolve(here, 'src')
 export default defineConfig({
   root: src,
   base: './',
+  plugins: [icons()],
   build: {
     outDir: resolve(here, 'dist-renderer'),
     emptyOutDir: true,

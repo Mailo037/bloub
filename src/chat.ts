@@ -4,11 +4,11 @@ import { initLiveVoice } from './live-voice'
  * write, talk, stop and record all happen in it. Notes and the answer appear
  * below. While the mouse is away the dock shrinks to a small grip.
  */
-import { getBridge, createSvgIcon, type ChatEvent, type AttachChip, type Grant } from './shared'
+import { getBridge, type ChatEvent, type AttachChip, type Grant } from './shared'
 import { createMarkdownStream } from './markdown-lite'
 import { friendlyError } from './chat-format'
 import { faded, leave } from './ui/motion'
-import { iconStack, uiIcon } from './ui/icons'
+import { iconMarkup, iconStack, uiIcon, type IconName } from './ui/icons'
 
 export type ChatReaction = 'aha' | 'ohno' | 'laugh' | 'celebrate'
 
@@ -45,13 +45,9 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
     <div id="note-row"></div>
     <div id="reply" class="hidden">
       <button id="reply-audio" aria-label="Read answer aloud" title="Read answer aloud">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-          <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
-          <path d="M18.5 5.5a9 9 0 0 1 0 13"></path>
-        </svg>
+        ${iconMarkup('speaker', 14)}
       </button>
-      <button id="reply-close" aria-label="Hide answer" title="Hide answer"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <button id="reply-close" aria-label="Hide answer" title="Hide answer">${iconMarkup('close', 14)}</button>
       <div id="reply-scroll"><div id="reply-body"></div></div>
     </div>
   `
@@ -235,23 +231,23 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
 
   /* -------------------------------------------------------------- chips */
 
-  function chipOf(icon: string, label: string): HTMLElement {
+  function chipOf(icon: IconName, label: string): HTMLElement {
     const chip = document.createElement('span')
     chip.className = 'chip'
     const name = document.createElement('span')
     name.className = 'chip-name'
     name.textContent = label
-    chip.append(createSvgIcon(icon, 13), name)
+    chip.append(uiIcon(icon, 13), name)
     return chip
   }
 
-  function chipButton(icon: string, title: string, on: boolean, click: () => void): HTMLElement {
+  function chipButton(icon: IconName, title: string, on: boolean, click: () => void): HTMLElement {
     const button = document.createElement('button')
     button.type = 'button'
     button.className = `chip-btn${on ? ' on' : ''}`
     button.title = title
     button.setAttribute('aria-label', title)
-    button.append(createSvgIcon(icon, 12))
+    button.append(uiIcon(icon, 12))
     button.addEventListener('click', click)
     return button
   }
@@ -306,7 +302,7 @@ export function mountChat(root: HTMLElement, callbacks?: MountChatCallbacks): vo
     refreshAction()
   }
 
-  function iconNameFor(chip: AttachChip): string {
+  function iconNameFor(chip: AttachChip): IconName {
     switch (chip.kind) {
       case 'image':
         return 'image'

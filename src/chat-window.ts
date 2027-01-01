@@ -5,7 +5,7 @@
  */
 import { initDictation } from './dictation'
 import { initModelSelector } from './model-selector'
-import { getBridge, createSvgIcon, frozenPreview, whenVisible, type AttachChip, type ChatEvent, type ChatRecord, type ChatSummary } from './shared'
+import { getBridge, frozenPreview, whenVisible, type AttachChip, type ChatEvent, type ChatRecord, type ChatSummary } from './shared'
 import { createMarkdownStream, type MarkdownStream } from './markdown-lite'
 import { activityLabel, formatBytes, friendlyError, isSystemNote, userMessageView, workedFor } from './chat-format'
 import { confirmDialog } from './ui/kit'
@@ -373,7 +373,7 @@ function initStandaloneChat(): void {
       img.className = 'attach-thumb'
       el.append(img)
     } else {
-      el.append(createSvgIcon(chip.kind === 'image' ? 'image' : chip.kind === 'folder' || chip.kind === 'grant' ? 'folder' : 'text', 14))
+      el.append(uiIcon(chip.kind === 'image' ? 'image' : chip.kind === 'folder' || chip.kind === 'grant' ? 'folder' : 'text', 14))
     }
     const copy = document.createElement('span')
     copy.className = 'attach-copy'

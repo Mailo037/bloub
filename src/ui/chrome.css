@@ -130,11 +130,6 @@
 .hidden { display: none !important; }
 .no-drag { -webkit-app-region: no-drag; }
 
-/* Icons share one line style, whatever the markup says. */
-:is(button, .search-icon, .nav-icon) > svg[stroke='currentColor'],
-.search-icon,
-.nav-icon { stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-
 button { font-family: inherit; }
 
 /* Buttons give a little when pressed. Each needs `scale` in its own transition, or it jumps.
