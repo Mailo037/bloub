@@ -106,6 +106,10 @@ async function main() {
   fs.mkdirSync(unzipped)
   execFileSync(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', path.join(release, `Bloub Pet-${version}-win.zip`), '-C', unzipped])
   await first('zip', path.join(unzipped, 'Bloub Pet.exe'))
+  const helper = `require(${JSON.stringify(path.join(unzipped, 'app', 'electron', 'computer', 'host.cjs'))}).createHost().call('windows')
+    .then(({ windows }) => { console.log(windows.length); process.exit(0) }, (error) => { console.error(error); process.exit(1) })`
+  const windows = execFileSync(path.join(unzipped, 'node.exe'), ['-e', helper], { encoding: 'utf8', timeout: 60000 }).trim()
+  console.log(`PASS the helper for mouse and keyboard sees ${windows} windows`)
   await wait(1500)
   stop()
 

@@ -2,6 +2,7 @@ name: PC control on Windows
 
 # Mouse, keyboard and windows only work on real Windows. This tests the helper there,
 # and then the whole app with a replaced AI, whenever one of the files changes.
+# tools/test-release.cjs looks whether the finished app finds the helper.
 
 on:
   push:
@@ -45,14 +46,6 @@ jobs:
           pnpm exec electron tools/test-computer-app.cjs
         env:
           SHOTS: shots
-      - name: The packed app finds its helper
-        if: always()
-        shell: bash
-        run: |
-          pnpm run pack
-          ELECTRON_RUN_AS_NODE=1 "release/win-unpacked/Bloub Pet.exe" -e "
-            const { createHost } = require(require('path').resolve('release/win-unpacked/resources/app.asar/electron/computer/host.cjs'))
-            createHost().call('windows').then(({ windows }) => { console.log('ok   packed,', windows.length, 'windows'); process.exit(0) }, (error) => { console.error(error); process.exit(1) })"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
