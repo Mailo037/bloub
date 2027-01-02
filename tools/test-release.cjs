@@ -97,8 +97,9 @@ async function main() {
   const fresh = (name) => ({ BLOUB_USER_DATA: path.join(temp, `data-${name}`) })
   const first = async (name, exe) => {
     const { pages } = await look(exe, fresh(name))
-    assert.ok(pages.includes('index.html') && pages.includes('onboarding.html'), `${name}: ${pages}`)
-    console.log(`PASS ${name} starts with the introduction`)
+    if (pages.includes('index.html') && pages.includes('onboarding.html')) return console.log(`PASS ${name} starts with the introduction`)
+    console.log(`FAIL ${name} only shows ${pages}`)
+    process.exitCode = 1
   }
   await first('portable', path.join(release, `Bloub Pet ${version}.exe`))
   const unzipped = path.join(temp, 'zip')
@@ -162,4 +163,4 @@ async function main() {
   same(await look(exe))
   console.log('PASS and again after the second update')
 }
-main().then(() => { stop(); process.exit(0) }, (error) => { console.error(error); stop(); process.exit(1) })
+main().then(() => { stop(); process.exit() }, (error) => { console.error(error); stop(); process.exit(1) })

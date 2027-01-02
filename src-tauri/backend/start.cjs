@@ -18,5 +18,6 @@ Module._load = function (request, ...rest) {
   return request === 'electron' ? electron : load.call(this, request, ...rest)
 }
 
-// A test starts itself instead, and then the main process.
-require(path.resolve(process.env.BLOUB_MAIN || path.join(__dirname, '..', '..', 'electron', 'main.cjs')))
+// A test starts itself instead, and then the main process. As the main module, the way Electron does
+// it: a main process that somebody else requires takes this for a test and leaves out the introduction.
+Module._load(path.resolve(process.env.BLOUB_MAIN || path.join(__dirname, '..', '..', 'electron', 'main.cjs')), null, true)
