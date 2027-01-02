@@ -7,6 +7,6 @@ module.exports = {
   productName: 'Bloub Tauri',
   directories: { output: 'release-tauri', buildResources: 'electron/assets' },
   win: { icon: 'electron/assets/bloub.ico', target: [{ target: 'nsis', arch: ['x64'] }] },
-  nsis: { ...build.nsis, shortcutName: 'Bloub Tauri', artifactName: 'Bloub Tauri Setup ${version}.${ext}', differentialPackage: false },
+  nsis: { ...build.nsis, shortcutName: 'Bloub Tauri', artifactName: 'Bloub Tauri Setup ${version}.${ext}', differentialPackage: false, packElevateHelper: false },
   publish: null
 }
