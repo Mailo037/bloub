@@ -1,7 +1,7 @@
 # Moving from Electron to Tauri
 
-Bloub ships with Electron today. This page is the plan for leaving it, and says how far we are.
-Until the last phase both versions run from the same source, and Electron stays the released one.
+Since 1.5.0 Bloub ships without Electron. Both still run from the same source: what people get is the
+Tauri version, and Electron stays for work on a system other than Windows and for the tests.
 
 ## How it works
 
@@ -55,23 +55,22 @@ cargo run --manifest-path src-tauri/Cargo.toml
 cargo +stable-x86_64-pc-windows-gnu run --manifest-path src-tauri/Cargo.toml
 ```
 
-It keeps its data in `%APPDATA%\bloub-pet-tauri`, apart from the normal Bloub, so you start with the
-introduction. `BLOUB_USER_DATA` picks another folder.
+It uses the data of the installed Bloub, `%APPDATA%\bloub-pet`. `BLOUB_USER_DATA` picks another folder.
 
 The first build is slow and fills several gigabytes in `src-tauri/target`. On a small PC let GitHub
 build it instead.
 
-Keys are stored the way Electron does it (`Local State` and DPAPI), so this version can read the keys
-of an existing Bloub once both use the same folder. Nobody has to enter them again.
+Keys are stored the way Electron does it (`Local State` and DPAPI), so this version reads the keys
+of an older Bloub. Nobody has to enter them again.
 
 ## Phases
 
 1. **Shell** (done): all windows, tray, shortcuts, dialogs and keys work with the old backend.
 2. **The same as before** (done): every test below passes in both versions, on a real Windows.
-3. **Packaging** (nearly done): `tools/pack-tauri.cjs --installer` makes an installer with Node inside.
-   It goes next to the Electron version. The first start copies everything from there
-   (`backend/takeover.cjs`): settings, keys, chats, memory, recordings and speech models. Missing are updates.
-4. **Switch**: the Tauri version becomes the release. Electron, `electron-builder` and the stand-in go.
+3. **Packaging** (done): `tools/pack.cjs` makes a folder with Node inside, `electron-builder` only the
+   installer, the portable file and the zip out of it.
+4. **Switch** (done with 1.5.0): same name, same id and same data folder as before, so the installer goes
+   over an Electron version and its own update finds it. Still to go: Electron in development, and the stand-in.
 5. **Less Node**: move pieces to Rust where it saves memory or start time. Candidates are
    the cursor watch, screen pictures, `computer/Host.cs` and speech (`sherpa-onnx` has a Rust API).
 
@@ -82,13 +81,13 @@ of an existing Bloub once both use the same folder. Nobody has to enter them aga
 | Pictures of the screen | `desktopCapturer`, `nativeImage` | GDI in `picture.rs`. Protected windows stay out, as before |
 | Where a dropped or pasted file lies | `webUtils.getPathForFile` | the page sends the file to the host, which asks WebView2. `page.js` holds the drop back until then |
 | Microphone | permission handler | `webview.rs` allows it, and nothing else |
-| Start with Windows | `setLoginItemSettings` | an entry in the registry, with its own name so that it never touches the one of the Electron version |
+| Start with Windows | `setLoginItemSettings` | the same entry in the registry. The portable Bloub enters the file people have, not where it unpacks |
 | A locked PC | `powerMonitor` | a hidden window that hears session messages |
 | A page that crashed | `render-process-gone` | `ProcessFailed` of WebView2 |
 | Code in a page, input in tests, pictures of a page | `webContents` | the DevTools protocol, without an open port |
 
-Updates are the one thing that is missing. With the switch the installer gets the name and the id of the
-Electron version (`tools/tauri-installer.cjs`). Then it installs over it, and its update check finds it.
+Updates work as before: `electron/main.cjs` loads the installer of the newest release and starts it. So its
+name has to contain `Setup`, and `appId` and `productName` in `package.json` must never change.
 
 ## Tests
 
@@ -96,9 +95,9 @@ Electron version (`tools/tauri-installer.cjs`). Then it installs over it, and it
 `start.cjs` to run a test in place of the main process, and the test starts that one itself. That is how
 tests for Electron work here unchanged. `test-tauri-app` covers what only this version does.
 
-GitHub builds the installer with every change, installs it and starts it (`.github/workflows/tauri.yml`).
-The run offers it as `Bloub-Tauri-Setup`, and as `Bloub-Tauri` a folder that needs no installation. All the
-other tests run when somebody starts the workflow by hand.
+GitHub builds the downloads with every change (`.github/workflows/tauri.yml`) and runs
+`tools/test-release.cjs`: it starts them, and updates from 1.3.1 and from the new version inside the app.
+All the other tests run when somebody starts the workflow by hand.
 
 ## What we get, and what not
 

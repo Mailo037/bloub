@@ -13,7 +13,7 @@ use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectDat
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
 use windows::Win32::System::RemoteDesktop::{WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW, RegisterClassW, SetWindowPos, SystemParametersInfoW, GWL_EXSTYLE, HWND_MESSAGE, HWND_TOP, HWND_TOPMOST, MSG,
     SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE, WINDOW_STYLE, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_TOPMOST,
@@ -75,11 +75,22 @@ pub fn needs_webview() -> bool {
     true
 }
 
-/// What Windows starts when this person signs in.
+/// The name Windows knows Bloub by. The installer gives it to the shortcuts, so the taskbar keeps them together.
+const APP_ID: PCWSTR = w!("com.bloub.pet");
+
+pub fn say_who_we_are() {
+    let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(APP_ID) };
+}
+
+/// What Windows starts when this person signs in. The versions with Electron used the same entry.
 fn autostart(on: bool) -> Result<(), String> {
-    let (key, name) = (w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run"), w!("Bloub Tauri"));
+    let (key, name) = (w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run"), APP_ID);
     let result = if on {
-        let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+        // The portable Bloub runs from a folder that is gone afterwards. This is the file people have.
+        let exe = match std::env::var_os("PORTABLE_EXECUTABLE_FILE") {
+            Some(file) => file.into(),
+            None => std::env::current_exe().map_err(|error| error.to_string())?,
+        };
         let command = HSTRING::from(format!("\"{}\" --autostart", exe.display()));
         unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_SZ.0, Some(command.as_ptr() as _), (command.len() as u32 + 1) * 2) }
     } else {

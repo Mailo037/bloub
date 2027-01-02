@@ -2874,7 +2874,7 @@ function getDetailedSpecs() {
   return {
     appName: 'Bloub Pet',
     appVersion: app.getVersion() || '1.1.2',
-    electronVersion: process.versions.electron,
+    builtWith: process.versions.tauri ? `Tauri ${process.versions.tauri}` : `Electron ${process.versions.electron}`,
     chromeVersion: process.versions.chrome,
     nodeVersion: process.versions.node,
     v8Version: process.versions.v8,

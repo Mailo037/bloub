@@ -10,7 +10,6 @@ const { connectHost } = require('./host.cjs')
 const { createDisplays } = require('./displays.cjs')
 const { createPictures } = require('./pictures.cjs')
 const { input } = require('./input.cjs')
-const { takeOver } = require('./takeover.cjs')
 const wire = require('./wire.js')
 
 const ROOT = path.join(__dirname, '..', '..')
@@ -86,15 +85,14 @@ function createElectron({ connect = connectHost, env = process.env, real = false
     desktop: path.join(os.homedir(), 'Desktop'),
     exe: process.execPath
   }
-  // Its own folder for now: two versions that write into the same one would undo each other's work.
-  dirs.userData = env.BLOUB_USER_DATA || path.join(dirs.appData, 'bloub-pet-tauri')
-  const before = env.BLOUB_OLD_DATA || (!env.BLOUB_USER_DATA && !env.BLOUB_MAIN && path.join(dirs.appData, 'bloub-pet'))
-  if (before) takeOver(before, dirs.userData)
+  // The folder of the versions with Electron, so an update finds everything where it was.
+  dirs.userData = env.BLOUB_USER_DATA || path.join(dirs.appData, 'bloub-pet')
 
   const browserArgs = [...BROWSER_ARGS]
   let again = false
   const app = Object.assign(new EventEmitter(), {
-    isPackaged: false,
+    // Then Node lies next to the folder with the code, see tools/pack.cjs
+    isPackaged: path.dirname(process.execPath) === path.dirname(ROOT),
     setName() {},
     setAppUserModelId() {},
     requestSingleInstanceLock: () => true, // the host has done it
@@ -123,8 +121,9 @@ function createElectron({ connect = connectHost, env = process.env, real = false
   })
   fs.mkdirSync(dirs.userData, { recursive: true })
   versions.tauri && Object.defineProperties(process.versions, {
-    electron: { value: `none (Tauri ${versions.tauri})`, enumerable: true },
-    chrome: { value: versions.webview, enumerable: true }
+    electron: { value: `none, Tauri ${versions.tauri}`, enumerable: true },
+    chrome: { value: versions.webview, enumerable: true },
+    tauri: { value: versions.tauri, enumerable: true }
   })
 
   /* ------------------------------------------------------------- screens */

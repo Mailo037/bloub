@@ -137,7 +137,7 @@ const tests = {
   },
 
   async 'start with Windows'() {
-    const value = () => powershell(`(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').'Bloub Tauri'`)
+    const value = () => powershell(`(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').'com.bloub.pet'`)
     const before = value()
     if (before) return console.log('     skipped: it is set on this PC')
     const set = (on) => windowOf('chat').webContents.executeJavaScript(`bloubPet.updateConfig({ autostart: ${on} })`)

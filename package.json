@@ -1,7 +1,7 @@
 {
   "name": "bloub-pet",
   "productName": "Bloub Pet",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Interactive AI desktop pet companion powered by the procedural bloub avatar engine",
   "author": "Mailo037",
   "repository": {
@@ -14,10 +14,8 @@
     "build": "vite build",
     "start": "vite build && electron .",
     "dev": "node tools/dev.mjs",
-    "pack": "vite build && electron-builder --dir",
-    "dist": "vite build && electron-builder",
-    "dist:win": "vite build && electron-builder --win",
-    "dist:portable": "vite build && electron-builder --win portable",
+    "pack": "vite build && cargo build --release --locked --manifest-path src-tauri/Cargo.toml && node tools/pack.cjs",
+    "dist": "pnpm run pack && electron-builder --win --prepackaged release/app --publish never",
     "website:dev": "vite --config website/vite.config.ts",
     "website:build": "vite build --config website/vite.config.ts",
     "website:preview": "vite preview --config website/vite.config.ts"
@@ -26,24 +24,15 @@
     "appId": "com.bloub.pet",
     "productName": "Bloub Pet",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "electron/assets"
     },
-    "asarUnpack": [
-      "node_modules/sherpa-onnx-*/**",
-      "electron/computer/*.ps1",
-      "electron/computer/*.cs"
-    ],
     "files": [
-      "dist-renderer/**/*",
-      "electron/**/*",
-      "vendor/**/*",
-      "package.json",
-      "!**/*.map",
-      "!node_modules/**/*.{ts,mts,cts}",
       "!node_modules/{@google,@mistralai,@aws,@aws-sdk,@aws-crypto,@smithy,@opentelemetry,@protobufjs}/**/*",
       "!node_modules/{protobufjs,google-auth-library,gaxios,web-streams-polyfill}/**/*"
     ],
     "win": {
+      "icon": "electron/assets/bloub.ico",
       "target": [
         {
           "target": "nsis",
@@ -70,13 +59,11 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Bloub Pet"
+      "shortcutName": "Bloub Pet",
+      "differentialPackage": false,
+      "packElevateHelper": false
     },
-    "publish": {
-      "provider": "github",
-      "owner": "Mailo037",
-      "repo": "bloub"
-    }
+    "publish": null
   },
   "devDependencies": {
     "electron": "^37.10.3",

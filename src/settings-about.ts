@@ -111,7 +111,7 @@ export function setupAbout(bridge: PetBridge): { showLook(config: PetConfigShape
       'spec-os': `${specs.osName} (${specs.osRelease})`,
       'spec-arch': specs.arch,
       'spec-mem': `${specs.processMemory} of ${specs.totalMemory}`,
-      'spec-electron': specs.electronVersion,
+      'spec-built-with': specs.builtWith,
       'spec-chrome': specs.chromeVersion,
       'spec-node': specs.nodeVersion,
       'spec-v8': specs.v8Version,

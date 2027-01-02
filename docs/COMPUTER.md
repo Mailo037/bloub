@@ -18,7 +18,7 @@ The code is in `electron/computer/`.
 The helper is a hidden Windows PowerShell that compiles `Host.cs` when it starts. So Bloub needs no
 native module and no extra download. It starts with the first use, answers one line of JSON per
 question and ends after five idle minutes. `Host.cs` has to stay C# 5, because that is what
-Windows PowerShell compiles. `package.json` keeps the two files outside the archive (`asarUnpack`).
+Windows PowerShell compiles.
 
 ## How it sees
 

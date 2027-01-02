@@ -20,7 +20,7 @@ pnpm run dev        # Vite dev server and Electron together
 | `pnpm run start` | build once, then start the app |
 | `pnpm run build` | renderer build into `dist-renderer/` |
 | `pnpm exec tsc --noEmit -p .` | type check |
-| `pnpm run pack` | unpacked app in `release/` |
+| `pnpm run pack` | the finished app as a folder, `release/app`. Needs Windows and Rust |
 | `pnpm run dist` | installer, portable exe and zip in `release/` |
 | `pnpm run website:dev`, `website:build`, `website:preview` | landing page |
 
@@ -29,7 +29,7 @@ pnpm run dev        # Vite dev server and Electron together
 | Path | Holds |
 |---|---|
 | `electron/` | main process, preload, chat agent and tools, activity recall |
-| `src-tauri/` | the coming version without Electron, see [docs/TAURI.md](docs/TAURI.md) |
+| `src-tauri/` | the program around it that people get, see [docs/TAURI.md](docs/TAURI.md) |
 | `electron/computer/` | using mouse, keyboard and windows, see [docs/COMPUTER.md](docs/COMPUTER.md) |
 | `src/` | the windows: pet (`index.html`), chat (`chat.html`), settings (`settings.html`), introduction (`onboarding.html`), the bar while Bloub uses the PC (`control.html`) |
 | `src/ui/` | design tokens and shared components |
@@ -53,8 +53,8 @@ node tools/test-backend-credentials.cjs
 node tools/test-transcription.cjs        # speech to text over the internet: Groq, OpenAI, own server
 node tools/test-speech.cjs               # speech to text on this PC, with a stand-in for the model
 node tools/test-recall-pause.cjs          # nothing is recorded while it is off or paused
-node tools/test-tauri-backend.cjs        # the Tauri version: screens, messages, the stand-in for Electron
-node tools/run-tauri.cjs test-tauri-app  # the built Tauri version, on Windows. Runs the Electron tests too
+node tools/test-tauri-backend.cjs        # the Tauri side: screens, messages, the stand-in for Electron
+node tools/run-tauri.cjs test-tauri-app  # the built program, on Windows. Runs the Electron tests too
 node tools/test-recall-index.cjs          # the search index of the activity
 node tools/test-search-stop.cjs           # a long file search can be stopped
 node tools/test-chat-tools.cjs            # expects Windows paths
@@ -120,17 +120,17 @@ On Linux without a display, put `xvfb-run -a` in front of the Electron tests.
   ends it after five quiet minutes, because the whole model stays in memory.
 - `decode.cjs` lets the window that recorded turn its WebM into samples, so no ffmpeg is needed.
 
-The engine is a native module: `asarUnpack` in `package.json` keeps it outside of the archive.
+The engine is a native module for Node.
 Groq, OpenAI and a Whisper server of your own are in `electron/chat/transcription.cjs`.
 
 ## Release
 
 1. Raise `version` in `package.json` on `main`.
 2. Start the workflow "Release" on GitHub with the release notes. It builds everything on Windows,
-   starts each download once (`tools/test-release.cjs`) and makes a draft.
+   starts each download, updates an installed Bloub from the app (`tools/test-release.cjs`) and makes a draft.
 3. Publish the draft. That also makes the tag, and the website shows the new version.
 
-By hand it has to be Windows (x64), because pnpm only installs the speech engine for the system it runs on.
+By hand it has to be Windows (x64) with Rust, because pnpm only installs the speech engine for the system it runs on.
 
 `pnpm run dist` writes to `release/`:
 

@@ -1,7 +1,7 @@
-name: Tauri version
+name: Downloads
 
-# Every change builds the installer of the version without Electron, installs it and starts it.
-# All the tests only run when somebody starts this by hand. See docs/TAURI.md.
+# Every change builds what people download and uses it the way they do, see tools/test-release.cjs.
+# All the other tests only run when somebody starts this by hand. See docs/TAURI.md.
 
 on:
   push:
@@ -11,6 +11,8 @@ on:
       - 'src/**'
       - 'vendor/**'
       - 'tools/*tauri*.cjs'
+      - 'tools/pack.cjs'
+      - 'tools/*release.cjs'
       - 'package.json'
       - '.github/workflows/tauri.yml'
   workflow_dispatch:
@@ -78,7 +80,7 @@ jobs:
           path: shots
           if-no-files-found: ignore
 
-  # What the same tests say in the released version. A difference is the fault of the new one.
+  # What the same tests say in Electron, which is still there for work on other systems.
   electron:
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
@@ -110,7 +112,6 @@ jobs:
           echo; cat results.txt
           exit $failed
 
-  # The installer, and the folder for those who do not want to install anything.
   pack:
     runs-on: windows-latest
     timeout-minutes: 45
@@ -126,6 +127,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          shared-key: release # the same one as in release.yml
           cache-on-failure: true
       - uses: actions/cache@v4
         with:
@@ -135,23 +137,17 @@ jobs:
           key: electron-builder-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: electron-builder-
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run build
-      - run: cargo build --release --locked --manifest-path src-tauri/Cargo.toml
-      - run: node tools/pack-tauri.cjs --installer
-      - name: Installs and starts
-        shell: bash
-        run: |
-          MSYS_NO_PATHCONV=1 release-tauri/Bloub\ Tauri\ Setup\ *.exe /S '/D=D:\bloub-installed'
-          BLOUB_EXE='D:\bloub-installed\Bloub Tauri.exe' SHOTS=shots-packed node tools/run-tauri.cjs test-tauri-app
+      - run: pnpm run dist
+      - run: node tools/test-release.cjs
+      - name: What only Tauri does
+        run: node tools/run-tauri.cjs test-tauri-app
+        env:
+          BLOUB_EXE: release/app/Bloub Pet.exe
+          SHOTS: shots-packed
       - uses: actions/upload-artifact@v4
         with:
-          name: Bloub-Tauri-Setup
-          path: release-tauri/*.exe
-          retention-days: 30
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Bloub-Tauri
-          path: release-tauri/Bloub
+          name: Bloub-Pet-Setup
+          path: release/Bloub Pet Setup *.exe
           retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()

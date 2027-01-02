@@ -1,21 +1,18 @@
-// Puts the Tauri version into one folder that runs on any Windows, with Node inside.
-// Run on Windows after both builds: cargo build --release --manifest-path src-tauri/Cargo.toml
-//   node tools/pack-tauri.cjs             writes release-tauri/Bloub
-//   node tools/pack-tauri.cjs --installer  and the installer, release-tauri/Bloub Tauri Setup <version>.exe
+// Puts Bloub into one folder that runs on any Windows, with Node inside: release/app.
+// `pnpm run pack` runs it after the builds, `pnpm run dist` makes the downloads out of the folder.
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const { build } = require('../package.json')
-const installer = require('./tauri-installer.cjs')
 
 const root = path.join(__dirname, '..')
-const out = path.join(root, 'release-tauri', 'Bloub')
+const out = path.join(root, 'release', 'app')
 const app = path.join(out, 'app')
 const copy = (from, to = from) => fs.cpSync(path.join(root, from), path.join(app, to), { recursive: true })
 
 fs.rmSync(out, { recursive: true, force: true })
 fs.mkdirSync(app, { recursive: true })
-fs.copyFileSync(path.join(root, 'src-tauri', 'target', 'release', 'bloub-pet.exe'), path.join(out, `${installer.productName}.exe`))
+fs.copyFileSync(path.join(root, 'src-tauri', 'target', 'release', 'bloub-pet.exe'), path.join(out, `${build.productName}.exe`))
 fs.copyFileSync(process.execPath, path.join(out, 'node.exe'))
 for (const part of ['electron', 'vendor', 'src-tauri/backend', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) copy(part)
 
@@ -23,7 +20,7 @@ for (const part of ['electron', 'vendor', 'src-tauri/backend', 'package.json', '
 execFileSync('pnpm', ['install', '--prod', '--frozen-lockfile', '--ignore-scripts', '--config.node-linker=hoisted', '--config.package-import-method=copy'], { cwd: app, stdio: 'inherit', shell: process.platform === 'win32' })
 for (const file of ['pnpm-lock.yaml', 'pnpm-workspace.yaml']) fs.rmSync(path.join(app, file))
 
-// The same packages and files the Electron version leaves out, see "files" in package.json.
+// What no part of Bloub loads, see "files" in package.json.
 const modules = path.join(app, 'node_modules')
 for (const pattern of build.files) {
   const [, names] = /^!node_modules\/\{([^}]+)\}\/\*\*\/\*$/.exec(pattern) ?? []
@@ -37,7 +34,3 @@ for (const entry of fs.readdirSync(out, { recursive: true, withFileTypes: true }
   else bytes += fs.statSync(file).size
 }
 console.log(`${out}: ${Math.round(bytes / 1e6)} MB`)
-
-if (process.argv.includes('--installer')) {
-  execFileSync('pnpm', ['exec', 'electron-builder', '--win', 'nsis', '--prepackaged', out, '--config', 'tools/tauri-installer.cjs', '--publish', 'never'], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' })
-}

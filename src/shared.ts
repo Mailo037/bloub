@@ -329,7 +329,7 @@ export type ChatEvent =
 export interface AppSpecs {
   appName: string
   appVersion: string
-  electronVersion: string
+  builtWith: string
   chromeVersion: string
   nodeVersion: string
   v8Version: string

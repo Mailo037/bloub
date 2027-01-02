@@ -19,6 +19,7 @@ fn page(window: WebviewWindow, text: String) {
 }
 
 fn main() {
+    native::say_who_we_are();
     if native::needs_webview() {
         return;
     }

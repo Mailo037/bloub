@@ -6,12 +6,12 @@ Notes for AI coding agents working in this repo.
 - [DESIGN.md](DESIGN.md): design language, tokens, motion and every exception. Read it before you touch a screen.
 - [docs/ICONS.md](docs/ICONS.md): how icons are drawn.
 - [docs/COMPUTER.md](docs/COMPUTER.md): how Bloub uses mouse, keyboard and windows.
-- [docs/TAURI.md](docs/TAURI.md): the move from Electron to Tauri, and what a change to `electron/` has to keep in mind.
+- [docs/TAURI.md](docs/TAURI.md): how Bloub runs in Tauri without Electron, and what a change to `electron/` has to keep in mind.
 - `README.md` describes the product only. Technical details go into `BUILD.md`.
 
 ## Ground rules
 
-- **Stack**: Electron with plain TypeScript and CSS, built by Vite. No UI framework, no new UI dependency.
+- **Stack**: Tauri around a Node main process written for Electron, with plain TypeScript and CSS, built by Vite. No UI framework, no new UI dependency.
 - **Language**: UI text, code, comments, commits and docs in English. Older German or French comments may stay until you change that code.
 - **Tokens only**: colours, radii, durations and fonts come from `src/ui/theme.css`. Never write a raw value in a component.
 - **Shared components first**: use `src/ui/kit.ts`, `src/ui/context-menu.ts` and `src/ui/icons.ts`. Do not build a second select, menu or dialog.

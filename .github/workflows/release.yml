@@ -1,7 +1,7 @@
 name: Release
 
-# Builds the downloads of the version in package.json on Windows, starts each of them once and
-# makes a draft. Publishing the draft also makes the tag. See BUILD.md.
+# Builds the downloads of the version in package.json on Windows, tries each of them
+# and makes a draft. Publishing the draft also makes the tag. See BUILD.md.
 
 on:
   workflow_dispatch:
@@ -36,6 +36,10 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          shared-key: release
       - uses: actions/cache@v4
         with:
           path: |
@@ -46,7 +50,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsc --noEmit
       - run: node tools/test-chat-tools.cjs
-      - run: pnpm run dist --publish never
+      - run: pnpm run dist
       - run: node tools/test-release.cjs
       - name: Draft
         env:
