@@ -126,13 +126,17 @@ async function main() {
     .flatMap((where) => ['bloub-pet', 'Bloub Pet'].map((name) => path.join(where, name))).find((where) => fs.existsSync(path.join(where, 'Bloub Pet.exe'))))
   const exe = path.join(folder, 'Bloub Pet.exe')
   assert.ok(fs.existsSync(path.join(folder, 'resources', 'app.asar')), 'the old one is Electron')
+  // Chats without a message are never saved
+  const history = require('../electron/chat/history.cjs')
+  const data = path.join(process.env.APPDATA, 'bloub-pet')
+  history.appendRecord(data, { role: 'user', content: 'Do you still know me?', ts: Date.now() }, history.createChat(data, 'A chat from before').id)
   spawn(exe, ['--remote-debugging-port=9333'], { stdio: 'ignore' })
   await until('the old Bloub', () => inPage(9333, '!!window.__bloubDebug'))
   await inPage(9333, `(async () => {
     await bloubPet.updateConfig({ onboarded: true, color: 'bleu', autostart: true })
     await bloubPet.setAudioApiKey('${KEY}')
-    await bloubPet.newChat('A chat from before')
   })()`)
+  assert.match(JSON.stringify(await inPage(9333, 'bloubPet.listChats()')), /A chat from before/)
   assert.ok(entry().includes(exe), `starts with Windows: ${entry()}`)
   console.log(`PASS 1.3.1 runs in ${folder}`)
 
