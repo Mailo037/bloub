@@ -17,6 +17,7 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW, RegisterClassW, SetWindowPos, SystemParametersInfoW, GWL_EXSTYLE, HWND_MESSAGE, HWND_TOP, HWND_TOPMOST, MSG,
     SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE, WINDOW_STYLE, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_TOPMOST,
+    MessageBoxW, IDOK, MB_ICONINFORMATION, MB_OKCANCEL,
     ASFW_ANY, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 
@@ -60,6 +61,18 @@ fn secret(data: &[u8], protect: bool) -> Result<Vec<u8>, String> {
 fn open(target: &str, args: &str) -> Result<(), String> {
     let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), &HSTRING::from(args), PCWSTR::null(), SW_SHOWNORMAL) };
     if result.0 as usize > 32 { Ok(()) } else { Err(format!("Windows could not open it ({})", result.0 as usize)) }
+}
+
+/// Windows 11 has WebView2. On an older PC it can be missing, and then there would be no window to say so.
+pub fn needs_webview() -> bool {
+    if tauri::webview_version().is_ok() {
+        return false;
+    }
+    let text = w!("Bloub needs Microsoft Edge WebView2. It is free and made by Microsoft.\n\nOpen the download page now? Start Bloub again when it is installed.");
+    if unsafe { MessageBoxW(None, text, w!("Bloub"), MB_OKCANCEL | MB_ICONINFORMATION) } == IDOK {
+        let _ = open("https://go.microsoft.com/fwlink/p/?LinkId=2124703", "");
+    }
+    true
 }
 
 /// What Windows starts when this person signs in.

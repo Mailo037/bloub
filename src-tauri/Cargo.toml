@@ -39,6 +39,5 @@ incremental = false
 
 [profile.release]
 opt-level = "s"
-lto = true
-codegen-units = 1
+lto = "thin" # the full one takes minutes and saves little
 strip = true

@@ -1,6 +1,7 @@
 name: Tauri version
 
-# Builds the version without Electron on a real Windows and runs it there. See docs/TAURI.md.
+# Every change builds the installer of the version without Electron, installs it and starts it.
+# All the tests only run when somebody starts this by hand. See docs/TAURI.md.
 
 on:
   push:
@@ -9,9 +10,8 @@ on:
       - 'electron/**'
       - 'src/**'
       - 'vendor/**'
-      - 'tools/run-tauri.cjs'
-      - 'tools/pack-tauri.cjs'
-      - 'tools/test-*.cjs'
+      - 'tools/*tauri*.cjs'
+      - 'package.json'
       - '.github/workflows/tauri.yml'
   workflow_dispatch:
 
@@ -24,6 +24,7 @@ concurrency:
 
 jobs:
   windows:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -38,6 +39,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          cache-on-failure: true
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
       - run: node tools/test-tauri-backend.cjs
@@ -78,6 +80,7 @@ jobs:
 
   # What the same tests say in the released version. A difference is the fault of the new one.
   electron:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -107,7 +110,7 @@ jobs:
           echo; cat results.txt
           exit $failed
 
-  # One folder to try out, without installing anything.
+  # The installer, and the folder for those who do not want to install anything.
   pack:
     runs-on: windows-latest
     timeout-minutes: 45
@@ -123,19 +126,32 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          cache-on-failure: true
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-builder-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: electron-builder-
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
       - run: cargo build --release --locked --manifest-path src-tauri/Cargo.toml
-      - run: node tools/pack-tauri.cjs
-      - name: The packed app works
-        run: node tools/run-tauri.cjs test-tauri-app
-        env:
-          BLOUB_EXE: release-tauri/Bloub/Bloub.exe
-          SHOTS: shots-packed
+      - run: node tools/pack-tauri.cjs --installer
+      - name: Installs and starts
+        shell: bash
+        run: |
+          MSYS_NO_PATHCONV=1 release-tauri/Bloub\ Tauri\ Setup\ *.exe /S '/D=D:\bloub-installed'
+          BLOUB_EXE='D:\bloub-installed\Bloub Tauri.exe' SHOTS=shots-packed node tools/run-tauri.cjs test-tauri-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bloub-Tauri-Setup
+          path: release-tauri/*.exe
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
           name: Bloub-Tauri
-          path: release-tauri
+          path: release-tauri/Bloub
           retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()

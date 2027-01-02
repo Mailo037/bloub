@@ -10,6 +10,7 @@ const { connectHost } = require('./host.cjs')
 const { createDisplays } = require('./displays.cjs')
 const { createPictures } = require('./pictures.cjs')
 const { input } = require('./input.cjs')
+const { takeOver } = require('./takeover.cjs')
 const wire = require('./wire.js')
 
 const ROOT = path.join(__dirname, '..', '..')
@@ -87,6 +88,8 @@ function createElectron({ connect = connectHost, env = process.env, real = false
   }
   // Its own folder for now: two versions that write into the same one would undo each other's work.
   dirs.userData = env.BLOUB_USER_DATA || path.join(dirs.appData, 'bloub-pet-tauri')
+  const before = env.BLOUB_OLD_DATA || (!env.BLOUB_USER_DATA && !env.BLOUB_MAIN && path.join(dirs.appData, 'bloub-pet'))
+  if (before) takeOver(before, dirs.userData)
 
   const browserArgs = [...BROWSER_ARGS]
   let again = false

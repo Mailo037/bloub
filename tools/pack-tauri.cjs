@@ -1,10 +1,12 @@
 // Puts the Tauri version into one folder that runs on any Windows, with Node inside.
 // Run on Windows after both builds: cargo build --release --manifest-path src-tauri/Cargo.toml
-//   node tools/pack-tauri.cjs   writes release-tauri/Bloub
+//   node tools/pack-tauri.cjs             writes release-tauri/Bloub
+//   node tools/pack-tauri.cjs --installer  and the installer, release-tauri/Bloub Tauri Setup <version>.exe
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const { build } = require('../package.json')
+const installer = require('./tauri-installer.cjs')
 
 const root = path.join(__dirname, '..')
 const out = path.join(root, 'release-tauri', 'Bloub')
@@ -13,7 +15,7 @@ const copy = (from, to = from) => fs.cpSync(path.join(root, from), path.join(app
 
 fs.rmSync(out, { recursive: true, force: true })
 fs.mkdirSync(app, { recursive: true })
-fs.copyFileSync(path.join(root, 'src-tauri', 'target', 'release', 'bloub-pet.exe'), path.join(out, 'Bloub.exe'))
+fs.copyFileSync(path.join(root, 'src-tauri', 'target', 'release', 'bloub-pet.exe'), path.join(out, `${installer.productName}.exe`))
 fs.copyFileSync(process.execPath, path.join(out, 'node.exe'))
 for (const part of ['electron', 'vendor', 'src-tauri/backend', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) copy(part)
 
@@ -35,3 +37,7 @@ for (const entry of fs.readdirSync(out, { recursive: true, withFileTypes: true }
   else bytes += fs.statSync(file).size
 }
 console.log(`${out}: ${Math.round(bytes / 1e6)} MB`)
+
+if (process.argv.includes('--installer')) {
+  execFileSync('pnpm', ['exec', 'electron-builder', '--win', 'nsis', '--prepackaged', out, '--config', 'tools/tauri-installer.cjs', '--publish', 'never'], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' })
+}

@@ -36,6 +36,13 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-builder-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: electron-builder-
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsc --noEmit
       - run: node tools/test-chat-tools.cjs

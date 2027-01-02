@@ -68,8 +68,9 @@ of an existing Bloub once both use the same folder. Nobody has to enter them aga
 
 1. **Shell** (done): all windows, tray, shortcuts, dialogs and keys work with the old backend.
 2. **The same as before** (done): every test below passes in both versions, on a real Windows.
-3. **Packaging** (begun): `tools/pack-tauri.cjs` makes a folder that runs, with Node inside. Missing are
-   the installer, updates, a start with the old data folder, and a way over from the Electron version.
+3. **Packaging** (nearly done): `tools/pack-tauri.cjs --installer` makes an installer with Node inside.
+   It goes next to the Electron version. The first start copies everything from there
+   (`backend/takeover.cjs`): settings, keys, chats, memory, recordings and speech models. Missing are updates.
 4. **Switch**: the Tauri version becomes the release. Electron, `electron-builder` and the stand-in go.
 5. **Less Node**: move pieces to Rust where it saves memory or start time. Candidates are
    the cursor watch, screen pictures, `computer/Host.cs` and speech (`sherpa-onnx` has a Rust API).
@@ -86,7 +87,8 @@ of an existing Bloub once both use the same folder. Nobody has to enter them aga
 | A page that crashed | `render-process-gone` | `ProcessFailed` of WebView2 |
 | Code in a page, input in tests, pictures of a page | `webContents` | the DevTools protocol, without an open port |
 
-Updates are the one thing that is missing. They come with phase 3.
+Updates are the one thing that is missing. With the switch the installer gets the name and the id of the
+Electron version (`tools/tauri-installer.cjs`). Then it installs over it, and its update check finds it.
 
 ## Tests
 
@@ -94,8 +96,9 @@ Updates are the one thing that is missing. They come with phase 3.
 `start.cjs` to run a test in place of the main process, and the test starts that one itself. That is how
 tests for Electron work here unchanged. `test-tauri-app` covers what only this version does.
 
-GitHub builds and tests every change (`.github/workflows/tauri.yml`). The run also offers `Bloub-Tauri`,
-a folder with everything inside that starts without an installation.
+GitHub builds the installer with every change, installs it and starts it (`.github/workflows/tauri.yml`).
+The run offers it as `Bloub-Tauri-Setup`, and as `Bloub-Tauri` a folder that needs no installation. All the
+other tests run when somebody starts the workflow by hand.
 
 ## What we get, and what not
 

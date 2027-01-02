@@ -19,6 +19,9 @@ fn page(window: WebviewWindow, text: String) {
 }
 
 fn main() {
+    if native::needs_webview() {
+        return;
+    }
     let app = tauri::Builder::default()
         // Has to be the first one: a second Bloub ends here and wakes the one that runs.
         .plugin(tauri_plugin_single_instance::init(|_app, _args, _dir| {
