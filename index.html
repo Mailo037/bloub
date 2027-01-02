@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bloub Pet — a little AI that lives on your desktop</title>
+  <meta name="description" content="Bloub is a morphing, blinking desktop pet for Windows you can chat with. Bring any model — OpenAI, Claude, Ollama, LM Studio. Open source, MIT.">
+  <meta name="theme-color" content="#181818">
+  <meta property="og:title" content="Bloub Pet — a little AI that lives on your desktop">
+  <meta property="og:description" content="A morphing, blinking desktop pet for Windows you can chat with, using any AI model.">
+  <link rel="icon" type="image/png" href="./assets/bloub-32-DYOxy0jU.png">
+  <script type="module" crossorigin src="./assets/index-BE1UJEGH.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Bk54boza.css">
+  <script id="release-seed" type="application/json">{"version":"1.5.0","published":"2027-01-02T02:07:16Z","page":"https://github.com/Mailo037/bloub/releases/tag/v1.5.0","installer":{"name":"Bloub.Pet.Setup.1.5.0.exe","url":"https://github.com/Mailo037/bloub/releases/download/v1.5.0/Bloub.Pet.Setup.1.5.0.exe","size":30441941},"portable":{"name":"Bloub.Pet.1.5.0.exe","url":"https://github.com/Mailo037/bloub/releases/download/v1.5.0/Bloub.Pet.1.5.0.exe","size":30221682},"zip":{"name":"Bloub.Pet-1.5.0-win.zip","url":"https://github.com/Mailo037/bloub/releases/download/v1.5.0/Bloub.Pet-1.5.0-win.zip","size":48105979}}</script>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top">
+      <img src="./assets/bloub-256-JR5Dbq6P.png" alt="" width="26" height="26">
+      <span>Bloub Pet</span>
+    </a>
+    <div class="nav-links">
+      <a href="#desktop">Desktop</a>
+      <a href="#chat">Chat</a>
+      <a href="#studio">Customize</a>
+      <a href="#tools">Tools</a>
+    </div>
+    <div class="nav-actions">
+      <a class="btn" href="https://github.com/Mailo037/bloub">GitHub</a>
+      <a class="btn btn-primary" href="#download">Download</a>
+    </div>
+  </div>
+</nav>
+
+<header id="top" class="hero">
+  <button type="button" class="hero-bot" id="hero-bot" aria-label="Tap Bloub">
+    <svg class="bot" viewBox="-130 -130 260 260" aria-hidden="true"></svg>
+  </button>
+  <p class="facts"><span data-release-text="version">v1.5.0</span> · Windows · open source · MIT</p>
+  <h1>A little AI that lives on your desktop.</h1>
+  <p class="hero-lead">Bloub is a morphing, blinking desktop pet you can chat with. Bring any model — OpenAI, Claude, Ollama, LM Studio — and let it read files, search and help out on your machine.</p>
+  <div class="hero-ctas">
+    <a class="btn btn-primary btn-lg" href="#download">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 15v.5a4 4 0 0 0 4 4h7a4 4 0 0 0 4-4V15M12 4.5v9M7.9 10.4l2.7 2.7a2 2 0 0 0 2.8 0l2.7-2.7"/></svg>
+      Download for Windows
+    </a>
+    <a class="btn btn-lg" href="https://github.com/Mailo037/bloub">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 17.5 16.9 7.1M8.5 6.5h7a2 2 0 0 1 2 2v7"/></svg>
+      View source
+    </a>
+  </div>
+  <p class="hint">Tap Bloub. It has a few moves, and it notices your cursor.</p>
+</header>
+
+<!-- Spiegelt src/index.html + src/style.css (Pet, Edit-Button, Chat-Dock, Kontextmenue) -->
+<section id="desktop" class="section">
+  <div class="wrap split">
+    <div class="intro">
+      <h2>Drop it anywhere. Talk to it right there.</h2>
+      <p class="lead">Bloub floats in a transparent, frameless window. Drag it across monitors, write to it in the small chat underneath, double-click it for the chat window, or right-click for the menu.</p>
+      <ul class="bullets">
+        <li>Smooth dragging across screens</li>
+        <li>One small round bar to write, talk, stop or open the chat</li>
+        <li>Waves hello, laughs at jokes, celebrates with you and yawns before a nap</li>
+        <li>Pet it with the mouse and it shows you a heart</li>
+      </ul>
+    </div>
+
+    <div class="stage" aria-hidden="true">
+      <div class="stage-bot">
+        <svg class="bot" id="desk-bot" viewBox="-130 -130 260 260"></svg>
+        <div class="edit-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.2 5.3a2.5 2.5 0 0 1 3.5 3.5l-9.4 9.4a3 3 0 0 1-1.5.8l-2.3.5a.8.8 0 0 1-1-1l.5-2.3a3 3 0 0 1 .8-1.5ZM13.3 7.2l3.5 3.5"/></svg>
+        </div>
+      </div>
+
+      <div class="dock">
+        <div class="bar">
+          <span class="prompt" id="desk-prompt">Rename these screenshots by date?</span>
+          <span class="bar-btn" id="desk-chat"></span>
+          <span class="bar-btn" id="desk-action" data-action="send"></span>
+        </div>
+        <div class="reply is-empty" id="desk-bubble">
+          <span class="glimmer" id="desk-thinking">Thinking…</span>
+          <span id="desk-reply"></span>
+        </div>
+      </div>
+
+      <div class="menu">
+        <div class="menu-item is-hover">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4.5c-4.7 0-8.5 3.2-8.5 7.2 0 2.2 1.1 4.1 2.9 5.4.3.2.4.6.3.9l-.5 1.6c-.2.6.4 1.1 1 .8l2.7-1.4c.7.2 1.4.2 2.1.2 4.7 0 8.5-3.2 8.5-7.3S16.7 4.5 12 4.5Z"/></svg>
+          <span>Open chat window</span>
+        </div>
+        <div class="menu-item">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.15C13.33 3.15 13.69 5.18 14.66 5.58C15.63 5.98 17.32 4.8 18.26 5.74C19.2 6.68 18.02 8.37 18.42 9.34C18.82 10.31 20.85 10.67 20.85 12C20.85 13.33 18.82 13.69 18.42 14.66C18.02 15.63 19.2 17.32 18.26 18.26C17.32 19.2 15.63 18.02 14.66 18.42C13.69 18.82 13.33 20.85 12 20.85C10.67 20.85 10.31 18.82 9.34 18.42C8.37 18.02 6.68 19.2 5.74 18.26C4.8 17.32 5.98 15.63 5.58 14.66C5.18 13.69 3.15 13.33 3.15 12C3.15 10.67 5.18 10.31 5.58 9.34C5.98 8.37 4.8 6.68 5.74 5.74C6.68 4.8 8.37 5.98 9.34 5.58C10.31 5.18 10.67 3.15 12 3.15Z"/><circle cx="12" cy="12" r="2.8"/></svg>
+          <span>Settings</span>
+        </div>
+        <div class="menu-item">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
+          <span>Close pet</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Statische Kopie von src/chat.html + src/chat.css -->
+<section id="chat" class="section">
+  <div class="wrap stack">
+    <div class="intro intro-center">
+      <h2>A real chat app, when the dock isn't enough.</h2>
+      <p class="lead">Searchable chat list, visible work steps, Markdown with tables and copyable code, one-click retry, and attachments by button, drag &amp; drop or paste.</p>
+    </div>
+
+    <div class="chatwin" aria-hidden="true">
+      <div class="cw-header">
+        <div class="cw-group">
+          <span class="icon-btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg></span>
+          <span class="icon-btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 5h-2A4.5 4.5 0 0 0 4 9.5v6A4.5 4.5 0 0 0 8.5 20h6a4.5 4.5 0 0 0 4.5-4.5v-2"/><path d="M17 4.6a1.9 1.9 0 0 1 2.7 2.7l-6.3 6.3a2 2 0 0 1-1 .5l-1.6.4a.6.6 0 0 1-.7-.7l.4-1.6a2 2 0 0 1 .3-1.4Z"/></svg></span>
+        </div>
+        <span class="cw-title">Workspace cleanup</span>
+        <div class="cw-group">
+          <span class="icon-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 12h11"/></svg></span>
+          <span class="icon-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="3.5"/></svg></span>
+          <span class="icon-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></span>
+        </div>
+      </div>
+
+      <div class="cw-messages">
+        <div class="msg-user">What's eating all the space in my projects folder?</div>
+        <div class="msg-ai">
+          <div class="activity">
+            <div class="activity-summary">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.8 6.5 4.1 4.1a2 2 0 0 1 0 2.8l-4.1 4.1"/></svg>
+              <span>Worked for 12 sec</span>
+            </div>
+            <div class="activity-list">
+              <span>Inspected directory tree · ~/projects</span>
+              <span>Searched for node_modules</span>
+              <span>Read system info</span>
+            </div>
+          </div>
+          <div class="answer">
+            <p>Mostly build leftovers. The three biggest:</p>
+            <div class="md-table">
+              <div class="th">Folder</div><div class="th">Size</div>
+              <div><code>site/node_modules</code></div><div>2.4 GB</div>
+              <div><code>game/release</code></div><div>1.1 GB</div>
+              <div><code>api/.cache</code></div><div>640 MB</div>
+            </div>
+            <p>Want me to clear the caches? I'll ask before deleting anything.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer">
+        <span class="icon-btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg></span>
+        <span class="placeholder">Message Bloub…</span>
+        <span class="model">Llama 3.3 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6.5 9.8 4.1 4.1a2 2 0 0 0 2.8 0l4.1-4.1"/></svg></span>
+        <span class="icon-btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.75" y="3.5" width="6.5" height="10.5" rx="3.25" fill="currentColor" stroke="none"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg></span>
+        <span class="icon-btn is-send is-empty"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V6.5M6.3 11.2l4.3-4.3a2 2 0 0 1 2.8 0l4.3 4.3"/></svg></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Formen und Farben kommen zur Laufzeit aus vendor/bot/skins.ts, die Moves aus vendor/bot/states-extra.ts -->
+<section id="studio" class="section">
+  <div class="wrap split">
+    <div class="preview">
+      <div class="preview-bot"><svg class="bot" id="studio-bot" viewBox="-130 -130 260 260" aria-hidden="true"></svg></div>
+      <span class="preview-label"><span id="shape-label">squircle</span>, <span id="color-label">blue</span></span>
+    </div>
+
+    <div class="intro">
+      <h2><span data-count="shapes">19</span> shapes. <span data-count="colors">22</span> colors. One very expressive face.</h2>
+      <p class="lead">Every shape morphs smoothly into the next, and the eyes keep their volume on any silhouette. Pick a look, then make it dance. The Bloub at the top changes too.</p>
+      <div class="picker picker-first">
+        <span class="picker-label" id="shape-heading">Shape</span>
+        <div class="option-list" id="shape-list" role="group" aria-labelledby="shape-heading"></div>
+      </div>
+      <div class="picker">
+        <span class="picker-label" id="color-heading">Color</span>
+        <div class="color-list" id="color-list" role="group" aria-labelledby="color-heading"></div>
+      </div>
+      <div class="picker">
+        <span class="picker-label" id="move-heading">Moves</span>
+        <div class="option-list" id="move-list" role="group" aria-labelledby="move-heading"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- opencode wie in electron/chat/opencode/, Protokolle wie in electron/chat/provider.cjs -->
+<section id="models" class="section">
+  <div class="wrap models">
+    <div class="intro intro-narrow">
+      <h2>Your subscription, your key, or neither.</h2>
+      <p class="lead">Use the opencode on your PC, with its free models or a subscription you already pay for. Or add an API key: Bloub speaks three protocols, so it works with nearly any provider, including models running on your own machine. What you say is turned into text on your PC, for free, or with Groq, OpenAI or Gemini.</p>
+    </div>
+    <div class="cards">
+      <div class="card card-wide">
+        <span class="card-name">No key needed</span>
+        <span class="card-providers">Free models, ChatGPT Plus and Pro, GitHub Copilot</span>
+        <code class="card-id">opencode</code>
+      </div>
+      <div class="card">
+        <span class="card-name">OpenAI Completions</span>
+        <span class="card-providers">OpenAI, Ollama, LM Studio, OpenRouter</span>
+        <code class="card-id">openai-completions</code>
+      </div>
+      <div class="card">
+        <span class="card-name">OpenAI Responses</span>
+        <span class="card-providers">OpenAI</span>
+        <code class="card-id">openai-responses</code>
+      </div>
+      <div class="card">
+        <span class="card-name">Anthropic Messages</span>
+        <span class="card-providers">Claude</span>
+        <code class="card-id">anthropic-messages</code>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!--
+  Tools und Standardwerte wie in electron/chat/tools.cjs (TOOLS_FOR_MODEL) und
+  electron/chat/agent.cjs (chatDefaults). Die Schalter sind nur Demo und werden
+  nicht gespeichert; sie starten auf den Standardwerten der App.
+-->
+<section id="tools" class="section">
+  <div class="wrap split split-top">
+    <div class="intro tools-intro">
+      <h2>Helpful hands, on a short leash.</h2>
+      <p class="lead">Bloub can work on your machine, within limits you set. It asks before it takes the mouse, only sees folders you grant, edits nothing until you allow it, and has no terminal unless you switch it on. One switch turns all tools off.</p>
+      <span class="tool-count" id="tool-count">7 of 8 tools enabled</span>
+      <div class="control" id="control-demo">
+        <span class="control-bot"><svg id="control-bot" viewBox="-130 -130 260 260" aria-hidden="true"></svg></span>
+        <span class="control-copy">
+          <strong class="control-line" id="control-title"><span>Bloub is using your PC</span></strong>
+          <span class="control-line" id="control-note"><span>Opening your music</span></span>
+        </span>
+        <button type="button" class="btn" id="control-stop">Stop<kbd>Esc</kbd></button>
+      </div>
+    </div>
+    <div class="tool-list" id="tool-list">
+      <button type="button" class="tool-row" role="switch" aria-checked="true" id="control-switch">
+        <span class="tool-text"><span class="tool-name">Mouse and keyboard</span><span class="tool-desc">Clicks, types, scrolls and opens apps for you. Asks before each task, and again before it sends, buys or deletes. Never types passwords. Take the mouse and it waits, press Esc and it stops.</span></span>
+        <span class="k-track"><span class="k-knob"></span></span>
+      </button>
+      <button type="button" class="tool-row" role="switch" aria-checked="true">
+        <span class="tool-text"><span class="tool-name">Read &amp; edit files</span><span class="tool-desc">Only inside folders you grant. It only reads until you choose “Read and change”. Secrets stay hidden unless you allow them.</span></span>
+        <span class="k-track"><span class="k-knob"></span></span>
+      </button>
+      <button type="button" class="tool-row" role="switch" aria-checked="true">
+        <span class="tool-text"><span class="tool-name">Directory tree</span><span class="tool-desc">Inspect the structure of granted folders.</span></span>
+        <span class="k-track"><span class="k-knob"></span></span>
+      </button>
+      <button type="button" class="tool-row" role="switch" aria-checked="true">
+        <span class="tool-text"><span class="tool-name">Search</span><span class="tool-desc">Find files and text across granted folders.</span></span>
+        <span class="k-track"><span class="k-knob"></span></span>
+      </button>
+      <button type="button" class="tool-row" role="switch" aria-checked="true">
+        <span class="tool-text"><span class="tool-name">System info</span><span class="tool-desc">OS, memory and hardware details. Available whenever tools are on.</span></span>
+        <span class="k-track"><span class="k-knob"></span></span>
+      </button>
+      <button type="button" class="tool-row" role="switch" aria-checked="true">
+        <span class="tool-text"><span class="tool-name">Memory</span><span class="tool-desc">Remembers facts across chats. On by default; turn it off or clear it any time.</span></span>
+        <span class="k-track"><span class="k-knob"></span></span>
+      </button>
+      <button type="button" class="tool-row" role="switch" aria-checked="true">
+        <span class="tool-text"><span class="tool-name">Desktop screenshots</span><span class="tool-desc">Lets Bloub see what you see, on one or all monitors. Available whenever tools are on.</span></span>
+        <span class="k-track"><span class="k-knob"></span></span>
+      </button>
+      <button type="button" class="tool-row risky" role="switch" aria-checked="false">
+        <span class="tool-text"><span class="tool-name"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.8v4.7"/><circle cx="12" cy="16" r="1.3" fill="currentColor" stroke="none"/></svg>Run commands</span><span class="tool-desc">Uses the terminal with your own rights, so commands can change or delete things. Off until you turn it on.</span></span>
+        <span class="k-track"><span class="k-knob"></span></span>
+      </button>
+    </div>
+  </div>
+</section>
+
+<!--
+  Version, Datum und Links kommen aus dem neuesten GitHub-Release (release.ts):
+  beim Build ins HTML geschrieben und bei jedem Aufruf live aktualisiert.
+  Die Texte hier sind nur der Ladezustand. Nichts davon von Hand pflegen.
+-->
+<section id="download" class="section">
+  <div class="wrap download">
+    <div class="dl-intro">
+      <img src="./assets/bloub-256-JR5Dbq6P.png" alt="" width="72" height="72">
+      <h2>Adopt a Bloub.</h2>
+      <p class="lead" data-release-text="sub">Version 1.5.0 for Windows x64 · released Jan 2, 2027. Pick whichever build suits you.</p>
+    </div>
+    <div class="dl-list">
+      <div class="dl-row">
+        <div class="dl-info">
+          <span class="dl-title">Installer <span class="dl-note">recommended</span></span>
+          <code class="dl-meta" data-release-text="installer">Bloub.Pet.Setup.1.5.0.exe · 30 MB</code>
+        </div>
+        <a class="btn btn-primary" data-release-href="installer" href="https://github.com/Mailo037/bloub/releases/download/v1.5.0/Bloub.Pet.Setup.1.5.0.exe">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 15v.5a4 4 0 0 0 4 4h7a4 4 0 0 0 4-4V15M12 4.5v9M7.9 10.4l2.7 2.7a2 2 0 0 0 2.8 0l2.7-2.7"/></svg>Download
+        </a>
+      </div>
+      <div class="dl-row">
+        <div class="dl-info">
+          <span class="dl-title">Portable</span>
+          <code class="dl-meta" data-release-text="portable">Bloub.Pet.1.5.0.exe · 30 MB</code>
+        </div>
+        <a class="btn" data-release-href="portable" href="https://github.com/Mailo037/bloub/releases/download/v1.5.0/Bloub.Pet.1.5.0.exe">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 15v.5a4 4 0 0 0 4 4h7a4 4 0 0 0 4-4V15M12 4.5v9M7.9 10.4l2.7 2.7a2 2 0 0 0 2.8 0l2.7-2.7"/></svg>Download
+        </a>
+      </div>
+      <div class="dl-row">
+        <div class="dl-info">
+          <span class="dl-title">Portable ZIP</span>
+          <code class="dl-meta" data-release-text="zip">Bloub.Pet-1.5.0-win.zip · 48 MB</code>
+        </div>
+        <a class="btn" data-release-href="zip" href="https://github.com/Mailo037/bloub/releases/download/v1.5.0/Bloub.Pet-1.5.0-win.zip">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 15v.5a4 4 0 0 0 4 4h7a4 4 0 0 0 4-4V15M12 4.5v9M7.9 10.4l2.7 2.7a2 2 0 0 0 2.8 0l2.7-2.7"/></svg>Download
+        </a>
+      </div>
+    </div>
+    <p class="source">Or build from source: <code>pnpm install &amp;&amp; pnpm run dev</code></p>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="foot">
+    <div class="foot-brand">
+      <img src="./assets/bloub-256-JR5Dbq6P.png" alt="" width="18" height="18">
+      <span>Bloub Pet · MIT · by Mailo037</span>
+    </div>
+    <span>Avatar engine based on <a href="https://github.com/jeremy-prt/bloub">jeremy-prt/bloub</a> (MIT). Not affiliated with x.ai.</span>
+  </div>
+</footer>
+
+</body>
+</html>
