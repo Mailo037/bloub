@@ -1,0 +1,46 @@
+name: Release
+
+# A tag like v1.4.0 builds the downloads on Windows, starts each of them once and makes a
+# draft with the text of the tag. Somebody then looks at the draft and publishes it. See BUILD.md.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      # The checkout leaves out the text of the tag
+      - run: git fetch --force origin "$GITHUB_REF:$GITHUB_REF"
+      - name: The tag is the version
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc --noEmit
+      - run: node tools/test-chat-tools.cjs
+      - run: pnpm run dist --publish never
+      - run: node tools/test-release.cjs
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir out
+          for file in release/*.exe release/*-win.zip; do name=$(basename "$file"); cp "$file" "out/${name// /.}"; done
+          cd out && sha256sum *.exe *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt && cd ..
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes.md
+          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --draft --title "Bloub Pet $GITHUB_REF_NAME" --notes-file notes.md
