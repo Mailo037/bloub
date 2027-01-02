@@ -126,9 +126,9 @@ Groq, OpenAI and a Whisper server of your own are in `electron/chat/transcriptio
 ## Release
 
 1. Raise `version` in `package.json` on `main`.
-2. Push a tag `v<version>` with the release notes as its text (`git tag -a --cleanup=whitespace -F notes.md v<version>`).
-3. `.github/workflows/release.yml` builds everything on Windows, starts each download once
-   (`tools/test-release.cjs`) and makes a draft. Publish it on GitHub.
+2. Start the workflow "Release" on GitHub with the release notes. It builds everything on Windows,
+   starts each download once (`tools/test-release.cjs`) and makes a draft.
+3. Publish the draft. That also makes the tag, and the website shows the new version.
 
 By hand it has to be Windows (x64), because pnpm only installs the speech engine for the system it runs on.
 

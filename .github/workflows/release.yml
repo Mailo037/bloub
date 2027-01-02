@@ -1,11 +1,14 @@
 name: Release
 
-# A tag like v1.4.0 builds the downloads on Windows, starts each of them once and makes a
-# draft with the text of the tag. Somebody then looks at the draft and publishes it. See BUILD.md.
+# Builds the downloads of the version in package.json on Windows, starts each of them once and
+# makes a draft. Publishing the draft also makes the tag. See BUILD.md.
 
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: Release notes (Markdown)
+        required: true
 
 permissions:
   contents: write
@@ -19,10 +22,13 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      # The checkout leaves out the text of the tag
-      - run: git fetch --force origin "$GITHUB_REF:$GITHUB_REF"
-      - name: The tag is the version
-        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - name: The version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          if gh release view "$tag" > /dev/null 2>&1; then echo "$tag is already there"; exit 1; fi
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -38,9 +44,9 @@ jobs:
       - name: Draft
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
         run: |
           mkdir out
           for file in release/*.exe release/*-win.zip; do name=$(basename "$file"); cp "$file" "out/${name// /.}"; done
           cd out && sha256sum *.exe *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt && cd ..
-          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes.md
-          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --draft --title "Bloub Pet $GITHUB_REF_NAME" --notes-file notes.md
+          gh release create "$TAG" out/* --target "$GITHUB_SHA" --draft --title "Bloub Pet $TAG" --notes "$NOTES"
