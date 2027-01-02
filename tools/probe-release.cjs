@@ -19,8 +19,9 @@ async function look() {
   await wait(2500)
   pages = BrowserWindow.getAllWindows().map((window) => window.webContents.getURL().split('/').pop())
   const ask = (code) => pet.webContents.executeJavaScript(code)
-  const saved = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'bloub-pet.config.json'), 'utf8'))
-  const key = saved.audio?.apiKeyEnc
+  // Not there before the first setting is saved
+  const file = path.join(app.getPath('userData'), 'bloub-pet.config.json')
+  const key = fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).audio?.apiKeyEnc
   const found = {
     pages, key: key && safeStorage.decryptString(Buffer.from(key, 'base64')),
     config: await ask('bloubPet.getConfig()'), chats: await ask('bloubPet.listChats()'),
