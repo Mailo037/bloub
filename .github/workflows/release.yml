@@ -1,7 +1,7 @@
 name: Release
 
 # Builds the downloads of the version in package.json on Windows, tries each of them
-# and makes a draft. Publishing the draft also makes the tag. See BUILD.md.
+# and publishes them, which also makes the tag. When a test fails nothing is published. See BUILD.md.
 
 on:
   workflow_dispatch:
@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # starts the website
 
 jobs:
   windows:
@@ -28,7 +29,7 @@ jobs:
         run: |
           tag="v$(node -p "require('./package.json').version")"
           echo "TAG=$tag" >> "$GITHUB_ENV"
-          if gh release view "$tag" > /dev/null 2>&1; then echo "$tag is already there"; exit 1; fi
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null)" = false ]; then echo "$tag is already out"; exit 1; fi
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -52,7 +53,7 @@ jobs:
       - run: node tools/test-chat-tools.cjs
       - run: pnpm run dist
       - run: node tools/test-release.cjs
-      - name: Draft
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ inputs.notes }}
@@ -60,4 +61,11 @@ jobs:
           mkdir out
           for file in release/*.exe release/*-win.zip; do name=$(basename "$file"); cp "$file" "out/${name// /.}"; done
           cd out && sha256sum *.exe *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt && cd ..
-          gh release create "$TAG" out/* --target "$GITHUB_SHA" --draft --title "Bloub Pet $TAG" --notes "$NOTES"
+          # A draft of the same version is a run that did not get to its end
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null)" = true ]; then gh release delete "$TAG" --yes; fi
+          gh release create "$TAG" out/* --target "$GITHUB_SHA" --latest --title "Bloub Pet $TAG" --notes "$NOTES"
+      # GitHub does not start it by itself for a release that a workflow publishes
+      - name: The website shows the new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run website.yml --ref main

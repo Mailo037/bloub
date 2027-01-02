@@ -127,8 +127,8 @@ Groq, OpenAI and a Whisper server of your own are in `electron/chat/transcriptio
 
 1. Raise `version` in `package.json` on `main`.
 2. Start the workflow "Release" on GitHub with the release notes. It builds everything on Windows,
-   starts each download, updates an installed Bloub from the app (`tools/test-release.cjs`) and makes a draft.
-3. Publish the draft. That also makes the tag, and the website shows the new version.
+   starts each download, updates an installed Bloub from the app (`tools/test-release.cjs`), and
+   then publishes at once. Everybody gets the update from then on. If a test fails, nothing goes out.
 
 By hand it has to be Windows (x64) with Rust, because pnpm only installs the speech engine for the system it runs on.
 
