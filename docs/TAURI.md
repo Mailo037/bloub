@@ -67,7 +67,7 @@ of an existing Bloub once both use the same folder. Nobody has to enter them aga
 ## Phases
 
 1. **Shell** (done): all windows, tray, shortcuts, dialogs and keys work with the old backend.
-2. **The same as before** (done once every test below passes in both versions).
+2. **The same as before** (done): every test below passes in both versions, on a real Windows.
 3. **Packaging** (begun): `tools/pack-tauri.cjs` makes a folder that runs, with Node inside. Missing are
    the installer, updates, a start with the old data folder, and a way over from the Electron version.
 4. **Switch**: the Tauri version becomes the release. Electron, `electron-builder` and the stand-in go.
